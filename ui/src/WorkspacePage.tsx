@@ -1,7 +1,7 @@
 import { forgetNotes } from "./QuestionWork.tsx";
 import { useState } from "react";
 import type { AiStatus, Prompt, Workspace } from "../../shared/types.ts";
-import { api, useApi } from "./api.ts";
+import { api, settleSaves, useApi } from "./api.ts";
 import { Button, ConfirmButton, Field, Select, useAction, useNotify } from "./ui.tsx";
 
 export function WorkspacePage({ info, reload }: { info: Workspace | null; reload: () => Promise<void> }) {
@@ -51,6 +51,7 @@ function Backup({ onRestored }: { onRestored: () => Promise<void> }) {
           <ConfirmButton
             ask={`Replace this profile with ${file.name}?`} disabled={!!busy}
             onConfirm={() => act("restore", async () => {
+              await settleSaves();
               const { keptAs } = await api("POST", "/api/restore", file);
               await onRestored();
               setFile(null);

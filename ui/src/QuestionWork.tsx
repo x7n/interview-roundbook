@@ -7,14 +7,19 @@ import { Button, day, Failed, Saved } from "./ui.tsx";
 const Diagram = lazy(() => import("./Diagram.tsx"));
 const DRAWN_STAGES: Stage[] = ["system-design", "data-modeling"];
 
-/** The newest text this session typed or saved for each note, and the saves still queued. They outlive any one editor, so reopening a note
- * after switching screens shows the last edit, a late refresh of older text cannot replace it, and saves for one note go out in order. */
+/** The newest text typed for each note whose save or page refresh may still be on its way. It outlives any one editor, so reopening a note
+ * shows the last edit and a late refresh of older text cannot replace it. An entry goes once the page data holds the same text. */
 const newest = new Map<string, string>();
-/** A restored backup replaces every note, so remembered edits must not outlive it. */
-export const forgetNotes = () => newest.clear();
+/** Drops remembered text under a path: after a restore, or after the note's link is removed, so a re-added link starts empty. */
+export const forgetNotes = (prefix = "") => { for (const path of [...newest.keys()]) if (path.startsWith(prefix)) newest.delete(path); };
 const queued = new Map<string, Promise<unknown>>();
-function enqueue(path: string, work: () => Promise<unknown>): Promise<unknown> {
-  const next = (queued.get(path) ?? Promise.resolve()).catch(() => {}).then(work);
+/** Each editor queues its own saves, so an old editor's older edit can reach the server after a newer one from the reopened editor.
+ * Every write therefore sends the newest text at the moment it goes out, whichever editor queued it. */
+function enqueue(path: string): Promise<unknown> {
+  const next: Promise<unknown> = (queued.get(path) ?? Promise.resolve()).catch(() => {}).then(() => {
+    const body = newest.get(path);
+    return body === undefined ? undefined : api("PUT", path, { body });
+  }).finally(() => { if (queued.get(path) === next) queued.delete(path); });
   queued.set(path, next);
   return next;
 }
@@ -23,11 +28,12 @@ export function AutosavedText({ label, hint, path, initial, placeholder, rows, o
   label: string; hint?: string; path: string; initial: string; placeholder: string; rows: number; onSaved?: () => void;
 }) {
   const [value, setValue] = useState(newest.get(path) ?? initial);
-  const { state, change, flush } = useAutosave((body: string) => enqueue(path, () => api("PUT", path, { body })).then(onSaved));
+  const { state, change, flush } = useAutosave((_body: string) => enqueue(path).then(onSaved));
   // A note opened while its save or reload was still on its way mounts with the older text; take the newer one unless a draft is unsaved.
   const draft = useRef(state);
   draft.current = state;
   useEffect(() => {
+    if (newest.get(path) === initial && !queued.has(path)) newest.delete(path);
     if (!newest.has(path) && (draft.current === "idle" || draft.current === "saved")) setValue(initial);
   }, [initial]);
   return (

@@ -68,6 +68,9 @@ export function useRoute(): [string[], (path: string) => void] {
   return [route, (path) => (window.location.hash = path)];
 }
 
+/** Resolves when every save already started has finished, whether or not it succeeded. */
+export const settleSaves = () => Promise.allSettled(saving);
+
 export type SaveState = "idle" | "waiting" | "saving" | "saved" | "failed";
 
 /**

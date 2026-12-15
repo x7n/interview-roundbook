@@ -94,9 +94,11 @@ test("the menu keeps six places and no company names with 100 companies, by keyb
   await expect(page.getByRole("heading", { name: "Companies", level: 1 })).toBeVisible();
 
   await page.setViewportSize({ width: 390, height: 800 });
-  for (const hash of ["today", "companies", `companies/${(await app.api<{ id: string }[]>("GET", "/api/companies"))[0]!.id}`, "questions", "resume", "workspace", "board"]) {
+  const first = (await app.api<{ id: string; name: string }[]>("GET", "/api/companies"))[0]!;
+  const pages: [string, string][] = [["today", "Today"], ["companies", "Companies"], [`companies/${first.id}`, first.name], ["questions", "Question bank"], ["resume", "General résumé"], ["workspace", "Workspace"], ["board", "Position board"]];
+  for (const [hash, heading] of pages) {
     await page.goto(`${app.base}/#/${hash}`);
-    await expect(page.locator("main .page")).toBeVisible();
+    await expect(page.getByRole("heading", { name: heading, level: 1 }), `${hash} has not loaded`).toBeVisible();
     await expect(menu(page).getByRole("link")).toHaveCount(7);
     const box = (await menu(page).boundingBox())!;
     expect(box.x).toBe(0);
@@ -380,4 +382,142 @@ test("a long company name and the removal prompt fit a 320 px bank page", async 
   await page.getByRole("button", { name: `Remove from ${names[0]}` }).click();
   await expect(page.getByText(/also deletes|This also deletes/)).toBeVisible();
   expect(await over()).toBeLessThanOrEqual(0);
+});
+
+async function northwind(app: Awaited<ReturnType<typeof startApp>>) {
+  const { id } = await app.api<{ id: string }>("POST", "/api/companies", { name: "Northwind" });
+  await app.api("POST", `/api/companies/${id}/roles`, { name: "Backend Engineer" });
+  const detail = await app.api<CompanyDetail>("GET", `/api/companies/${id}`);
+  const rounds = detail.processes[0]!.rounds;
+  const own = await app.api<{ id: string }>("POST", "/api/questions", { prompt: "Walk me through a launch.", stages: [rounds[0]!.stage], roles: [], topics: [] });
+  await app.api("PUT", `/api/process-rounds/${rounds[0]!.id}/questions/${encodeURIComponent(own.id)}`);
+  return { id, rounds, question: own.id };
+}
+
+test("edits made while the first save is held, across a round switch, end as the newest text after a reload", async ({ page, t }) => {
+  const app = await startApp(t);
+  const { id, rounds } = await northwind(app);
+  await page.goto(`${app.base}/#/companies/${id}`);
+  await expect(page.getByRole("heading", { name: "Walk me through a launch." })).toBeVisible();
+  // Hold the first save of the note on its way to the server.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let puts = 0;
+  const first = page.waitForRequest((r) => r.method() === "PUT" && r.url().endsWith("/note"));
+  await page.route("**/api/companies/*/questions/*/note", async (route) => {
+    puts += 1;
+    if (puts === 1) await held;
+    await route.continue();
+  });
+  const note = page.getByLabel("Note for Northwind");
+  await note.fill("one");
+  await first;
+  await note.fill("two");
+  await page.getByRole("button", { name: `2. ${rounds[1]!.name}` }).click();
+  await page.getByRole("button", { name: `1. ${rounds[0]!.name}` }).click();
+  // Reads wait for saves on their way, so the reopened editor appears once the held save ends.
+  release();
+  await expect(note).toHaveValue("two");
+  await note.fill("three");
+  await expect(page.locator("article").getByText("Saved on this computer")).toBeVisible();
+  const saved = await app.api<CompanyDetail>("GET", `/api/companies/${id}`);
+  expect(JSON.stringify(saved)).toContain("three");
+  expect(JSON.stringify(saved)).not.toContain('"note":"two"');
+  await page.reload();
+  await page.getByRole("button", { name: "Walk me through a launch." }).click();
+  await expect(page.getByLabel("Note for Northwind")).toHaveValue("three");
+});
+
+test("a note removed with its company link does not come back when the link is added again", async ({ page, t }) => {
+  const app = await startApp(t);
+  const { id, rounds, question } = await northwind(app);
+  await page.goto(`${app.base}/#/companies/${id}`);
+  await expect(page.getByRole("heading", { name: "Walk me through a launch." })).toBeVisible();
+  await page.getByLabel("Note for Northwind").fill("Name the metric.");
+  await expect(page.locator("article").getByText("Saved on this computer")).toBeVisible();
+  await page.getByRole("button", { name: "Remove from Northwind" }).click();
+  await page.getByRole("group").getByRole("button", { name: "Remove from Northwind" }).click();
+  await expect(page.getByRole("heading", { name: "Walk me through a launch." })).toHaveCount(0);
+  await app.api("PUT", `/api/companies/${id}/questions/${encodeURIComponent(question)}`);
+  await app.api("PUT", `/api/process-rounds/${rounds[0]!.id}/questions/${encodeURIComponent(question)}`);
+  await page.goto(`${app.base}/#/questions`);
+  await page.goto(`${app.base}/#/companies/${id}`);
+  await expect(page.getByRole("heading", { name: "Walk me through a launch." })).toBeVisible();
+  await expect(page.getByLabel("Note for Northwind")).toHaveValue("");
+});
+
+test("a save still on its way finishes before a backup is restored, so the backup's value is what remains", async ({ page, t }) => {
+  const app = await startApp(t);
+  const first = (await app.api<{ id: string }[]>("GET", "/api/questions"))[0]!.id;
+  const answer = `/api/questions/${encodeURIComponent(first)}/answer`;
+  await app.api("PUT", answer, { body: "older" });
+  const backup = Buffer.from(await (await fetch(`${app.base}/api/backup`)).arrayBuffer());
+  await page.goto(`${app.base}/#/questions/${encodeURIComponent(first)}`);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const order: string[] = [];
+  let restoreSent = () => {};
+  const restoring = new Promise<void>((resolve) => { restoreSent = resolve; });
+  const putSeen = page.waitForRequest((r) => r.method() === "PUT" && r.url().endsWith("/answer"));
+  await page.route("**/api/**", async (route) => {
+    const request = route.request();
+    if (request.method() === "PUT" && request.url().endsWith("/answer")) { await held; order.push("answer"); }
+    if (request.url().endsWith("/api/restore")) { order.push("restore"); restoreSent(); }
+    await route.continue();
+  });
+  await page.getByLabel("Your answer").fill("newer");
+  await putSeen;
+  await page.getByRole("link", { name: "Workspace" }).click();
+  await page.getByLabel("Backup file").setInputFiles({ name: "kept.roundbook-backup", mimeType: "application/octet-stream", buffer: backup });
+  await page.getByRole("button", { name: "Restore", exact: true }).click();
+  await page.getByRole("button", { name: "Restore", exact: true }).click();
+  // The restore may only start after the held save ends; wait a bounded time to see whether it starts early.
+  await Promise.race([restoring, new Promise((resolve) => setTimeout(resolve, 1500))]);
+  release();
+  await expect(page.getByText(/^Restored\. Your earlier work is kept as /)).toBeVisible();
+  expect(order).toEqual(["answer", "restore"]);
+  expect((await app.api<{ answer: string }>("GET", `/api/questions/${encodeURIComponent(first)}`)).answer).toBe("older");
+});
+
+test("while a question or a link is being saved, its fields and the company picker cannot be changed", async ({ page, t }) => {
+  const app = await startApp(t);
+  await app.api("POST", "/api/companies", { name: "Alder Labs" });
+  await app.api("POST", "/api/companies", { name: "Finch Works" });
+  await page.goto(`${app.base}/#/questions`);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const posted = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/questions"));
+  await page.route("**/api/questions", async (route) => {
+    if (route.request().method() === "POST") await held;
+    await route.continue();
+  });
+  await page.getByRole("button", { name: "Add a question" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Question", { exact: true }).fill("Describe a rollback you ran.");
+  await dialog.getByLabel("Find a company").fill("alder");
+  await dialog.getByRole("button", { name: "Alder Labs" }).click();
+  await dialog.getByRole("button", { name: "Add question" }).click();
+  await posted;
+  await expect(dialog.getByLabel("Question", { exact: true })).toBeDisabled();
+  await expect(dialog.getByLabel("Interview stage")).toBeDisabled();
+  await expect(dialog.getByLabel("Find a company")).toBeDisabled();
+  release();
+  await expect(dialog).toHaveCount(0);
+
+  // The bank's own Link button freezes its picker the same way.
+  let linked = () => {};
+  const linkHeld = new Promise<void>((resolve) => { linked = resolve; });
+  const put = page.waitForRequest((r) => r.method() === "PUT" && /\/api\/companies\/[^/]+\/questions\//.test(r.url()));
+  await page.route("**/api/companies/*/questions/*", async (route) => {
+    if (route.request().method() === "PUT") await linkHeld;
+    await route.continue();
+  });
+  const picker = page.getByRole("group", { name: "Add companies" }).getByLabel("Find a company");
+  await picker.fill("finch");
+  await page.getByRole("button", { name: "Finch Works" }).click();
+  await page.getByRole("button", { name: /^Link to 1 company/ }).click();
+  await put;
+  await expect(picker).toBeDisabled();
+  linked();
+  await expect(page.getByRole("list", { name: "Companies that hold this question" }).getByRole("link", { name: "Finch Works" })).toBeVisible();
 });

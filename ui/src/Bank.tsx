@@ -3,7 +3,7 @@ import { ANY_ROLE, STAGES, type QuestionDetail, type QuestionSummary, type Stage
 import { api, useApi } from "./api.ts";
 import { CompanyPicker, resolvePicked, type Picked } from "./CompanyPicker.tsx";
 import { QuestionForm } from "./QuestionForm.tsx";
-import { AutosavedText, QuestionWork } from "./QuestionWork.tsx";
+import { AutosavedText, forgetNotes, QuestionWork } from "./QuestionWork.tsx";
 import { Button, ConfirmButton, Dialog, Empty, Failed, Field, Segmented, Select, useAction, useNotify } from "./ui.tsx";
 
 const ALL = "";
@@ -192,7 +192,7 @@ function QuestionCompanies({ question, reload }: { question: QuestionSummary; re
           {shown.map((h) => (
             <li key={h.companyId} className="row">
               <a href={`#/companies/${h.companyId}`}>{h.company}</a>
-              <ConfirmButton ask={REMOVE_LINK(h.company)} disabled={!!busy} onConfirm={() => act("remove", async () => { await api("DELETE", path(h.companyId)); await reload(); })}>Remove from {h.company}</ConfirmButton>
+              <ConfirmButton ask={REMOVE_LINK(h.company)} disabled={!!busy} onConfirm={() => act("remove", async () => { await api("DELETE", path(h.companyId)); forgetNotes(path(h.companyId)); await reload(); })}>Remove from {h.company}</ConfirmButton>
             </li>
           ))}
         </ul>

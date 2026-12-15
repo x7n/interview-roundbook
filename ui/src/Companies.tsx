@@ -4,7 +4,7 @@ import { api, useApi, useAutosave } from "./api.ts";
 import { REMOVE_LINK } from "./Bank.tsx";
 import { companyName, nameKey } from "./CompanyPicker.tsx";
 import { QuestionForm } from "./QuestionForm.tsx";
-import { AutosavedText, QuestionWork } from "./QuestionWork.tsx";
+import { AutosavedText, forgetNotes, QuestionWork } from "./QuestionWork.tsx";
 import { Button, ConfirmButton, Dialog, Empty, Failed, Field, Menu, ORIGIN, Saved, Segmented, Select, useAction, useNotify } from "./ui.tsx";
 
 type Filter = "all" | "jobs" | "none";
@@ -319,7 +319,7 @@ function CompanyQuestion({ company, question, roundId, change, refresh, busy }: 
         {roundId && (
           <ConfirmButton ask="It stays on the company, with its note and practiced mark. Its answer stays in the question bank." disabled={busy} onConfirm={() => change("unlink", () => api("DELETE", `/api/process-rounds/${roundId}/questions/${encodeURIComponent(question.id)}`))}>Take out of this round</ConfirmButton>
         )}
-        <ConfirmButton ask={REMOVE_LINK(company.name)} disabled={busy} onConfirm={() => change("unhold", () => api("DELETE", base))}>Remove from {company.name}</ConfirmButton>
+        <ConfirmButton ask={REMOVE_LINK(company.name)} disabled={busy} onConfirm={() => change("unhold", async () => { const next = await api<CompanyDetail>("DELETE", base); forgetNotes(base); return next; })}>Remove from {company.name}</ConfirmButton>
       </div>
     </QuestionWork>
   );
