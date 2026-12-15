@@ -414,3 +414,15 @@ test("a Replace confirmed after the role was renamed asks again instead of creat
   await assert.rejects(app.api("POST", `/api/positions/${alder.id}/process`, { confirm: code }), { status: 409, message: /no longer a role/ });
   assert.deepEqual((await company(app, alder.companyId)).roles.map((r) => r.name), ["Platform Engineer"]);
 });
+
+test("removing a question from the company leaves the employer-listed rounds that held it employer-listed", async (t) => {
+  const app = await startApp(t);
+  const reed = await app.api<CompanyDetail>("POST", "/api/companies", { name: "Reed Health" });
+  await app.api("POST", `/api/companies/${reed.id}/roles`, { name: "Data Engineer" });
+  await app.api("PUT", `/api/companies/${reed.id}/questions/${MISTAKE}`);
+  const job = await position(app, { company: "Reed Health", title: ashbyJob.title, description: ashbyJob.descriptionPlain });
+  await app.api("POST", `/api/positions/${job.id}/process`, { confirm: await codeFor(app.api("POST", `/api/positions/${job.id}/process`)) });
+  assert.ok((await company(app, reed.id)).processes[0]!.rounds[3]!.questions.some((q) => q.id === MISTAKE));
+  await app.api("DELETE", `/api/companies/${reed.id}/questions/${MISTAKE}`);
+  assert.deepEqual((await company(app, reed.id)).processes[0]!.rounds.map((r) => r.origin), ["employer", "employer", "employer", "employer"]);
+});
