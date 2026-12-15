@@ -24,32 +24,50 @@ const QUESTIONS = `
     EXISTS (SELECT 1 FROM diagrams d WHERE d.question_id = q.id) AS has_diagram
   FROM questions q`;
 
-type Held = QuestionSummary["heldBy"][number] & { question_id: string };
+type Held = Omit<QuestionSummary["heldBy"][number], "rounds"> & { question_id: string; rounds?: QuestionSummary["heldBy"][number]["rounds"] };
 type Use = QuestionSummary["usedIn"][number] & { question_id: string };
 
 const USES = `
-  SELECT rq.question_id, p.id AS positionId, c.name AS company, p.title, r.id AS roundId, r.name AS round
+  SELECT rq.question_id, p.id AS positionId, c.name AS company, p.title, r.id AS roundId, r.name AS round,
+    rq.practiced_at AS practicedAt, coalesce(n.body, '') AS note
   FROM round_questions rq JOIN rounds r ON r.id = rq.round_id JOIN positions p ON p.id = r.position_id
-  JOIN companies c ON c.id = p.company_id`;
+  JOIN companies c ON c.id = p.company_id
+  LEFT JOIN position_notes n ON n.position_id = p.id AND n.question_id = rq.question_id`;
 
 const HELD_BY = `
-  SELECT cq.question_id, c.id AS companyId, c.name AS company
+  SELECT cq.question_id, c.id AS companyId, c.name AS company, cq.practiced_at AS practicedAt, cq.note AS note
   FROM company_questions cq JOIN companies c ON c.id = cq.company_id`;
 
-function summary(row: QuestionRow, uses: Use[], held: (QuestionSummary["heldBy"][number] & { question_id: string })[]): QuestionSummary {
+/** The rounds of company processes that hold a question, with the roles that share each process. */
+const PLACED = `
+  SELECT prq.question_id, p.company_id AS companyId, pr.id AS roundId, pr.name AS round,
+    (SELECT group_concat(cr.name, ' · ') FROM company_roles cr WHERE cr.process_id = p.id) AS roles
+  FROM process_round_questions prq JOIN process_rounds pr ON pr.id = prq.process_round_id JOIN processes p ON p.id = pr.process_id
+  ORDER BY p.rowid, pr.ord`;
+
+type Placed = { question_id: string; companyId: string; roundId: string; round: string; roles: string | null };
+
+function withRounds(held: Held[], placed: Placed[]): Held[] {
+  return held.map((h) => ({
+    ...h,
+    rounds: placed.filter((p) => p.question_id === h.question_id && p.companyId === h.companyId).map((p) => ({ roundId: p.roundId, round: p.round, roles: p.roles ?? "" })),
+  }));
+}
+
+function summary(row: QuestionRow, uses: Use[], held: Held[]): QuestionSummary {
   return {
     id: row.id, origin: row.origin, prompt: row.prompt,
     roles: JSON.parse(row.roles), topics: JSON.parse(row.topics), stages: JSON.parse(row.stages), companies: JSON.parse(row.companies),
     source: row.source ? JSON.parse(row.source) : null, license: row.license, retired: row.retired === 1,
     hasAnswer: row.has_answer === 1, hasDiagram: row.has_diagram === 1,
     usedIn: uses.map(({ question_id: _, ...use }) => use),
-    heldBy: held.map(({ question_id: _, ...company }) => company),
+    heldBy: held.map(({ question_id: _, rounds, ...company }) => ({ ...company, rounds: rounds ?? [] })),
   };
 }
 
 export function listQuestions(db: DatabaseSync): QuestionSummary[] {
   const uses = Map.groupBy(all<Use>(db, USES), (use) => use.question_id);
-  const held = Map.groupBy(all<Held>(db, HELD_BY), (h) => h.question_id);
+  const held = Map.groupBy(withRounds(all<Held>(db, HELD_BY), all<Placed>(db, PLACED)), (h) => h.question_id);
   return all<QuestionRow>(db, `${QUESTIONS} ORDER BY q.origin DESC, q.rowid`).map((row) => summary(row, uses.get(row.id) ?? [], held.get(row.id) ?? []));
 }
 
@@ -58,7 +76,7 @@ export function questionDetail(db: DatabaseSync, id: string): QuestionDetail {
   if (!row) throw notFound("This question");
   const answer = get<{ body: string; updated_at: string }>(db, "SELECT body, updated_at FROM answers WHERE question_id = ?", id);
   return {
-    ...summary(row, all<Use>(db, `${USES} WHERE rq.question_id = ?`, id), all<Held>(db, `${HELD_BY} WHERE cq.question_id = ?`, id)),
+    ...summary(row, all<Use>(db, `${USES} WHERE rq.question_id = ?`, id), withRounds(all<Held>(db, `${HELD_BY} WHERE cq.question_id = ?`, id), all<Placed>(db, PLACED))),
     answer: answer?.body ?? "",
     answeredAt: answer?.updated_at ?? null,
     practiced: all<{ at: string; company: string; round: string }>(db, "SELECT at, company, round FROM practice_log WHERE question_id = ? ORDER BY id DESC", id),

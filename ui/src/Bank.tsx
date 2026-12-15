@@ -3,7 +3,7 @@ import { ANY_ROLE, STAGES, type QuestionDetail, type QuestionSummary, type Stage
 import { api, useApi } from "./api.ts";
 import { CompanyPicker, resolvePicked, type Picked } from "./CompanyPicker.tsx";
 import { QuestionForm } from "./QuestionForm.tsx";
-import { QuestionWork } from "./QuestionWork.tsx";
+import { AutosavedText, QuestionWork } from "./QuestionWork.tsx";
 import { Button, ConfirmButton, Dialog, Empty, Failed, Field, Segmented, Select, useAction, useNotify } from "./ui.tsx";
 
 const ALL = "";
@@ -83,11 +83,18 @@ export function Bank({ questionId, go }: { questionId: string | undefined; go: (
             )}
           >
             <QuestionCompanies key={selected.id} question={selected} reload={() => questions.reload()} />
-            {(selected.usedIn.length > 0 || selected.companies.length > 0) && (
+            <QuestionPrep key={`prep-${selected.id}`} question={selected} reload={() => questions.reload()} />
+            {(selected.usedIn.length > 0 || selected.heldBy.length > 0 || selected.companies.length > 0) && (
               <div>
                 <h3>Where it comes up</h3>
                 <ul className="plain">
                   {selected.usedIn.map((use) => <li key={use.roundId}><a href={`#/position/${use.positionId}/practice/${use.roundId}/${encodeURIComponent(selected.id)}`}>{use.company} · {use.round}</a> <span className="muted">{use.title}</span></li>)}
+                  {selected.heldBy.map((h) => (
+                    <li key={h.companyId}>
+                      <a href={`#/companies/${h.companyId}`}>{h.company}</a>{" "}
+                      <span className="muted">{h.rounds.length ? h.rounds.map((r) => `${r.round} (${r.roles})`).join("; ") : "company questions, not in a round yet"}</span>
+                    </li>
+                  ))}
                   {selected.companies.map((c) => <li key={c.name + c.stage}>{c.name} · {STAGES[c.stage]} · <a href={c.sourceUrl} target="_blank" rel="noreferrer">public source</a></li>)}
                 </ul>
               </div>
@@ -112,14 +119,66 @@ function EditQuestion({ id, onSaved, onClose }: { id: string; onSaved: () => Pro
   return <Dialog title="Edit question" onClose={onClose}>{question.data && <QuestionForm existing={question.data} onSaved={() => void onSaved()} />}</Dialog>;
 }
 
+/** What removing a question from a company takes with it. The answer and diagram never go. */
+export const REMOVE_LINK = (company: string) =>
+  `This also deletes ${company}'s note and practiced mark for it and takes it out of ${company}'s rounds. The answer and diagram stay in the question bank.`;
+
+/** A note and a practiced mark for each company or job that holds the question; each belongs to that company or job alone. */
+function QuestionPrep({ question, reload }: { question: QuestionSummary; reload: () => Promise<void> }) {
+  const { busy, act } = useAction();
+  const id = encodeURIComponent(question.id);
+  if (question.heldBy.length + question.usedIn.length === 0) return null;
+  const toggle = (name: string, path: string, practiced: boolean) =>
+    <Button small tone={practiced ? "plain" : "primary"} disabled={!!busy} aria-pressed={practiced} onClick={() => act(name, async () => { await api("PUT", path, { practiced: !practiced }); await reload(); })}>{practiced ? "✓ Practiced" : "Mark practiced"}</Button>;
+  return (
+    <div className="stack">
+      <h3>Notes and practice</h3>
+      <p className="muted small">Each company and job keeps its own note and practiced mark.</p>
+      {question.heldBy.map((h) => (
+        <details key={h.companyId} className="prep">
+          <summary>{h.company}{h.practicedAt ? " · practiced" : ""}</summary>
+          <div className="stack">
+            {toggle(`co-${h.companyId}`, `/api/companies/${h.companyId}/questions/${id}/practiced`, !!h.practicedAt)}
+            <AutosavedText label={`Note for ${h.company}`} rows={3} initial={h.note} path={`/api/companies/${h.companyId}/questions/${id}/note`} onSaved={() => void reload()} placeholder="What to adapt for this company" />
+          </div>
+        </details>
+      ))}
+      {question.usedIn.map((u) => (
+        <details key={u.roundId} className="prep">
+          <summary>{u.company} · {u.title} · {u.round}{u.practicedAt ? " · practiced" : ""}</summary>
+          <div className="stack">
+            {toggle(`job-${u.roundId}`, `/api/rounds/${u.roundId}/questions/${id}/practiced`, !!u.practicedAt)}
+            <AutosavedText label={`Note for ${u.title} at ${u.company}`} rows={3} initial={u.note} path={`/api/positions/${u.positionId}/notes/${id}`} onSaved={() => void reload()} placeholder="What to adapt for this job" />
+          </div>
+        </details>
+      ))}
+    </div>
+  );
+}
+
 /** The companies that hold a question, with a way to change them. Three names and a count until opened. */
 function QuestionCompanies({ question, reload }: { question: QuestionSummary; reload: () => Promise<void> }) {
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState<Picked[]>([]);
+  const [error, setError] = useState("");
   const { busy, act } = useAction();
   const held = question.heldBy;
   const shown = open ? held : held.slice(0, 3);
   const path = (companyId: string) => `/api/companies/${companyId}/questions/${encodeURIComponent(question.id)}`;
+  const link = () => act("add", async () => {
+    setError("");
+    try {
+      const resolved = await resolvePicked(adding);
+      setAdding(adding.map((c, i) => ({ id: resolved[i]!, name: c.name })));
+      for (const id of resolved) await api("PUT", path(id));
+      setAdding([]);
+    } catch (failure) {
+      setError((failure as Error).message);
+    } finally {
+      // Links that went through show at once, whether or not a later one failed.
+      await reload();
+    }
+  });
   return (
     <div className="stack">
       <h3>Companies</h3>
@@ -128,18 +187,15 @@ function QuestionCompanies({ question, reload }: { question: QuestionSummary; re
           {shown.map((h) => (
             <li key={h.companyId} className="row">
               <a href={`#/companies/${h.companyId}`}>{h.company}</a>
-              <Button tone="quiet" small disabled={!!busy} aria-label={`Remove ${h.company}`} onClick={() => act("remove", async () => { await api("DELETE", path(h.companyId)); await reload(); })}>Remove</Button>
+              <ConfirmButton ask={REMOVE_LINK(h.company)} disabled={!!busy} onConfirm={() => act("remove", async () => { await api("DELETE", path(h.companyId)); await reload(); })}>Remove from {h.company}</ConfirmButton>
             </li>
           ))}
         </ul>
       )}
       {held.length > 3 && <Button small onClick={() => setOpen(!open)} aria-expanded={open}>{open ? "Show fewer" : `${held.slice(0, 3).map((h) => h.company).join(", ")} and ${held.length - 3} more`}</Button>}
       <CompanyPicker label="Add companies" value={adding} onChange={setAdding} />
-      <Button small disabled={!!busy || adding.length === 0} onClick={() => act("add", async () => {
-        for (const id of await resolvePicked(adding)) await api("PUT", path(id));
-        setAdding([]);
-        await reload();
-      })}>Link to {adding.length || ""} {adding.length === 1 ? "company" : "companies"}</Button>
+      {error && <p className="failed" role="alert">{error} Links that were made are shown above; press Link again to finish the rest.</p>}
+      <Button small disabled={!!busy || adding.length === 0} onClick={link}>Link to {adding.length || ""} {adding.length === 1 ? "company" : "companies"}</Button>
     </div>
   );
 }

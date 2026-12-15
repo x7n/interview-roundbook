@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { STAGES, type CompanyDetail, type PositionDetail, type QuestionSummary, type Round, type Stage } from "../../shared/types.ts";
+import { STAGES, type PositionDetail, type QuestionSummary, type Round, type Stage } from "../../shared/types.ts";
 import { api, useApi } from "./api.ts";
 import { QuestionForm } from "./QuestionForm.tsx";
 import { AutosavedText, QuestionWork } from "./QuestionWork.tsx";
-import { Button, ConfirmButton, Dialog, Empty, Field, ORIGIN, Segmented, Select, useAction, useNotify } from "./ui.tsx";
+import { Button, ConfirmButton, Menu, Dialog, Empty, Field, ORIGIN, Segmented, Select, useAction, useNotify } from "./ui.tsx";
 
 type SetPosition = (position: PositionDetail) => void;
 
@@ -11,7 +11,6 @@ export function Practice({ position, set, reload, roundId, questionId, go }: {
   position: PositionDetail; set: SetPosition; reload: () => Promise<void>; roundId: string | undefined; questionId: string | undefined; go: (path: string) => void;
 }) {
   const [dialog, setDialog] = useState<"add-round" | "edit-round" | "add-question" | null>(null);
-  const companyPage = useApi<CompanyDetail>(`/api/companies/${position.companyId}`);
   const [replaceAsk, setReplaceAsk] = useState<{ message: string; confirm: string } | null>(null);
   const { busy, act } = useAction();
   const notify = useNotify();
@@ -74,7 +73,7 @@ export function Practice({ position, set, reload, roundId, questionId, go }: {
         <>
           <div className="row between round-tools">
             <p className={`origin origin-${round.origin}`}>{ORIGIN[round.origin]}</p>
-            <div className="row">
+            <Menu label="Round tools">
               {round.origin !== "own" && (
                 <Button tone="quiet" small disabled={!!busy} onClick={() => act("confirm", async () => set(await api("PATCH", `/api/rounds/${round.id}`, {})))}>Confirm round</Button>
               )}
@@ -85,19 +84,15 @@ export function Practice({ position, set, reload, roundId, questionId, go }: {
                 ask="Your answers stay in the question bank." disabled={!!busy}
                 onConfirm={() => act("remove", async () => { set(await api("DELETE", `/api/rounds/${round.id}`)); go(at); })}
               >Delete round</ConfirmButton>
-              {replaceAsk === null ? (
-                <Button
-                  tone="quiet" small disabled={!!busy}
-                  onClick={() => reuse()}
-                >Reuse for {position.company}</Button>
-              ) : (
-                <span className="confirm" role="group" aria-label={replaceAsk.message}>
-                  <span>{replaceAsk.message}</span>
-                  <Button tone="danger" small autoFocus disabled={!!busy} onClick={() => reuse(replaceAsk.confirm)}>Replace</Button>
-                  <Button tone="quiet" small onClick={() => setReplaceAsk(null)}>Keep</Button>
-                </span>
-              )}
-            </div>
+              <Button tone="quiet" small disabled={!!busy} onClick={() => reuse()}>Reuse for {position.company}</Button>
+            </Menu>
+            {replaceAsk !== null && (
+              <span className="confirm" role="group" aria-label={replaceAsk.message}>
+                <span>{replaceAsk.message}</span>
+                <Button tone="danger" small autoFocus disabled={!!busy} onClick={() => reuse(replaceAsk.confirm)}>Replace</Button>
+                <Button tone="quiet" small onClick={() => setReplaceAsk(null)}>Keep</Button>
+              </span>
+            )}
           </div>
           <div className="practice">
             <div className="question-list">
@@ -118,7 +113,7 @@ export function Practice({ position, set, reload, roundId, questionId, go }: {
             {question ? (
               <QuestionWork
                 key={question.id} id={question.id} onChanged={() => void reload()}
-                culture={{ company: position.company, text: companyPage.data?.culture ?? "" }}
+                culture={{ company: position.company, text: position.companyCulture }}
                 actions={
                   <Button
                     tone={question.practicedAt ? "plain" : "primary"} disabled={!!busy} aria-pressed={!!question.practicedAt}

@@ -58,6 +58,7 @@ test("a round and a private question can be added, and rounds put in order", asy
   await page.getByLabel("Name").fill("Founder chat");
   await page.getByLabel("Kind of interview").selectOption("Behavioral");
   await page.getByRole("dialog").getByRole("button", { name: "Add round" }).click();
+  await page.getByText("Round tools").click();
   await page.getByRole("button", { name: "Move earlier" }).click();
   await expect(page.locator(".rounds a > span")).toHaveText(["1. Screen", "2. System design", "3. Founder chat", "4. Collaboration"]);
 
@@ -74,17 +75,20 @@ test("Reuse asks before replacing prepared rounds, and keeping them changes noth
   const alder = await position(app, { company: "Alder Labs", title: "Backend Engineer" });
   const saved = () => app.api<{ processes: { rounds: { name: string }[] }[] }>("GET", `/api/companies/${alder.companyId}`).then((c) => c.processes[0]!.rounds.map((r) => r.name));
   await page.goto(`${app.base}/#/position/${alder.id}/practice`);
+  await page.getByText("Round tools").click();
   await page.getByRole("button", { name: "Reuse for Alder Labs" }).click();
   await expect(page.getByText("will start from these rounds")).toBeVisible();
 
   await app.api("PATCH", `/api/rounds/${alder.rounds[0]!.id}`, { name: "Recruiter call" });
   await page.reload();
+  await page.getByText("Round tools").click();
   await page.getByRole("button", { name: "Reuse for Alder Labs" }).click();
   const ask = page.getByRole("group", { name: /already has prepared rounds/ });
   await expect(ask).toBeVisible();
   await ask.getByRole("button", { name: "Keep" }).click();
   expect(await saved()).toEqual(["Screen", "System design", "Collaboration"]);
 
+  await page.getByText("Round tools").click();
   await page.getByRole("button", { name: "Reuse for Alder Labs" }).click();
   await page.getByRole("group", { name: /already has prepared rounds/ }).getByRole("button", { name: "Replace" }).click();
   await expect(page.getByText("will start from these rounds").last()).toBeVisible();
@@ -96,10 +100,12 @@ test("a Replace clicked after the company's prep changed elsewhere discards noth
   const alder = await position(app, { company: "Alder Labs", title: "Backend Engineer" });
   const company = () => app.api<{ processes: { id: string; rounds: { name: string }[] }[] }>("GET", `/api/companies/${alder.companyId}`);
   await page.goto(`${app.base}/#/position/${alder.id}/practice`);
+  await page.getByText("Round tools").click();
   await page.getByRole("button", { name: "Reuse for Alder Labs" }).click();
   await expect(page.getByText("will start from these rounds")).toBeVisible();
   await app.api("PATCH", `/api/rounds/${alder.rounds[0]!.id}`, { name: "Recruiter call" });
   await page.reload();
+  await page.getByText("Round tools").click();
   await page.getByRole("button", { name: "Reuse for Alder Labs" }).click();
   const ask = page.getByRole("group", { name: /already has prepared rounds/ });
   await expect(ask).toBeVisible();

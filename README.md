@@ -34,7 +34,7 @@ names.
   above your answer, from the company page and from a job.
 - **Question bank**: add a question and link it to as many companies as you like. Find them by typing, or type a
   new name to add that company.
-- **Applications** opens the position board below. **Today** shows what is next and the newest companies with no job.
+- **Applications** opens the position board below. Searching for openings, adding a company and writing a résumé can be done in any order. **Today** shows what is next and the newest companies with no job.
 
 ## The seven steps
 
@@ -51,7 +51,8 @@ names.
    [Excalidraw](https://github.com/excalidraw/excalidraw) canvas.
 
 The position board shows every opening on one row with its next step marked, and filters by company, role and
-status. Its Rounds view lists each company's interview process.
+status. Its Rounds view lists the interview rounds of each job. A company's own interview process, which needs no
+job, lives on its page under Companies; a job starts from a copy of it.
 
 A job starts with a copy of rounds, taken from the first of these that exists:
 

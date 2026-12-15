@@ -17,6 +17,7 @@ interface PositionRow {
   id: string;
   company_id: string;
   company: string;
+  culture: string;
   posting_id: string | null;
   title: string;
   role: string;
@@ -28,7 +29,7 @@ interface PositionRow {
   updated_at: string;
 }
 
-const POSITIONS = "SELECT p.*, c.name AS company FROM positions p JOIN companies c ON c.id = p.company_id";
+const POSITIONS = "SELECT p.*, c.name AS company, c.culture AS culture FROM positions p JOIN companies c ON c.id = p.company_id";
 
 export function positionRow(db: DatabaseSync, id: string): PositionRow {
   const row = get<PositionRow>(db, `${POSITIONS} WHERE p.id = ?`, id);
@@ -428,7 +429,7 @@ export function positionDetail(db: DatabaseSync, id: string): PositionDetail {
   const posting = position.posting_id ? postingRow(db, position.posting_id) : null;
   const rounds = readRounds(db, id);
   return {
-    id, company: position.company, companyId: position.company_id, title: position.title, role: position.role, location: position.location,
+    id, company: position.company, companyId: position.company_id, companyCulture: position.culture, title: position.title, role: position.role, location: position.location,
     url: position.url, description: position.description, status: position.status, createdAt: position.created_at,
     ...workflow({ match: reviews.length > 0, tailor: tailored.length > 0, submit: submissions.length > 0 }),
     statusEvents: all<{ status: Status; at: string }>(db, "SELECT status, at FROM status_events WHERE position_id = ? ORDER BY id DESC", id),

@@ -330,9 +330,9 @@ test("companies are listed, renamed and deleted; a company with a job stays, and
   const app = await startApp(t);
   const { id, own } = await research(app);
   await app.api("PUT", `/api/questions/${encodeURIComponent(own)}/answer`, { body: "Partition by tenant." });
-  const [summary] = await app.api<{ createdAt: string; name: string; roles: string[]; jobs: number; questions: number; practiced: number; hasCulture: boolean }[]>("GET", "/api/companies");
-  assert.match(summary!.createdAt, /^\d{4}-\d\d-\d\dT/);
-  delete (summary as { createdAt?: string }).createdAt;
+  const [summary] = await app.api<{ added: number; name: string; roles: string[]; jobs: number; questions: number; practiced: number; hasCulture: boolean }[]>("GET", "/api/companies");
+  assert.equal(summary!.added, 1);
+  delete (summary as { added?: number }).added;
   assert.deepEqual(summary, { id, name: "Alder Labs", hasCulture: true, roles: ["Backend Engineer", "Engineering Manager"], jobs: 0, questions: 3, practiced: 1 });
   await assert.rejects(app.api("POST", "/api/companies", { name: "alder labs" }), { status: 409 });
   await assert.rejects(app.api("POST", "/api/companies", { name: " " }), { status: 400 });
@@ -351,7 +351,12 @@ test("the question bank shows which companies hold a question, and a deleted pri
   const app = await startApp(t);
   const { id, own } = await research(app);
   const held = (await app.api<QuestionSummary[]>("GET", "/api/questions")).find((q) => q.id === own)!;
-  assert.deepEqual(held.heldBy, [{ companyId: id, company: "Alder Labs" }]);
+  assert.deepEqual(held.heldBy.map(({ companyId, company }: { companyId: string; company: string }) => ({ companyId, company })), [{ companyId: id, company: "Alder Labs" }]);
+  const detail = await company(app, id);
+  const expected = detail.processes.flatMap((p) => p.rounds.filter((r) => r.questions.some((q) => q.id === own))
+    .map((r) => ({ roundId: r.id, round: r.name, roles: p.roleIds.map((rid) => detail.roles.find((x) => x.id === rid)!.name).join(" · ") })));
+  assert.ok(expected.length > 0);
+  assert.deepEqual(held.heldBy[0]!.rounds, expected);
   assert.deepEqual(held.usedIn, []);
   await app.api("DELETE", `/api/questions/${encodeURIComponent(own)}`);
   assert.equal((await company(app, id)).questions.some((q) => q.id === own), false);

@@ -138,3 +138,110 @@ test("a job's behavioral question shows the company's culture above the answer",
   await page.goto(`${app.base}/#/position/${alder.id}/practice/${system.id}`);
   await expect(page.getByLabel("Alder Labs culture")).toHaveCount(0);
 });
+
+test("every round of a process is prepared by keyboard at phone width, and saved culture shows above the answer with no reload", async ({ page, t }) => {
+  const app = await startApp(t);
+  await page.setViewportSize({ width: 320, height: 800 });
+  const { id } = await app.api<{ id: string }>("POST", "/api/companies", { name: "Northwind" });
+  await app.api("POST", `/api/companies/${id}/roles`, { name: "Backend Engineer" });
+  const before = await app.api<CompanyDetail>("GET", `/api/companies/${id}`);
+  const rounds = before.processes[0]!.rounds;
+  expect(rounds.length).toBeGreaterThan(2);
+  const flush = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+
+  await page.goto(`${app.base}/#/companies/${id}`);
+  await expect(page.getByRole("heading", { name: "Northwind", level: 1 })).toBeVisible();
+  await page.getByLabel("Culture and core values").fill("Write it down before you build it.");
+  await expect(page.getByText("Saved on this computer")).toBeVisible();
+
+  for (const [index, round] of rounds.entries()) {
+    const button = page.getByRole("group", { name: "Interview rounds" }).getByRole("button", { name: `${index + 1}. ${round.name}` });
+    await button.focus();
+    await page.keyboard.press("Enter");
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("button", { name: "Add a question" }).focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("dialog").getByRole("button", { name: "Write a new question" }).click();
+    await page.getByLabel("Question", { exact: true }).fill(`Prepared for ${round.name}`);
+    await page.getByRole("button", { name: "Add question" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: new RegExp(`Prepared for ${round.name}`) })).toHaveAttribute("aria-pressed", "true");
+    expect(await flush()).toBeLessThanOrEqual(0);
+  }
+  const after = await app.api<CompanyDetail>("GET", `/api/companies/${id}`);
+  expect(after.processes[0]!.rounds.map((r) => r.questions.some((q) => q.prompt === `Prepared for ${r.name}`))).toEqual(rounds.map(() => true));
+
+  // The culture just saved reaches the guide above a behavioral answer without reloading the page.
+  const behavioral = rounds.findIndex((r) => r.stage === "behavioral");
+  expect(behavioral).toBeGreaterThanOrEqual(0);
+  await page.getByRole("group", { name: "Interview rounds" }).getByRole("button", { name: `${behavioral + 1}. ${rounds[behavioral]!.name}` }).click();
+  await expect(page.getByLabel("Northwind culture")).toContainText("Write it down before you build it.");
+  // A question's own note is still there after the page's data is refreshed.
+  await page.getByLabel("Note for Northwind").fill("Ask about design docs.");
+  await expect(page.locator("article").getByText("Saved on this computer")).toBeVisible();
+  const roundButton = (i: number) => page.getByRole("group", { name: "Interview rounds" }).getByRole("button", { name: `${i + 1}. ${rounds[i]!.name}` });
+  // Leaving the question and coming back, with and without leaving the page, shows the note just saved.
+  await roundButton(0).click();
+  await roundButton(behavioral).click();
+  await expect(page.getByLabel("Note for Northwind")).toHaveValue("Ask about design docs.");
+  await page.getByRole("link", { name: "Companies", exact: true }).click();
+  await page.getByRole("link", { name: /Northwind/ }).click();
+  await roundButton(behavioral).click();
+  await expect(page.getByLabel("Note for Northwind")).toHaveValue("Ask about design docs.");
+});
+
+test("a failed company link keeps the saved question, retrying adds no second one, and the bank shows company rounds and notes", async ({ page, t }) => {
+  const app = await startApp(t);
+  const { id } = await app.api<{ id: string }>("POST", "/api/companies", { name: "Alder Labs" });
+  await app.api("POST", `/api/companies/${id}/roles`, { name: "Backend Engineer" });
+  await page.goto(`${app.base}/#/questions`);
+  let fail = true;
+  await page.route("**/api/companies/*/questions/*", async (route) => {
+    if (fail && route.request().method() === "PUT") { fail = false; await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "Linking failed." }) }); } else await route.continue();
+  });
+  await page.getByRole("button", { name: "Add a question" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Question", { exact: true }).fill("Describe a rollback you ran.");
+  await dialog.getByLabel("Interview stage").selectOption("System design");
+  await dialog.getByLabel("Find a company").fill("alder");
+  await dialog.getByRole("button", { name: "Alder Labs" }).click();
+  await dialog.getByRole("button", { name: "Add question" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("Linking failed.");
+  const mine = async () => (await app.api<{ prompt: string }[]>("GET", "/api/questions")).filter((q) => q.prompt === "Describe a rollback you ran.");
+  expect(await mine()).toHaveLength(1);
+  await dialog.getByRole("button", { name: "Add question" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(await mine()).toHaveLength(1);
+
+  // The bank names the company round that holds it, and keeps that company's note and mark.
+  await expect(page.getByRole("heading", { name: "Describe a rollback you ran." })).toBeVisible();
+  await expect(page.getByRole("list").filter({ hasText: "Backend Engineer" }).getByRole("link", { name: "Alder Labs" })).toBeVisible();
+  await page.locator("summary", { hasText: "Alder Labs" }).click();
+  await page.getByLabel("Note for Alder Labs").fill("Mention the feature flag.");
+  await page.getByRole("button", { name: "Mark practiced" }).click();
+  await expect(page.getByRole("button", { name: "✓ Practiced" })).toBeVisible();
+  const detail = await app.api<CompanyDetail>("GET", `/api/companies/${id}`);
+  expect(detail.questions.find((q) => q.prompt === "Describe a rollback you ran.")).toMatchObject({ note: "Mention the feature flag.", practicedAt: expect.any(String) });
+
+  // Removing the link says what goes with it.
+  await page.getByRole("button", { name: "Remove from Alder Labs" }).click();
+  await expect(page.getByText("also deletes Alder Labs's note and practiced mark")).toBeVisible();
+});
+
+test("Today shows the three newest companies with no job and links to the rest; a name with an extra space opens the company", async ({ page, t }) => {
+  const app = await startApp(t);
+  for (const name of ["Aster", "Birch", "Cedar", "Dune"]) await app.api("POST", "/api/companies", { name });
+  await page.goto(app.base);
+  await expect(page.getByRole("heading", { name: "Companies with no job yet" })).toBeVisible();
+  await expect(page.locator(".company-link")).toHaveText([/^Dune/, /^Cedar/, /^Birch/]);
+  await page.getByRole("link", { name: "All 4 companies" }).click();
+  await page.getByLabel("Add a company").fill("  Aster  ");
+  await page.getByRole("button", { name: "Add a company" }).click();
+  await expect(page.getByRole("heading", { name: "Aster", level: 1 })).toBeVisible();
+  await page.getByRole("link", { name: "← Companies" }).click();
+  await page.getByLabel("Add a company").fill("Birch");
+  await page.getByRole("button", { name: "Add a company" }).click();
+  await expect(page.getByRole("heading", { name: "Birch", level: 1 })).toBeVisible();
+  expect(await app.api<unknown[]>("GET", "/api/companies")).toHaveLength(4);
+});

@@ -333,3 +333,15 @@ dd { overflow-wrap: anywhere; }
 .chip-btn[aria-pressed="true"] { background: var(--chosen); border-color: var(--lit); color: var(--lit); }
 .chip-btn[aria-pressed="true"]::before { content: "✓ "; }
 .start-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.menu { position: relative; }
+.menu > summary { list-style: none; }
+.menu > summary::-webkit-details-marker { display: none; }
+.menu-items { display: grid; justify-items: start; gap: 2px; margin-top: 6px; padding: 8px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--card); min-width: 190px; max-width: calc(100vw - 96px); }
+.menu[open] { z-index: 3; }
+.prep { border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+.prep > summary { padding: 9px 12px; font-weight: 600; overflow-wrap: anywhere; }
+.prep > .stack { padding: 4px 12px 12px; }
+/* Long names and action labels wrap inside the narrow column instead of widening the page. */
+.role-body .btn, .warning .btn, .menu-items .btn, .stack .confirm .btn { white-space: normal; text-align: center; }
+.chip-btn, .round-line button { max-width: 100%; overflow-wrap: anywhere; text-align: left; }
+.role-body, .culture, .role-row, .warning { min-width: 0; overflow-wrap: anywhere; }

@@ -8,6 +8,10 @@ export interface Picked {
   name: string;
 }
 
+/** A company name the way the server keeps it: surrounding space trimmed, inner runs of space made one. */
+export const companyName = (text: string): string => text.replace(/\s+/g, " ").trim();
+const sameName = (a: string, b: string) => companyName(a).toLowerCase() === companyName(b).toLowerCase();
+
 const OFFERED = 5;
 const MATCHES = 8;
 
@@ -17,13 +21,14 @@ export function CompanyPicker({ value, onChange, label = "Companies" }: { value:
   const [text, setText] = useState("");
   const id = useId();
   const all = companies.data ?? [];
-  const chosen = (name: string) => value.some((c) => c.name.toLowerCase() === name.toLowerCase());
-  const query = text.trim().toLowerCase();
+  const chosen = (name: string) => value.some((c) => sameName(c.name, name));
+  const typed = companyName(text);
+  const query = typed.toLowerCase();
   const found = (query ? all.filter((c) => c.name.toLowerCase().includes(query)).slice(0, MATCHES) : all.slice(0, OFFERED));
-  const exact = all.find((c) => c.name.toLowerCase() === query);
+  const exact = all.find((c) => sameName(c.name, typed));
   const toggle = (company: Picked) =>
-    onChange(chosen(company.name) ? value.filter((c) => c.name.toLowerCase() !== company.name.toLowerCase()) : [...value, company]);
-  const canAdd = query !== "" && !exact && !chosen(text.trim());
+    onChange(chosen(company.name) ? value.filter((c) => !sameName(c.name, company.name)) : [...value, { ...company, name: companyName(company.name) }]);
+  const canAdd = query !== "" && !exact && !chosen(typed);
   return (
     <fieldset className="picker">
       <legend>{label}</legend>
@@ -35,14 +40,14 @@ export function CompanyPicker({ value, onChange, label = "Companies" }: { value:
           if (event.key !== "Enter") return;
           event.preventDefault();
           if (exact) toggle({ id: exact.id, name: exact.name });
-          else if (canAdd) { toggle({ name: text.trim() }); setText(""); }
+          else if (canAdd) { toggle({ name: typed }); setText(""); }
         }}
       />
       <div className="picker-options">
         {found.map((c) => (
           <button key={c.id} type="button" className="chip-btn" aria-pressed={chosen(c.name)} onClick={() => toggle({ id: c.id, name: c.name })}>{c.name}</button>
         ))}
-        {canAdd && <button type="button" className="chip-btn" onClick={() => { toggle({ name: text.trim() }); setText(""); }}>Add “{text.trim()}” as a new company</button>}
+        {canAdd && <button type="button" className="chip-btn" onClick={() => { toggle({ name: typed }); setText(""); }}>Add “{typed}” as a new company</button>}
       </div>
       {!query && all.length > OFFERED && <p className="hint">Showing {OFFERED} of {all.length} companies. Type to find another.</p>}
       {query !== "" && found.length === 0 && !canAdd && <p className="hint">No other company matches.</p>}
@@ -63,11 +68,11 @@ export async function resolvePicked(value: Picked[]): Promise<string[]> {
   for (const c of value) {
     if (c.id) { ids.push(c.id); continue; }
     try {
-      ids.push((await api<{ id: string }>("POST", "/api/companies", { name: c.name })).id);
+      ids.push((await api<{ id: string }>("POST", "/api/companies", { name: companyName(c.name) })).id);
     } catch (error) {
       // Someone may have added it meanwhile; use that company instead of failing the whole save.
       if ((error as { status?: number }).status !== 409) throw error;
-      const found = (await api<CompanySummary[]>("GET", "/api/companies")).find((x) => x.name.toLowerCase() === c.name.toLowerCase());
+      const found = (await api<CompanySummary[]>("GET", "/api/companies")).find((x) => sameName(x.name, c.name));
       if (!found) throw error;
       ids.push(found.id);
     }

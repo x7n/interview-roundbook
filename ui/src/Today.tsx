@@ -16,7 +16,7 @@ export function Today() {
   if (error) return <Failed message={error} />;
   if (!board.data || !companies.data || !resumes.data) return null;
   const rows = board.data.filter((row) => !FINISHED.has(row.status));
-  const waiting = companies.data.filter((c) => c.jobs === 0).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const waiting = companies.data.filter((c) => c.jobs === 0).sort((a, b) => b.added - a.added);
   const empty = board.data.length === 0 && companies.data.length === 0 && resumes.data.length === 0;
   return (
     <section className="page">
