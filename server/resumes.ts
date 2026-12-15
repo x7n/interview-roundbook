@@ -3,7 +3,7 @@ import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type { Resume, ResumeVersionSummary } from "../shared/types.ts";
 import { all, get, newId, now, run, tx } from "./db.ts";
 import { AppError, notFound } from "./errors.ts";
-import { renderResume } from "./pdf.ts";
+import { assertPdf, renderResume } from "./pdf.ts";
 
 export interface VersionRow {
   id: string;
@@ -121,7 +121,7 @@ export function storePdf(db: DatabaseSync, name: string, bytes: Uint8Array): str
 const MARKDOWN_MIME = "text/markdown; charset=utf-8";
 export const isMarkdownName = (name: string): boolean => /\.(md|markdown)$/i.test(name);
 
-/** Keeps the Markdown file as it was chosen, so the original can be opened later. Refuses empty files and anything that is not UTF-8 text. */
+/** Decodes a Markdown file. Refuses empty files and anything that is not UTF-8 text. */
 export function readMarkdown(bytes: Uint8Array): string {
   if (bytes.length === 0) throw new AppError(422, "That file is empty. Choose a Markdown file that has your résumé in it.");
   let text: string;
@@ -151,11 +151,14 @@ export function readFile(db: DatabaseSync, id: string): FileRow {
   return row;
 }
 
-/** The document recorded as sent is always a PDF; an imported Markdown original is never one. */
-function sentFile(db: DatabaseSync, id: string): string {
+/**
+ * The document recorded as sent is always a PDF; an imported Markdown original is never one.
+ * Files stored by older versions carry a PDF label on the strength of a signature alone, so the bytes are opened too.
+ */
+async function assertSentPdf(db: DatabaseSync, id: string): Promise<void> {
   const file = readFile(db, id);
   if (file.mime !== "application/pdf") throw new AppError(415, "Only a PDF can be recorded as the résumé you sent. Export this version as a PDF and attach that.");
-  return file.id;
+  await assertPdf(file.bytes);
 }
 
 export const pdfName = (label: string): string => `${label.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "")}.pdf`;
@@ -178,12 +181,13 @@ export async function recordSubmission(
   }
   const version = input.resumeVersionId ? versionRow(database(), input.resumeVersionId) : null;
   if (!version && !input.fileId) throw new AppError(400, "Choose the résumé version or the PDF you sent.");
+  if (input.fileId) await assertSentPdf(database(), input.fileId);
   const drawn = input.fileId ? null : await versionPdf(version!);
   const db = database();
   return tx(db, () => {
     const position = get<{ status: string }>(db, "SELECT status FROM positions WHERE id = ?", positionId);
     if (!position) throw notFound("This position");
-    const fileId = drawn ? storePdf(db, drawn.name, drawn.bytes) : sentFile(db, input.fileId!);
+    const fileId = drawn ? storePdf(db, drawn.name, drawn.bytes) : readFile(db, input.fileId!).id;
     const id = newId();
     run(
       db,

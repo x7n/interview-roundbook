@@ -59,3 +59,23 @@ test("pasting and the blank outline still start a résumé", async ({ page, t })
   await expect(page.getByRole("heading", { name: "General v1" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Original file" })).toHaveCount(0);
 });
+
+test("an edited Markdown draft cannot be saved until it has been checked for characters the PDF font lacks", async ({ page, t }) => {
+  const app = await startApp(t);
+  await page.goto(app.base);
+  await page.getByRole("button", { name: "Start with your résumé" }).click();
+  await page.locator('input[type="file"]').setInputFiles({ name: "sam.md", mimeType: "", buffer: Buffer.from("# Sam Lee\n\n## Skills\nGo") });
+  const save = page.getByRole("button", { name: "Save as version 1" });
+  await expect(save).toBeEnabled();
+
+  let failing = true;
+  await page.route("**/api/resumes/glyphs", (route) => (failing ? route.abort() : route.continue()));
+  await page.getByLabel("Résumé text").fill("# Sam Lee\n\n## Skills\nGo and 🚀");
+  await expect(page.getByRole("alert")).toContainText("could not be checked");
+  await expect(save).toBeDisabled();
+
+  failing = false;
+  await page.getByRole("button", { name: "Check again" }).click();
+  await expect(page.getByRole("alert")).toContainText("The PDF font cannot draw 🚀");
+  await expect(save).toBeEnabled();
+});

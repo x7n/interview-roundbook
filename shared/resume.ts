@@ -88,31 +88,31 @@ function inline(source: string, refs: Map<string, string>, counts: Counts): stri
   const keep = (text: string) => KEPT(kept.push(text) - 1);
   let text = source
     .replace(/\\([\\`*_{}[\]()#+\-.!|~<>&])/g, (_, char: string) => keep(char))
-    .replace(/`+([^`]+?)`+/g, (_, code: string) => keep(code.trim()));
+    .replace(/`+([^`]{1,250}?)`+/g, (_, code: string) => keep(code.trim()));
   // A line without a closing bracket has no link or image, and skipping the patterns keeps a run of brackets cheap.
   if (text.includes("]")) {
     text = text
-      .replace(/!\[([^\]]*)\](?:\((?:[^()]|\([^()]*\))*\)|\[[^\]]*\])?/g, (_, alt: string) => {
+      .replace(/!\[([^\]]{0,250})\](?:\((?:[^()]|\([^()]{0,250}\)){0,250}\)|\[[^\]]{0,250}\])?/g, (_, alt: string) => {
         counts.images += 1;
         return alt;
       })
-      .replace(/\[([^\]]+)\]\(\s*<?((?:[^()\s>]|\([^()\s]*\))*)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g, (_, label: string, url: string) => (url ? address(label, url) : label))
-      .replace(/\[([^\]]+)\]\[([^\]]*)\]/g, (_, label: string, ref: string) => {
+      .replace(/\[([^\]]{1,250})\]\(\s*<?((?:[^()\s>]|\([^()\s]{0,250}\)){0,800})>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g, (_, label: string, url: string) => (url ? address(label, url) : label))
+      .replace(/\[([^\]]{1,250})\]\[([^\]]{0,250})\]/g, (_, label: string, ref: string) => {
         const url = refs.get((ref || label).toLowerCase());
         return url ? address(label, url) : label;
       });
   }
   text = text
-    .replace(/<((?:https?:\/\/|mailto:)[^>\s]+|[^>\s@]+@[^>\s]+)>/g, (_, inner: string) => inner.replace(/^mailto:/i, ""))
-    .replace(/<\/?[A-Za-z][^>]*>/g, "");
+    .replace(/<((?:https?:\/\/|mailto:)[^>\s]{1,800}|[^>\s@]{1,200}@[^>\s]{1,200})>/g, (_, inner: string) => inner.replace(/^mailto:/i, ""))
+    .replace(/<\/?[A-Za-z][^>]{0,250}>/g, "");
   text = text
-    .replace(/(\*\*\*|___)(?=\S)(.+?)(?<=\S)\1/g, `${BOLD_OPEN}$2${BOLD_CLOSE}`)
-    .replace(/\*\*(?=\S)(.+?)(?<=\S)\*\*/g, `${BOLD_OPEN}$1${BOLD_CLOSE}`)
-    .replace(new RegExp(`${NOT_WORD}__(?=\\S)(.+?)(?<=\\S)__${NOT_WORD_AFTER}`, "gu"), `${BOLD_OPEN}$1${BOLD_CLOSE}`)
-    .replace(/(?<![*\w])\*(?=[^\s*])([^*]+?)(?<=[^\s*])\*(?!\*)/g, "$1")
-    .replace(new RegExp(`${NOT_WORD}_(?=[^\\s_])([^_]+?)(?<=[^\\s_])_${NOT_WORD_AFTER}`, "gu"), "$1")
-    .replace(/~~(?=\S)(.+?)(?<=\S)~~/g, "$1")
-    .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, name: string) => {
+    .replace(/(\*\*\*|___)(?=\S)(.{1,250}?)(?<=\S)\1/g, `${BOLD_OPEN}$2${BOLD_CLOSE}`)
+    .replace(/\*\*(?=\S)(.{1,250}?)(?<=\S)\*\*/g, `${BOLD_OPEN}$1${BOLD_CLOSE}`)
+    .replace(new RegExp(`${NOT_WORD}__(?=\\S)(.{1,250}?)(?<=\\S)__${NOT_WORD_AFTER}`, "gu"), `${BOLD_OPEN}$1${BOLD_CLOSE}`)
+    .replace(/(?<![*\w])\*(?=[^\s*])([^*]{1,250}?)(?<=[^\s*])\*(?!\*)/g, "$1")
+    .replace(new RegExp(`${NOT_WORD}_(?=[^\\s_])([^_]{1,250}?)(?<=[^\\s_])_${NOT_WORD_AFTER}`, "gu"), "$1")
+    .replace(/~~(?=\S)(.{1,250}?)(?<=\S)~~/g, "$1")
+    .replace(/&(#x[0-9a-f]{1,8}|#\d{1,8}|[a-z]{1,10});/gi, (whole, name: string) => {
       if (name[0] === "#") {
         const code = name[1]!.toLowerCase() === "x" ? Number.parseInt(name.slice(2), 16) : Number(name.slice(1));
         return Number.isInteger(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
@@ -141,12 +141,13 @@ function frontMatter(lines: string[]): { name: string; headline: string; contact
   if (lines[0]?.trim() !== "---") return none;
   const close = lines.findIndex((line, index) => index > 0 && /^(---|\.\.\.)\s*$/.test(line));
   // A rule near the top is not metadata: every line between must be a key, a continuation or a comment.
-  if (close < 0 || !lines.slice(1, close).every((line) => !line.trim() || /^([A-Za-z][\w -]*:|\s|-\s|#)/.test(line))) return none;
+  const body = lines.slice(1, close);
+  if (close < 0 || !body.some((line) => /^[A-Za-z][\w -]{0,40}:\s*\S/.test(line)) || !body.every((line) => !line.trim() || /^([A-Za-z][\w -]*:|\s|-\s|#)/.test(line))) return none;
   let name = "";
   let headline = "";
   const contact: { order: number; text: string }[] = [];
   for (const line of lines.slice(1, close)) {
-    const pair = /^([A-Za-z][\w -]*?)\s*:\s*(.+?)\s*$/.exec(line);
+    const pair = line.length > 400 ? null : /^([A-Za-z][\w -]{0,40}?)\s*:\s*(.+?)\s*$/.exec(line);
     if (!pair) continue;
     const value = pair[2]!.replace(/^(["'])(.*)\1$/, "$2").replace(/^\[(.*)\]$/, "$1").trim();
     if (!value) continue;
@@ -165,50 +166,77 @@ const RULE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/;
 const SETEXT = /^ {0,3}(=+|-+)\s*$/;
 const TABLE_DIVIDER = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
 const LIST_ITEM = /^\s*(?:[-*+]|\d{1,9}[.)])\s+(.*)$/;
-const ATX = /^ {0,3}(#{1,6})(?:\s+(.*?))?(?:\s+#+)?\s*$/;
 const FENCE = /^\s*(```|~~~)/;
-const DEFINITION = /^ {0,3}\[([^\]]+)\]:\s*<?(\S+?)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*$/;
-const MAX_LINE = 400;
-const BREAK = "\uE005";
+const DEFINITION = /^ {0,3}\[([^\]]{1,250})\]:\s*<?(\S{1,800}?)>?(?:\s+(?:"[^"]{0,250}"|'[^']{0,250}'))?\s*$/;
+// Inline patterns look at most this far for a closing mark, so a long line cannot make them rescan it again and again.
+const SPAN = 250;
+const BREAK = "";
 
-/**
- * Pattern work grows with the square of a line, so a very long line is cut at
- * spaces into pieces of at most MAX_LINE characters, which a paragraph or bullet
- * joins back together.
- */
-function limitLine(line: string): string[] {
-  const pieces: string[] = [];
-  let rest = line;
-  while (rest.length > MAX_LINE) {
-    const space = rest.lastIndexOf(" ", MAX_LINE);
-    const at = space > MAX_LINE / 2 ? space : MAX_LINE;
-    pieces.push(rest.slice(0, at));
-    rest = rest.slice(at).replace(/^ /, "");
-  }
-  pieces.push(rest);
-  return pieces;
+/** The marks that make a line a rule, divider or definition are short, so a longer line is never one. */
+const small = (pattern: RegExp, line: string | undefined): boolean => line !== undefined && line.length <= SPAN && pattern.test(line);
+
+function atxHeading(line: string): { level: number; text: string } | null {
+  const mark = /^ {0,3}(#{1,6})(?=\s|$)/.exec(line);
+  if (!mark) return null;
+  let text = line.slice(mark[0].length).trim();
+  const closing = /(?:^|\s)#+$/.exec(text);
+  if (closing) text = text.slice(0, closing.index).trim();
+  return { level: mark[1]!.length, text };
 }
 
-/** Removes HTML comments, which may span lines, but not text inside a code span. */
-function stripComments(line: string, state: { open: boolean }): string {
-  let result = "";
-  let at = 0;
-  while (at < line.length) {
-    if (state.open) {
-      const end = line.indexOf("-->", at);
-      if (end < 0) return result;
-      at = end + 3;
-      state.open = false;
-      continue;
+/** Whether a line starts a block of its own, which ends a table above it. */
+const startsBlock = (line: string): boolean => !line.trim() || atxHeading(line) !== null || FENCE.test(line) || LIST_ITEM.test(line) || small(RULE, line);
+
+/**
+ * Removes HTML comments, which may span lines, but not text inside a code span
+ * or a fenced block. Everything after this reads the same cleaned lines.
+ */
+function cleanLines(lines: string[]): string[] {
+  const token = /`[^`]{0,250}`|<!--/g;
+  let open = false;
+  let fence: string | null = null;
+  return lines.map((line) => {
+    if (fence) {
+      if (FENCE.exec(line)?.[1] === fence) fence = null;
+      return line;
     }
-    const next = /`[^`]*`|<!--/.exec(line.slice(at));
-    if (!next) return result + line.slice(at);
-    result += line.slice(at, at + next.index);
-    at += next.index + next[0].length;
-    if (next[0] === "<!--") state.open = true;
-    else result += next[0];
+    if (!open) {
+      const mark = FENCE.exec(line)?.[1];
+      if (mark) {
+        fence = mark;
+        return line;
+      }
+    }
+    let result = "";
+    let at = 0;
+    while (at < line.length) {
+      if (open) {
+        const end = line.indexOf("-->", at);
+        if (end < 0) return result;
+        at = end + 3;
+        open = false;
+        continue;
+      }
+      token.lastIndex = at;
+      const next = token.exec(line);
+      if (!next) return result + line.slice(at);
+      result += line.slice(at, next.index);
+      at = next.index + next[0].length;
+      if (next[0] === "<!--") open = true;
+      else result += next[0];
+    }
+    return result;
+  });
+}
+
+/** Strips block-quote marks by scanning, since a pattern for any number of them overflows the stack on a line of thousands. */
+function unquote(line: string): string {
+  let end = 0;
+  for (let at = 0; at < line.length; at += 1) {
+    if (line[at] === ">") end = at + 1;
+    else if (line[at] !== " " && line[at] !== "\t") break;
   }
-  return result;
+  return line.slice(line[end] === " " ? end + 1 : end);
 }
 
 function cells(row: string): string[] {
@@ -222,20 +250,19 @@ function cells(row: string): string[] {
 export function markdownToResume(markdown: string): MarkdownResume {
   const counts: Counts = { images: 0, tables: 0, deepHeadings: 0 };
   const source = markdown.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
-  const front = frontMatter(source.split("\n").flatMap(limitLine));
+  const front = frontMatter(source.split("\n"));
+  const lines = cleanLines(front.rest);
   const refs = new Map<string, string>();
   let fenced: string | null = null;
-  for (const line of front.rest) {
+  for (const line of lines) {
     const mark = FENCE.exec(line)?.[1];
     if (fenced) fenced = mark === fenced ? null : fenced;
     else if (mark) fenced = mark;
     else {
-      const definition = DEFINITION.exec(line);
+      const definition = line.length <= SPAN * 3 ? DEFINITION.exec(line) : null;
       if (definition) refs.set(definition[1]!.toLowerCase(), definition[2]!);
     }
   }
-  const lines = front.rest;
-  const comment = { open: false };
 
   const out: string[] = [];
   let name = front.name;
@@ -300,8 +327,8 @@ export function markdownToResume(markdown: string): MarkdownResume {
 
   let fence: string | null = null;
   for (let index = 0; index < lines.length; index += 1) {
-    let original = lines[index]!;
-    const marker = comment.open ? undefined : FENCE.exec(original)?.[1];
+    const original = lines[index]!;
+    const marker = FENCE.exec(original)?.[1];
     if (fence) {
       if (marker === fence) fence = null;
       else if (original.trim()) out.push(original.trim());
@@ -312,35 +339,34 @@ export function markdownToResume(markdown: string): MarkdownResume {
       fence = marker;
       continue;
     }
-    original = stripComments(original, comment);
-    if (DEFINITION.test(original)) continue;
-    const line = original.replace(/^(?:\s*>)+ ?/, "");
+    if (original.length <= SPAN * 3 && DEFINITION.test(original)) continue;
+    const line = unquote(original);
     if (!line.trim()) {
       flush();
       continue;
     }
-    const atx = ATX.exec(line);
+    const atx = atxHeading(line);
     if (atx) {
-      heading(atx[1]!.length, atx[2] ?? "");
+      heading(atx.level, atx.text);
       continue;
     }
     if (paragraph.length === 0 && bullet === null) {
-      const underline = SETEXT.exec(lines[index + 1] ?? "")?.[1];
-      if (underline && !RULE.test(line) && !LIST_ITEM.test(line) && !line.includes("|")) {
+      const underline = small(SETEXT, lines[index + 1]) ? SETEXT.exec(lines[index + 1]!)![1] : undefined;
+      if (underline && !small(RULE, line) && !LIST_ITEM.test(line) && !line.includes("|")) {
         heading(underline[0] === "=" ? 1 : 2, line.trim());
         index += 1;
         continue;
       }
     }
-    if (RULE.test(line)) {
+    if (small(RULE, line)) {
       flush();
       continue;
     }
-    if (line.includes("|") && TABLE_DIVIDER.test(lines[index + 1] ?? "") && /[|:]/.test(lines[index + 1]!)) {
+    if (line.includes("|") && small(TABLE_DIVIDER, lines[index + 1]) && /[|:]/.test(lines[index + 1]!)) {
       flush();
       counts.tables += 1;
       index += 2;
-      for (; index < lines.length && lines[index]!.includes("|") && lines[index]!.trim() && !ATX.test(lines[index]!) && !FENCE.test(lines[index]!); index += 1) {
+      for (; index < lines.length && lines[index]!.includes("|") && !startsBlock(lines[index]!); index += 1) {
         const row = cells(lines[index]!).map(convert).filter(Boolean);
         if (row.length === 2) out.push(`- ${row[0]}: ${row[1]}`);
         else if (row.length > 0) out.push(`- ${row.join(" · ")}`);
@@ -351,7 +377,7 @@ export function markdownToResume(markdown: string): MarkdownResume {
     const item = LIST_ITEM.exec(line);
     if (item) flush();
     const [first = "", ...breaks] = (item ? item[1]!.replace(/^\[[ xX]\]\s+/, "") : line)
-      .replace(/`[^`]*`|<br\s*\/?>/gi, (found) => (found.startsWith("`") ? found : BREAK))
+      .replace(/`[^`]{0,250}`|<br\s*\/?>/gi, (found) => (found.startsWith("`") ? found : BREAK))
       .split(BREAK);
     const pieces = [first, ...breaks];
     pieces.forEach((piece, at) => {

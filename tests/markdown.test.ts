@@ -104,9 +104,32 @@ test("links with parentheses in the address and images without an address keep t
   assert.deepEqual(notes, ["An image was replaced by its alt text. No image was fetched."]);
 });
 
-test("a very long line converts without losing words", () => {
-  const words = Array.from({ length: 30_000 }, (_, i) => `w${i}`);
-  const { text } = markdownToResume(`# A\n\n## S\n${words.join(" ")}`);
-  assert.equal(text.split("\n").at(-1), words.join(" "));
-  assert.equal(markdownToResume(`# A\n\n## S\n${"[".repeat(2_000_000)}`).text.startsWith("# A"), true);
+test("long lines keep their words, an unbroken run and a link that crosses the old cut", () => {
+  const run = "x".repeat(5_000);
+  const lead = "word ".repeat(78);
+  const { text } = markdownToResume(`# A\n\n## S\n${run}\n\n${lead}[Docs page](https://example.com/guide) end ${"é".repeat(600)}`);
+  const [, , , unbroken, linked] = text.split("\n");
+  assert.equal(unbroken, run);
+  assert.equal(linked, `${lead}Docs page (https://example.com/guide) end ${"é".repeat(600)}`);
+});
+
+test("pathological lines still convert", () => {
+  for (const line of ["**a ".repeat(300_000), "[".repeat(2_000_000), ">".repeat(25_000_000), "<a ".repeat(300_000), "`a".repeat(300_000), "# " + " ".repeat(2_000_000) + "x"]) {
+    assert.equal(markdownToResume(`# A\n\n## S\n${line}`).text.startsWith("# A"), true);
+  }
+});
+
+test("a résumé framed by rules that holds only headings and bullets keeps everything", () => {
+  const { text } = markdownToResume("---\n# Sam Lee\n- Go developer\n---\n## Skills\n- Go\n- SQL\n---\n");
+  assert.equal(text, "# Sam Lee\n- Go developer\n\n## Skills\n- Go\n- SQL");
+});
+
+test("a list item that contains a pipe ends the table above it", () => {
+  const { text } = markdownToResume("# A\n\n## Skills\n| Area | Tools |\n| --- | --- |\n| Data | SQL |\n- Led data | analytics work");
+  assert.equal(text, "# A\n\n## Skills\n- Data: SQL\n- Led data | analytics work");
+});
+
+test("comments never reach a table row or a link destination", () => {
+  const { text } = markdownToResume("# A\n\n## Skills\n| Area | Tools |\n| --- | --- |\n| Data | SQL <!-- private --> |\n\nSee [Docs][d].\n\n<!--\n[d]: https://secret.example.com\n-->\n[d]: https://example.com/docs");
+  assert.equal(text, "# A\n\n## Skills\n- Data: SQL\nSee Docs (https://example.com/docs).");
 });

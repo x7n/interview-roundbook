@@ -109,25 +109,31 @@ function NewResume({ onCreated }: { onCreated: (versionId: string) => Promise<vo
   const [body, setBody] = useState("");
   const [imported, setImported] = useState<Imported | null>(null);
   const { busy, act } = useAction();
-  const [lacking, setLacking] = useState<string[]>([]);
-  const checkable = imported?.kind === "markdown" && body.length <= SAVE_LIMIT;
-  // The draft is checked as it stands, since a replacement character can be as undrawable as the one it replaced.
+  const [check, setCheck] = useState<{ body: string; missing: string[] | null } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const markdown = imported?.kind === "markdown";
+  const tooLong = markdown && body.length > SAVE_LIMIT;
+  // The exact draft is checked before it can be saved, since a replacement character can be as undrawable as the one it replaced.
   useEffect(() => {
-    if (!checkable) { setLacking([]); return; }
+    if (!markdown || tooLong || (check?.body === body && check.missing)) return;
     let current = true;
     const timer = setTimeout(() => {
       api<{ missing: string[] }>("POST", "/api/resumes/glyphs", { text: body })
-        .then((answer) => { if (current) setLacking(answer.missing); })
-        .catch(() => { if (current) setLacking([]); });
+        .then((answer) => { if (current) setCheck({ body, missing: answer.missing }); })
+        .catch(() => { if (current) setCheck({ body, missing: null }); });
     }, 250);
     return () => { current = false; clearTimeout(timer); };
-  }, [body, checkable]);
-  const tooLong = imported?.kind === "markdown" && body.length > SAVE_LIMIT;
+  }, [body, markdown, tooLong, attempt]);
+  const checked = markdown && !tooLong && check?.body === body;
+  const checking = markdown && !tooLong && !checked;
+  const checkFailed = checked && check.missing === null;
+  const lacking = (checked && check.missing) || [];
   const importFile = (file: File) =>
     act("import", async () => {
       const result = await sendPdf<Imported>("/api/resumes/import", file);
       setImported(result);
       setBody(result.text);
+      setCheck(result.kind === "markdown" ? { body: result.text, missing: result.missing } : null);
     });
   return (
     <form
@@ -161,6 +167,12 @@ function NewResume({ onCreated }: { onCreated: (versionId: string) => Promise<vo
           The text is {body.length.toLocaleString()} characters, and a version holds at most {SAVE_LIMIT.toLocaleString()}. Trim it before saving.
         </p>
       )}
+      {checking && <p className="note">Checking the text for characters the PDF font cannot draw…</p>}
+      {checkFailed && (
+        <p className="warning" role="alert">
+          The text could not be checked for characters the PDF font cannot draw. <Button small onClick={() => setAttempt(attempt + 1)}>Check again</Button>
+        </p>
+      )}
       {lacking.length > 0 && (
         <p className="warning" role="alert">
           The PDF font cannot draw {lacking.join(" ")}. The version will save, but its PDF will not export until you remove {lacking.length === 1 ? "it" : "them"}.
@@ -168,7 +180,7 @@ function NewResume({ onCreated }: { onCreated: (versionId: string) => Promise<vo
       )}
       <Field label="Name">{(id) => <input id={id} value={name} required onChange={(event) => setName(event.target.value)} />}</Field>
       <Field label="Résumé text" hint="Or paste your résumé. Imported Markdown is converted to this form. Use # name, ## section, ### title | dates, - bullet and **bold**.">{(id) => <textarea id={id} className="mono" rows={14} required value={body} onChange={(event) => setBody(event.target.value)} />}</Field>
-      <div><Button tone="primary" type="submit" disabled={!!busy || !body.trim() || body.length > SAVE_LIMIT}>Save as version 1</Button></div>
+      <div><Button tone="primary" type="submit" disabled={!!busy || !body.trim() || tooLong || checking || checkFailed}>Save as version 1</Button></div>
     </form>
   );
 }

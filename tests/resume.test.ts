@@ -165,3 +165,15 @@ test("the draft is checked for characters the PDF font lacks as it is edited", a
   assert.deepEqual((await app.api("POST", "/api/resumes/glyphs", { text: "Łódź, 🚀 and ✨" })).missing, ["🚀", "✨"]);
   assert.deepEqual((await app.api("POST", "/api/resumes/glyphs", { text: "Plain text" })).missing, []);
 });
+
+test("a stored file with a PDF label but other bytes cannot be recorded as the sent document", async (t) => {
+  const app = await startApp(t);
+  const general = await generalResume(app);
+  const job = await position(app, { company: "Alder Labs", title: "Backend Engineer" });
+  const bytes = Buffer.from("%PDF-1.7 my notes, not a document");
+  app.workspace.db.prepare("INSERT INTO files (id, name, mime, sha256, bytes, created_at) VALUES ('old', 'notes.pdf', 'application/pdf', ?, ?, ?)")
+    .run(createHash("sha256").update(bytes).digest("hex"), bytes, "2026-01-01T00:00:00.000Z");
+  const attempt = await app.raw("POST", `/api/positions/${job.id}/submissions`, { body: JSON.stringify({ fileId: "old", resumeVersionId: general, submittedOn: "2026-12-11", note: "" }) });
+  assert.equal(attempt.status, 415);
+  assert.deepEqual((await app.api<PositionDetail>("GET", `/api/positions/${job.id}`)).submissions, []);
+});
