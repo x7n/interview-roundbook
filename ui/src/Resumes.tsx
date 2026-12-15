@@ -1,9 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BLANK_RESUME } from "../../shared/resume.ts";
 import type { Resume } from "../../shared/types.ts";
 import { api, sendPdf, useApi } from "./api.ts";
 import { ResumeEditor } from "./ResumeEditor.tsx";
 import { Button, day, Dialog, Failed, Field, useAction, useNotify } from "./ui.tsx";
+
+const SAVE_LIMIT = 100_000;
 
 interface Imported { kind: "pdf" | "markdown"; text: string; pages: number; name: string; fileId: string; notes: string[]; missing: string[] }
 
@@ -107,7 +109,20 @@ function NewResume({ onCreated }: { onCreated: (versionId: string) => Promise<vo
   const [body, setBody] = useState("");
   const [imported, setImported] = useState<Imported | null>(null);
   const { busy, act } = useAction();
-  const lacking = (imported?.missing ?? []).filter((char) => body.includes(char));
+  const [lacking, setLacking] = useState<string[]>([]);
+  const checkable = imported?.kind === "markdown" && body.length <= SAVE_LIMIT;
+  // The draft is checked as it stands, since a replacement character can be as undrawable as the one it replaced.
+  useEffect(() => {
+    if (!checkable) { setLacking([]); return; }
+    let current = true;
+    const timer = setTimeout(() => {
+      api<{ missing: string[] }>("POST", "/api/resumes/glyphs", { text: body })
+        .then((answer) => { if (current) setLacking(answer.missing); })
+        .catch(() => { if (current) setLacking([]); });
+    }, 250);
+    return () => { current = false; clearTimeout(timer); };
+  }, [body, checkable]);
+  const tooLong = imported?.kind === "markdown" && body.length > SAVE_LIMIT;
   const importFile = (file: File) =>
     act("import", async () => {
       const result = await sendPdf<Imported>("/api/resumes/import", file);
@@ -141,6 +156,11 @@ function NewResume({ onCreated }: { onCreated: (versionId: string) => Promise<vo
         </p>
       )}
       {imported?.notes.map((note) => <p className="note" key={note}>{note}</p>)}
+      {tooLong && (
+        <p className="warning" role="alert">
+          The text is {body.length.toLocaleString()} characters, and a version holds at most {SAVE_LIMIT.toLocaleString()}. Trim it before saving.
+        </p>
+      )}
       {lacking.length > 0 && (
         <p className="warning" role="alert">
           The PDF font cannot draw {lacking.join(" ")}. The version will save, but its PDF will not export until you remove {lacking.length === 1 ? "it" : "them"}.
@@ -148,7 +168,7 @@ function NewResume({ onCreated }: { onCreated: (versionId: string) => Promise<vo
       )}
       <Field label="Name">{(id) => <input id={id} value={name} required onChange={(event) => setName(event.target.value)} />}</Field>
       <Field label="Résumé text" hint="Or paste your résumé. Imported Markdown is converted to this form. Use # name, ## section, ### title | dates, - bullet and **bold**.">{(id) => <textarea id={id} className="mono" rows={14} required value={body} onChange={(event) => setBody(event.target.value)} />}</Field>
-      <div><Button tone="primary" type="submit" disabled={!!busy || !body.trim()}>Save as version 1</Button></div>
+      <div><Button tone="primary" type="submit" disabled={!!busy || !body.trim() || body.length > SAVE_LIMIT}>Save as version 1</Button></div>
     </form>
   );
 }

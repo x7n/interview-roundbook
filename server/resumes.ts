@@ -130,7 +130,10 @@ export function readMarkdown(bytes: Uint8Array): string {
   } catch {
     throw new AppError(415, "That file is not text. Choose a Markdown file saved as UTF-8, or import a PDF instead.");
   }
-  if (text.includes("\0")) throw new AppError(415, "That file is not text. Choose a Markdown file saved as UTF-8, or import a PDF instead.");
+  // Tab, line feed, form feed and carriage return are ordinary in text; the other control characters mean a binary file.
+  if (/[\u0000-\u0008\u000b\u000e-\u001f\u007f-\u009f]/.test(text)) {
+    throw new AppError(415, "That file is not text. Choose a Markdown file saved as UTF-8, or import a PDF instead.");
+  }
   if (!text.trim()) throw new AppError(422, "That file has only blank space in it. Choose a Markdown file that has your résumé in it.");
   return text;
 }

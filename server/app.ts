@@ -23,7 +23,7 @@ import {
 import { AppError, notFound } from "./errors.ts";
 import { commonHeaders, refusal, Router, send, sendFile, sendStatic } from "./http.ts";
 import { draftCriteria, saveCriteria, saveReview, type Assessment } from "./match.ts";
-import { readResumePdf, undrawable } from "./pdf.ts";
+import { assertPdf, readResumePdf, undrawable } from "./pdf.ts";
 import { checkStage } from "./rounds.ts";
 import {
   addRound, board, linkQuestion, markInterested, orderRounds, positionDetail, positionRow, readCriteria, removePosition, removeRound,
@@ -344,13 +344,15 @@ export function createApp(workspace: Workspace, client = new PublicClient()): Se
       if (!text) throw new AppError(422, "That file has no résumé text in it once comments and images are set aside.");
       return { kind: "markdown", text, notes, missing: undrawable(text), pages: 0, name, fileId: storeMarkdown(workspace.db, name, file) };
     }
-    if (Buffer.from(file.subarray(0, 1024)).indexOf("%PDF-") < 0) {
+    const looksPdf = Buffer.from(file.subarray(0, 1024)).indexOf("%PDF-") >= 0;
+    if (!looksPdf && name && !/\.pdf$/i.test(name)) {
       throw new AppError(415, "That file is not a PDF or a Markdown file. Choose a .pdf, .md or .markdown file.");
     }
     const { text, pages } = await readResumePdf(file);
     const pdfName = name || "Imported résumé.pdf";
     return { kind: "pdf", text, notes: [], missing: [], pages, name: pdfName, fileId: storePdf(workspace.db, pdfName, file) };
   });
+  router.on("POST /api/resumes/glyphs", async ({ json }) => ({ missing: undrawable(str((await json()).text)) }));
   router.on("PATCH /api/resumes/:id", async ({ params, json }) => renameResume(workspace.db, params.id!, line((await json()).name)));
   router.on("POST /api/resumes/:id/versions", async ({ params, json }) => {
     const body = await json();
@@ -374,7 +376,9 @@ export function createApp(workspace: Workspace, client = new PublicClient()): Se
   router.on("GET /api/files/:id", ({ params, req, res }) => sendFile(res, readFile(workspace.db, params.id!), !req.url!.endsWith("?view")));
   router.on("POST /api/files", async ({ req, bytes }) => {
     const name = decodeURIComponent(String(req.headers["x-file-name"] ?? "document.pdf"));
-    return { fileId: storePdf(workspace.db, name, await bytes(25 * MB)), name };
+    const pdf = await bytes(25 * MB);
+    await assertPdf(pdf);
+    return { fileId: storePdf(workspace.db, name, pdf), name };
   });
   router.on("POST /api/positions/:id/submissions", async ({ params, json }) => {
     const body = await json();

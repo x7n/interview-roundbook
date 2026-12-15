@@ -114,12 +114,29 @@ interface TextItem {
   width: number;
 }
 
+async function openPdf(bytes: Uint8Array) {
+  const { getDocument, VerbosityLevel } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  // pdf.js takes ownership of the buffer it is given, so it gets a copy.
+  return getDocument({ data: new Uint8Array(bytes), verbosity: VerbosityLevel.ERRORS });
+}
+
+/** Refuses bytes that only carry a PDF signature. A password-protected PDF is still a PDF, and no text is needed. */
+export async function assertPdf(bytes: Uint8Array): Promise<void> {
+  if (Buffer.from(bytes.subarray(0, 1024)).indexOf("%PDF-") < 0) throw new AppError(415, "That file is not a PDF.");
+  const loading = await openPdf(bytes);
+  try {
+    await loading.promise;
+  } catch (error) {
+    if (!(error instanceof Error && error.name === "PasswordException")) throw new AppError(415, "That file is not a PDF.");
+  } finally {
+    await loading.destroy();
+  }
+}
+
 /** Reads the text of a PDF back into résumé form. The result is a starting point the person checks before saving. */
 export async function readResumePdf(bytes: Uint8Array): Promise<{ text: string; pages: number }> {
   if (Buffer.from(bytes.subarray(0, 1024)).indexOf("%PDF-") < 0) throw new AppError(415, "That file is not a PDF.");
-  const { getDocument, VerbosityLevel } = await import("pdfjs-dist/legacy/build/pdf.mjs");
-  // pdf.js takes ownership of the buffer it is given, so it gets a copy.
-  const loading = getDocument({ data: new Uint8Array(bytes), verbosity: VerbosityLevel.ERRORS });
+  const loading = await openPdf(bytes);
   let pdf;
   try {
     pdf = await loading.promise;

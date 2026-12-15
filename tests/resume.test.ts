@@ -126,6 +126,9 @@ test("files that cannot be a résumé are refused plainly and nothing is stored"
     ["blank.md", " \n\t\n", 422, /only blank space/],
     ["notes.md", "<!-- nothing yet -->\n---\n", 422, /no résumé text/],
     ["binary.md", new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0xff, 0xfe, 0x00]), 415, /not text/],
+    ["controls.md", "# Sam Lee\u0001\u001b[0m\nGo", 415, /not text/],
+    ["latin1.md", "# Sam Lee\u0085\nGo", 415, /not text/],
+    ["scan.pdf", "not really a pdf", 415, /^That file is not a PDF\.$/],
     ["pdf-in-disguise.md", pdfBytes, 415, /not text/],
     ["resume.txt", "# Sam Lee", 415, /not a PDF or a Markdown file/],
     ["resume.docx", new Uint8Array([0x50, 0x4b, 0x03, 0x04]), 415, /not a PDF or a Markdown file/],
@@ -148,4 +151,17 @@ test("an imported Markdown original can never be recorded as the PDF that was se
   assert.match((await attempt.json()).error, /Only a PDF can be recorded/);
   assert.deepEqual((await app.api<PositionDetail>("GET", `/api/positions/${job.id}`)).submissions, []);
   assert.equal((await app.raw("POST", "/api/files", { body: MAYA_MD, headers: { "x-file-name": "maya.md" } })).status, 415);
+});
+
+test("a file that only carries a PDF signature cannot be attached as the sent document", async (t) => {
+  const app = await startApp(t);
+  const fake = await app.raw("POST", "/api/files", { body: "%PDF-1.7 my notes, not a document\n# Sam Lee", headers: { "x-file-name": "notes.md" } });
+  assert.equal(fake.status, 415);
+  assert.equal((app.workspace.db.prepare("SELECT count(*) AS n FROM files").get() as { n: number }).n, 0);
+});
+
+test("the draft is checked for characters the PDF font lacks as it is edited", async (t) => {
+  const app = await startApp(t);
+  assert.deepEqual((await app.api("POST", "/api/resumes/glyphs", { text: "Łódź, 🚀 and ✨" })).missing, ["🚀", "✨"]);
+  assert.deepEqual((await app.api("POST", "/api/resumes/glyphs", { text: "Plain text" })).missing, []);
 });

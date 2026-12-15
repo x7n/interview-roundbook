@@ -60,8 +60,9 @@ also has its own note for what to adapt.
 ## Markdown résumés
 
 Roundbook converts a Markdown file on your computer into its own résumé text and shows it for you to check before
-anything is saved. The original file is kept with the version and opens from its **Original file** link. It is never
-recorded as the PDF you sent.
+you save a version. The file itself is stored in your workspace as soon as you choose it, so a backup includes it
+even if you never save. After you save, it opens from the version's **Original file** link. It is never recorded as
+the PDF you sent.
 
 - Front matter (`name`, `email`, `phone`, `location`, `website`, `title`) fills the top of the résumé.
 - `#` is the name, `##` or an underlined heading is a section, `###` is a job or project with `| dates`, and deeper
@@ -70,8 +71,9 @@ recorded as the PDF you sent.
 - Links show their address in brackets, `__bold__` and `**bold**` stay bold, and italics, backticks, rules and
   comments are dropped.
 - Images become their alt text and are never fetched.
-- Characters the PDF font cannot draw, such as emoji, are named on the check step. The version still saves, but its
-  PDF will not export until they are removed.
+- Characters the PDF font cannot draw, such as emoji, are named on the check step and checked again as you edit. The
+  version still saves, but its PDF will not export until they are removed. A version holds at most 100,000
+  characters, so a longer conversion must be trimmed before saving.
 - Empty files, files that are not UTF-8 text, and other file types are refused with a message.
 
 ## What is private and what is public
