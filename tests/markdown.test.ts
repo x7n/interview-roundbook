@@ -201,3 +201,27 @@ test("an image or link with a title and an address in angle brackets converts to
   const { text } = markdownToResume('# A\n\n## S\n[Docs](<https://example.com/a b> "Guide") and ![Logo](pic.png "Title text") end');
   assert.equal(text, "# A\n\n## S\nDocs (https://example.com/a b) and Logo end");
 });
+
+test("a linked image becomes its alt text followed by the link address", () => {
+  const { text, notes } = markdownToResume("# A\n\n## S\n[![Build badge](https://img.example/b.svg)](https://example.com/ci) done");
+  assert.equal(text, "# A\n\n## S\nBuild badge (https://example.com/ci) done");
+  assert.deepEqual(notes, ["An image was replaced by its alt text. No image was fetched."]);
+});
+
+test("a backtick inside a comment does not pair with one after it", () => {
+  assert.equal(markdownToResume("# A\n\n## S\nKept <!-- note ` --> text with `code` here").text, "# A\n\n## S\nKept text with code here");
+  assert.equal(markdownToResume("# A\n\n## S\nBefore <!-- a `\nmore --> After `x`").text, "# A\n\n## S\nBefore After x");
+});
+
+test("an inline YAML comment is not part of a front-matter value", () => {
+  const { text } = markdownToResume('---\nname: Sam Lee # private note\ntitle: "Backend # Engineer" # also private\nemail: sam@example.com #x\n---\n## Skills\nGo');
+  assert.equal(text, "# Sam Lee\nBackend # Engineer\nsam@example.com\n\n## Skills\nGo");
+});
+
+test("unclosed delimiters repeated across a long line stay fast and keep their text", () => {
+  const started = Date.now();
+  const line = (text: string) => markdownToResume(`# A\n\n## S\n${text}`).text.split("\n").at(-1) ?? "";
+  assert.equal(line("[".repeat(1_500_000) + "]"), "[".repeat(1_500_000) + "]");
+  assert.equal(line("[a](<".repeat(80_000)), "[a](<".repeat(80_000));
+  assert.ok(Date.now() - started < 5_000);
+});

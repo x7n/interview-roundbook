@@ -3,9 +3,11 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { request } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import type { PositionDetail, Resume } from "../shared/types.ts";
+import { renderResume } from "../server/pdf.ts";
 import { recordSubmission } from "../server/resumes.ts";
 import { generalResume, position, RESUME, startApp, type App } from "./support.ts";
 
@@ -194,3 +196,27 @@ test("a submission checked against one workspace is not recorded into the worksp
   );
   assert.deepEqual((await app.api<PositionDetail>("GET", `/api/positions/${job.id}`)).submissions, []);
 });
+
+// A restore that lands while an upload is still arriving must not receive that upload.
+for (const [route, name, body] of [
+  ["/api/resumes/import", "late.md", Buffer.from("# Sam Lee\n\n## Skills\nGo")],
+  ["/api/files", "late.pdf", await renderResume(RESUME, "late", "2026-01-01T00:00:00.000Z")],
+] as const) {
+  test(`${route} refuses a file whose upload straddles a restore and stores nothing`, async (t) => {
+    const app = await startApp(t);
+    const backup = Buffer.from(await (await app.raw("GET", "/api/backup")).arrayBuffer());
+    const stored = () => (app.workspace.db.prepare("SELECT count(*) AS n FROM files").get() as { n: number }).n;
+    const half = Math.floor(body.length / 2);
+    const upload = request(app.base + route, { method: "POST", headers: { "x-file-name": encodeURIComponent(name), "content-length": body.length } });
+    const answered = new Promise<number>((resolve, reject) => {
+      upload.on("response", (response) => { response.resume(); resolve(response.statusCode ?? 0); });
+      upload.on("error", reject);
+    });
+    upload.write(body.subarray(0, half));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal((await app.raw("POST", "/api/restore", { body: new Uint8Array(backup) })).status, 200);
+    upload.end(body.subarray(half));
+    assert.equal(await answered, 409);
+    assert.equal(stored(), 0);
+  });
+}

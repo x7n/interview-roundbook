@@ -343,18 +343,18 @@ export function createApp(workspace: Workspace, client = new PublicClient()): Se
     return { versionId: id };
   });
   router.on("POST /api/resumes/import", async ({ req, bytes }) => {
+    const checked = workspace.db;
     const file = await bytes(25 * MB);
     const name = decodeURIComponent(String(req.headers["x-file-name"] ?? ""));
     if (isMarkdownName(name)) {
       const { text, notes } = markdownToResume(readMarkdown(file));
       if (!text) throw new AppError(422, "That file has no résumé text in it once comments and images are set aside.");
-      return { kind: "markdown", text, notes, missing: undrawable(text), pages: 0, name, fileId: storeMarkdown(workspace.db, name, file) };
+      return { kind: "markdown", text, notes, missing: undrawable(text), pages: 0, name, fileId: storeMarkdown(sameWorkspace(checked), name, file) };
     }
     const looksPdf = Buffer.from(file.subarray(0, 1024)).indexOf("%PDF-") >= 0;
     if (!looksPdf && name && !/\.pdf$/i.test(name)) {
       throw new AppError(415, "That file is not a PDF or a Markdown file. Choose a .pdf, .md or .markdown file.");
     }
-    const checked = workspace.db;
     const { text, pages } = await readResumePdf(file);
     const pdfName = name || "Imported résumé.pdf";
     return { kind: "pdf", text, notes: [], missing: [], pages, name: pdfName, fileId: storePdf(sameWorkspace(checked), pdfName, file) };
@@ -383,8 +383,8 @@ export function createApp(workspace: Workspace, client = new PublicClient()): Se
   router.on("GET /api/files/:id", ({ params, req, res }) => sendFile(res, readFile(workspace.db, params.id!), !req.url!.endsWith("?view")));
   router.on("POST /api/files", async ({ req, bytes }) => {
     const name = decodeURIComponent(String(req.headers["x-file-name"] ?? "document.pdf"));
-    const pdf = await bytes(25 * MB);
     const checked = workspace.db;
+    const pdf = await bytes(25 * MB);
     await assertPdf(pdf);
     return { fileId: storePdf(sameWorkspace(checked), name, pdf), name };
   });
