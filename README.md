@@ -114,7 +114,7 @@ npm run test:e2e   # the seven steps in your installed Chrome
 ```
 
 `server/` holds the local server, `ui/` the interface, `shared/` what both use. Tests use invented people and
-companies and recorded pages, and never contact a job site.
+companies on pages shaped like the real ones, and never contact a job site.
 
 ## License
 
