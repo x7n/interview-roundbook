@@ -143,12 +143,17 @@ function QuestionPrep({ question, reload }: { question: QuestionSummary; reload:
           </div>
         </details>
       ))}
-      {question.usedIn.map((u) => (
-        <details key={u.roundId} className="prep">
-          <summary>{u.company} · {u.title} · {u.round}{u.practicedAt ? " · practiced" : ""}</summary>
+      {[...Map.groupBy(question.usedIn, (u) => u.positionId)].map(([positionId, uses]) => (
+        <details key={positionId} className="prep">
+          <summary>{uses[0]!.company} · {uses[0]!.title}{uses.some((u) => u.practicedAt) ? " · practiced" : ""}</summary>
           <div className="stack">
-            {toggle(`job-${u.roundId}`, `/api/rounds/${u.roundId}/questions/${id}/practiced`, !!u.practicedAt)}
-            <AutosavedText label={`Note for ${u.title} at ${u.company}`} rows={3} initial={u.note} path={`/api/positions/${u.positionId}/notes/${id}`} onSaved={() => void reload()} placeholder="What to adapt for this job" />
+            <AutosavedText label={`Note for ${uses[0]!.title} at ${uses[0]!.company}`} rows={3} initial={uses[0]!.note} path={`/api/positions/${positionId}/notes/${id}`} onSaved={() => void reload()} placeholder="What to adapt for this job" />
+            {uses.map((u) => (
+              <div key={u.roundId} className="row">
+                <span>{u.round}</span>
+                {toggle(`job-${u.roundId}`, `/api/rounds/${u.roundId}/questions/${id}/practiced`, !!u.practicedAt)}
+              </div>
+            ))}
           </div>
         </details>
       ))}

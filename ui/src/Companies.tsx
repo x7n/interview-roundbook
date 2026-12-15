@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { STAGES, type CompanyDetail, type CompanyProcess, type CompanyRole, type CompanySummary, type QuestionSummary, type RoundQuestion, type Stage } from "../../shared/types.ts";
 import { api, useApi, useAutosave } from "./api.ts";
 import { REMOVE_LINK } from "./Bank.tsx";
-import { companyName } from "./CompanyPicker.tsx";
+import { companyName, nameKey } from "./CompanyPicker.tsx";
 import { QuestionForm } from "./QuestionForm.tsx";
 import { AutosavedText, QuestionWork } from "./QuestionWork.tsx";
 import { Button, ConfirmButton, Dialog, Empty, Failed, Field, Menu, ORIGIN, Saved, Segmented, Select, useAction, useNotify } from "./ui.tsx";
@@ -31,7 +31,7 @@ export function Companies({ go }: { go: (path: string) => void }) {
     act("add", async () => {
       const typed = companyName(name);
       if (!typed) return;
-      const existing = all.find((c) => companyName(c.name).toLowerCase() === typed.toLowerCase());
+      const existing = all.find((c) => nameKey(c.name) === nameKey(typed));
       if (existing) return go(`/companies/${existing.id}`);
       const created = await api<CompanyDetail>("POST", "/api/companies", { name: typed });
       go(`/companies/${created.id}`);

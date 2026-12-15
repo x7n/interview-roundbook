@@ -345,3 +345,6 @@ dd { overflow-wrap: anywhere; }
 .role-body .btn, .warning .btn, .menu-items .btn, .stack .confirm .btn { white-space: normal; text-align: center; }
 .chip-btn, .round-line button { max-width: 100%; overflow-wrap: anywhere; text-align: left; }
 .role-body, .culture, .role-row, .warning { min-width: 0; overflow-wrap: anywhere; }
+.page .btn-small, .page .plain .btn { white-space: normal; text-align: center; max-width: 100%; }
+.plain li, .plain .row { min-width: 0; overflow-wrap: anywhere; }
+.chip-btn[role="listitem"] { display: inline-flex; align-items: center; cursor: default; background: var(--chosen); }

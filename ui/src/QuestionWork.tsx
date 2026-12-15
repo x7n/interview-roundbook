@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { STAGES, type QuestionDetail, type Stage } from "../../shared/types.ts";
 import { api, useApi, useAutosave } from "./api.ts";
 import { Button, day, Failed, Saved } from "./ui.tsx";
@@ -12,6 +12,12 @@ export function AutosavedText({ label, hint, path, initial, placeholder, rows, o
 }) {
   const [value, setValue] = useState(initial);
   const { state, change, flush } = useAutosave((body: string) => api("PUT", path, { body }).then(onSaved));
+  // A note opened while its save or reload was still on its way mounts with the older text; take the newer one unless a draft is unsaved.
+  const draft = useRef(state);
+  draft.current = state;
+  useEffect(() => {
+    if (draft.current === "idle" || draft.current === "saved") setValue(initial);
+  }, [initial]);
   return (
     <div className="field">
       <div className="row between">

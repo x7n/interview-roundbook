@@ -186,6 +186,7 @@ function QuestionPicker({ round, role, onPick, onClose }: { round: Round; role: 
   const [text, setText] = useState("");
   const questions = useApi<QuestionSummary[]>("/api/questions");
   const { busy, act } = useAction();
+  const [error, setError] = useState("");
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
   const used = new Set(round.questions.map((q) => q.id));
   const shown = (questions.data ?? []).filter(
@@ -196,18 +197,19 @@ function QuestionPicker({ round, role, onPick, onClose }: { round: Round; role: 
     <Dialog title={`Add a question to ${round.name}`} onClose={onClose} wide>
       <Segmented label="Where the question comes from" value={mode} onChange={setMode} options={[["bank", "From the bank"], ["new", "Write your own"]]} />
       {mode === "new" ? (
-        <QuestionForm stage={round.stage} role={role} onSaved={(question) => act("pick", () => onPick(question.id))} />
+        <QuestionForm stage={round.stage} role={role} onSaved={(question) => onPick(question.id)} />
       ) : (
         <div className="stack">
           <div className="filters">
             <Field label="Search" className="grow">{(id) => <input id={id} type="search" value={text} autoFocus onChange={(event) => setText(event.target.value)} />}</Field>
             <Select label="Interview stage" value={stage} onChange={setStage} options={[["", "Any stage"], ...Object.entries(STAGES)] as [string, string][]} />
           </div>
+          {error && <p className="failed" role="alert">{error}</p>}
           <ul className="pick-list">
             {shown.map((q) => (
               <li key={q.id}>
                 <div><p>{q.prompt}</p><small className="muted">{[q.roles.join(", "), q.topics.join(", "), q.hasAnswer ? "answered" : ""].filter(Boolean).join(" · ")}</small></div>
-                <Button small disabled={!!busy} onClick={() => act("pick", () => onPick(q.id))}>Add</Button>
+                <Button small disabled={!!busy} onClick={() => act("pick", async () => { setError(""); try { await onPick(q.id); } catch (failure) { setError((failure as Error).message); } })}>Add</Button>
               </li>
             ))}
             {questions.data && shown.length === 0 && <li className="muted">No other question fits. Write your own instead.</li>}

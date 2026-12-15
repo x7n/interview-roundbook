@@ -42,15 +42,17 @@ const HELD_BY = `
 const PLACED = `
   SELECT prq.question_id, p.company_id AS companyId, pr.id AS roundId, pr.name AS round,
     (SELECT group_concat(cr.name, ' · ') FROM company_roles cr WHERE cr.process_id = p.id) AS roles
-  FROM process_round_questions prq JOIN process_rounds pr ON pr.id = prq.process_round_id JOIN processes p ON p.id = pr.process_id
-  ORDER BY p.rowid, pr.ord`;
+  FROM process_round_questions prq JOIN process_rounds pr ON pr.id = prq.process_round_id JOIN processes p ON p.id = pr.process_id`;
+const PLACED_ORDER = "ORDER BY p.rowid, pr.ord";
 
 type Placed = { question_id: string; companyId: string; roundId: string; round: string; roles: string | null };
 
+/** Attaches each company's placed rounds, grouping the placements once rather than scanning them for every question. */
 function withRounds(held: Held[], placed: Placed[]): Held[] {
+  const byQuestionAndCompany = Map.groupBy(placed, (p) => `${p.question_id}\u0000${p.companyId}`);
   return held.map((h) => ({
     ...h,
-    rounds: placed.filter((p) => p.question_id === h.question_id && p.companyId === h.companyId).map((p) => ({ roundId: p.roundId, round: p.round, roles: p.roles ?? "" })),
+    rounds: (byQuestionAndCompany.get(`${h.question_id}\u0000${h.companyId}`) ?? []).map((p) => ({ roundId: p.roundId, round: p.round, roles: p.roles ?? "" })),
   }));
 }
 
@@ -67,7 +69,7 @@ function summary(row: QuestionRow, uses: Use[], held: Held[]): QuestionSummary {
 
 export function listQuestions(db: DatabaseSync): QuestionSummary[] {
   const uses = Map.groupBy(all<Use>(db, USES), (use) => use.question_id);
-  const held = Map.groupBy(withRounds(all<Held>(db, HELD_BY), all<Placed>(db, PLACED)), (h) => h.question_id);
+  const held = Map.groupBy(withRounds(all<Held>(db, HELD_BY), all<Placed>(db, `${PLACED} ${PLACED_ORDER}`)), (h) => h.question_id);
   return all<QuestionRow>(db, `${QUESTIONS} ORDER BY q.origin DESC, q.rowid`).map((row) => summary(row, uses.get(row.id) ?? [], held.get(row.id) ?? []));
 }
 
@@ -76,7 +78,7 @@ export function questionDetail(db: DatabaseSync, id: string): QuestionDetail {
   if (!row) throw notFound("This question");
   const answer = get<{ body: string; updated_at: string }>(db, "SELECT body, updated_at FROM answers WHERE question_id = ?", id);
   return {
-    ...summary(row, all<Use>(db, `${USES} WHERE rq.question_id = ?`, id), withRounds(all<Held>(db, `${HELD_BY} WHERE cq.question_id = ?`, id), all<Placed>(db, PLACED))),
+    ...summary(row, all<Use>(db, `${USES} WHERE rq.question_id = ?`, id), withRounds(all<Held>(db, `${HELD_BY} WHERE cq.question_id = ?`, id), all<Placed>(db, `${PLACED} WHERE prq.question_id = ? ${PLACED_ORDER}`, id))),
     answer: answer?.body ?? "",
     answeredAt: answer?.updated_at ?? null,
     practiced: all<{ at: string; company: string; round: string }>(db, "SELECT at, company, round FROM practice_log WHERE question_id = ? ORDER BY id DESC", id),

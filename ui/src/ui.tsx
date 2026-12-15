@@ -19,14 +19,14 @@ export function Field({ label, hint, children, className = "" }: { label: string
   );
 }
 
-export function Select({ label, value, onChange, options, hideLabel }: {
-  label: string; value: string; onChange: (value: string) => void; options: (string | [value: string, label: string])[]; hideLabel?: boolean;
+export function Select({ label, value, onChange, options, hideLabel, disabled }: {
+  label: string; disabled?: boolean; value: string; onChange: (value: string) => void; options: (string | [value: string, label: string])[]; hideLabel?: boolean;
 }) {
   const id = useId();
   return (
     <div className="field">
       <label htmlFor={id} className={hideLabel ? "sr" : ""}>{label}</label>
-      <select id={id} value={value} onChange={(event) => onChange(event.target.value)}>
+      <select id={id} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)}>
         {options.map((option) => {
           const [key, text] = typeof option === "string" ? [option, option] : option;
           return <option key={key} value={key}>{text}</option>;

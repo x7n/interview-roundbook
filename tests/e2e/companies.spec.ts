@@ -136,6 +136,7 @@ test("a job's behavioral question shows the company's culture above the answer",
   await expect(page.getByLabel("Alder Labs culture")).toContainText("Customers first.");
   const system = alder.rounds.find((r) => r.stage === "system-design")!;
   await page.goto(`${app.base}/#/position/${alder.id}/practice/${system.id}`);
+  await expect(page.getByRole("heading", { name: system.questions[0]!.prompt })).toBeVisible();
   await expect(page.getByLabel("Alder Labs culture")).toHaveCount(0);
 });
 
@@ -195,10 +196,14 @@ test("a failed company link keeps the saved question, retrying adds no second on
   const app = await startApp(t);
   const { id } = await app.api<{ id: string }>("POST", "/api/companies", { name: "Alder Labs" });
   await app.api("POST", `/api/companies/${id}/roles`, { name: "Backend Engineer" });
+  const finch = await app.api<{ id: string }>("POST", "/api/companies", { name: "Finch Works" });
   await page.goto(`${app.base}/#/questions`);
-  let fail = true;
+  let links = 0;
   await page.route("**/api/companies/*/questions/*", async (route) => {
-    if (fail && route.request().method() === "PUT") { fail = false; await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "Linking failed." }) }); } else await route.continue();
+    if (route.request().method() !== "PUT") return route.continue();
+    links += 1;
+    if (links === 2) await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "Linking failed." }) });
+    else await route.continue();
   });
   await page.getByRole("button", { name: "Add a question" }).click();
   const dialog = page.getByRole("dialog");
@@ -206,13 +211,23 @@ test("a failed company link keeps the saved question, retrying adds no second on
   await dialog.getByLabel("Interview stage").selectOption("System design");
   await dialog.getByLabel("Find a company").fill("alder");
   await dialog.getByRole("button", { name: "Alder Labs" }).click();
+  await dialog.getByLabel("Find a company").fill("finch");
+  await dialog.getByRole("button", { name: "Finch Works" }).click();
   await dialog.getByRole("button", { name: "Add question" }).click();
   await expect(dialog.getByRole("alert")).toContainText("Linking failed.");
+  // What is saved is now fixed on screen: the question's fields are locked and the linked company cannot be unticked.
+  await expect(dialog.getByLabel("Question", { exact: true })).toBeDisabled();
+  await expect(dialog.getByLabel("Interview stage")).toBeDisabled();
+  await expect(dialog.getByText("Alder Labs (linked)")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Remove Alder Labs" })).toHaveCount(0);
   const mine = async () => (await app.api<{ prompt: string }[]>("GET", "/api/questions")).filter((q) => q.prompt === "Describe a rollback you ran.");
   expect(await mine()).toHaveLength(1);
   await dialog.getByRole("button", { name: "Add question" }).click();
   await expect(dialog).toHaveCount(0);
   expect(await mine()).toHaveLength(1);
+  // The retry sent only the link that was missing: two on the first try, one more on the second.
+  expect(links).toBe(3);
+  expect((await app.api<{ heldBy: { companyId: string }[] }[]>("GET", "/api/questions")).find((q) => (q as unknown as { prompt: string }).prompt === "Describe a rollback you ran.")!.heldBy.map((h) => h.companyId).sort()).toEqual([id, finch.id].sort());
 
   // The bank names the company round that holds it, and keeps that company's note and mark.
   await expect(page.getByRole("heading", { name: "Describe a rollback you ran." })).toBeVisible();
@@ -244,6 +259,74 @@ test("Today shows the three newest companies with no job and links to the rest; 
   await page.getByRole("button", { name: "Add a company" }).click();
   await expect(page.getByRole("heading", { name: "Birch", level: 1 })).toBeVisible();
   expect(await app.api<unknown[]>("GET", "/api/companies")).toHaveLength(4);
+  await app.api("POST", "/api/companies", { name: "Blue Heron" });
+  await page.getByRole("link", { name: "← Companies" }).click();
+  await page.getByLabel("Add a company").fill("  blue    HERON ");
+  await page.getByRole("button", { name: "Add a company" }).click();
+  await expect(page.getByRole("heading", { name: "Blue Heron", level: 1 })).toBeVisible();
+  expect(await app.api<unknown[]>("GET", "/api/companies")).toHaveLength(5);
+});
+
+test("companies whose names differ only by a non-ASCII capital stay separate and both can be chosen", async ({ page, t }) => {
+  const app = await startApp(t);
+  const upper = await app.api<{ id: string }>("POST", "/api/companies", { name: "Élan" });
+  const lower = await app.api<{ id: string }>("POST", "/api/companies", { name: "élan" });
+  await page.goto(`${app.base}/#/questions`);
+  await page.getByRole("button", { name: "Add a question" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Question", { exact: true }).fill("How do you plan a quarter?");
+  await dialog.getByLabel("Find a company").fill("lan");
+  await dialog.getByRole("button", { name: "Élan", exact: true }).click();
+  await dialog.getByRole("button", { name: "élan", exact: true }).click();
+  await dialog.getByRole("button", { name: "Add question" }).click();
+  await expect(dialog).toHaveCount(0);
+  const held = (await app.api<{ prompt: string; heldBy: { companyId: string }[] }[]>("GET", "/api/questions")).find((q) => q.prompt === "How do you plan a quarter?")!;
+  expect(held.heldBy.map((h) => h.companyId).sort()).toEqual([upper.id, lower.id].sort());
+});
+
+test("the bank keeps one note for a job that uses a question in two rounds, with practice marked per round", async ({ page, t }) => {
+  const app = await startApp(t);
+  const alder = await position(app, { company: "Alder Labs", title: "Backend Engineer" });
+  const system = alder.rounds.find((r) => r.stage === "system-design")!;
+  const other = alder.rounds.find((r) => r !== system)!;
+  const question = system.questions[0]!;
+  await app.api("PUT", `/api/rounds/${other.id}/questions/${encodeURIComponent(question.id)}`);
+  await page.goto(`${app.base}/#/questions/${encodeURIComponent(question.id)}`);
+  await expect(page.getByRole("heading", { name: question.prompt })).toBeVisible();
+  await page.locator("summary", { hasText: "Alder Labs · Backend Engineer" }).click();
+  await expect(page.getByLabel("Note for Backend Engineer at Alder Labs")).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Mark practiced" })).toHaveCount(2);
+  await page.getByLabel("Note for Backend Engineer at Alder Labs").fill("One note per job.");
+  await page.getByRole("button", { name: "Mark practiced" }).first().click();
+  await expect(page.getByRole("button", { name: "✓ Practiced" })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Mark practiced" })).toHaveCount(1);
+  const saved = await app.api<{ rounds: { id: string; questions: { id: string; practicedAt: string | null }[] }[] }>("GET", `/api/positions/${alder.id}`);
+  expect(saved.rounds.filter((r) => r.questions.some((q) => q.id === question.id && q.practicedAt)).length).toBe(1);
+});
+
+test("a company note reopened while its refresh is still pending shows the saved text", async ({ page, t }) => {
+  const app = await startApp(t);
+  const { id } = await app.api<{ id: string }>("POST", "/api/companies", { name: "Northwind" });
+  await app.api("POST", `/api/companies/${id}/roles`, { name: "Backend Engineer" });
+  const detail = await app.api<CompanyDetail>("GET", `/api/companies/${id}`);
+  const rounds = detail.processes[0]!.rounds;
+  const own = await app.api<{ id: string }>("POST", "/api/questions", { prompt: "Walk me through a launch.", stages: [rounds[0]!.stage], roles: [], topics: [] });
+  await app.api("PUT", `/api/process-rounds/${rounds[0]!.id}/questions/${encodeURIComponent(own.id)}`);
+  await page.goto(`${app.base}/#/companies/${id}`);
+  await expect(page.getByRole("heading", { name: "Walk me through a launch." })).toBeVisible();
+  // Hold the page's refresh back so the question is reopened with the older note.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(`**/api/companies/${id}`, async (route) => {
+    if (route.request().method() === "GET") await held;
+    await route.continue();
+  });
+  await page.getByLabel("Note for Northwind").fill("Name the metric.");
+  await expect(page.locator("article").getByText("Saved on this computer")).toBeVisible();
+  await page.getByRole("button", { name: `2. ${rounds[1]!.name}` }).click();
+  await page.getByRole("button", { name: `1. ${rounds[0]!.name}` }).click();
+  release();
+  await expect(page.getByLabel("Note for Northwind")).toHaveValue("Name the metric.");
 });
 
 test("culture saved on the page reaches the behavioral guide at once, with nothing else changed", async ({ page, t }) => {
@@ -261,4 +344,23 @@ test("culture saved on the page reaches the behavioral guide at once, with nothi
   await page.getByLabel("Culture and core values").fill("Disagree and commit.");
   await expect(page.getByText("Saved on this computer").first()).toBeVisible();
   await expect(page.getByLabel("Northwind culture")).toContainText("Disagree and commit.");
+});
+
+test("a long company name and the removal prompt fit a 320 px bank page", async ({ page, t }) => {
+  const app = await startApp(t);
+  await page.setViewportSize({ width: 320, height: 800 });
+  const names = ["The Extraordinarily Long Named Interview Preparation Company Incorporated", "Second Remarkably Lengthy Company Name Holdings", "Third Company", "Fourth Company"];
+  const ids: string[] = [];
+  for (const name of names) ids.push((await app.api<{ id: string }>("POST", "/api/companies", { name })).id);
+  const own = await app.api<{ id: string }>("POST", "/api/questions", { prompt: "Tell me about a launch.", stages: ["behavioral"], roles: [], topics: [] });
+  for (const id of ids) await app.api("PUT", `/api/companies/${id}/questions/${encodeURIComponent(own.id)}`);
+  await page.goto(`${app.base}/#/questions/${encodeURIComponent(own.id)}`);
+  await expect(page.getByRole("heading", { name: "Tell me about a launch." })).toBeVisible();
+  await expect(page.getByRole("button", { name: /and 1 more/ })).toBeVisible();
+  const over = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(await over()).toBeLessThanOrEqual(0);
+  await page.getByRole("button", { name: /and 1 more/ }).click();
+  await page.getByRole("button", { name: `Remove from ${names[0]}` }).click();
+  await expect(page.getByText(/also deletes|This also deletes/)).toBeVisible();
+  expect(await over()).toBeLessThanOrEqual(0);
 });

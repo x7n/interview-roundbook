@@ -10,24 +10,27 @@ export interface Picked {
 
 /** A company name the way the server keeps it: surrounding space trimmed, inner runs of space made one. */
 export const companyName = (text: string): string => text.replace(/\s+/g, " ").trim();
-const sameName = (a: string, b: string) => companyName(a).toLowerCase() === companyName(b).toLowerCase();
+/** The server keeps names unique ignoring ASCII case only, so Élan and élan are two companies. */
+export const nameKey = (text: string): string => companyName(text).replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+const sameName = (a: string, b: string) => nameKey(a) === nameKey(b);
 
 const OFFERED = 5;
 const MATCHES = 8;
 
 /** Finds companies by typing, so a long list is never shown whole. Five are offered before anything is typed. */
-export function CompanyPicker({ value, onChange, label = "Companies" }: { value: Picked[]; onChange: (value: Picked[]) => void; label?: string }) {
+export function CompanyPicker({ value, onChange, label = "Companies", locked = [] }: { value: Picked[]; onChange: (value: Picked[]) => void; label?: string; /** Ids of companies already linked, which choosing again cannot undo. */ locked?: string[] }) {
   const companies = useApi<CompanySummary[]>("/api/companies");
   const [text, setText] = useState("");
   const id = useId();
   const all = companies.data ?? [];
+  const isChosen = (company: Picked) => value.some((c) => (c.id && company.id ? c.id === company.id : sameName(c.name, company.name)));
   const chosen = (name: string) => value.some((c) => sameName(c.name, name));
   const typed = companyName(text);
   const query = typed.toLowerCase();
   const found = (query ? all.filter((c) => c.name.toLowerCase().includes(query)).slice(0, MATCHES) : all.slice(0, OFFERED));
   const exact = all.find((c) => sameName(c.name, typed));
   const toggle = (company: Picked) =>
-    onChange(chosen(company.name) ? value.filter((c) => !sameName(c.name, company.name)) : [...value, { ...company, name: companyName(company.name) }]);
+    !(company.id && locked.includes(company.id)) && onChange(isChosen(company) ? value.filter((c) => (c.id && company.id ? c.id !== company.id : !sameName(c.name, company.name))) : [...value, { ...company, name: companyName(company.name) }]);
   const canAdd = query !== "" && !exact && !chosen(typed);
   return (
     <fieldset className="picker">
@@ -45,7 +48,7 @@ export function CompanyPicker({ value, onChange, label = "Companies" }: { value:
       />
       <div className="picker-options">
         {found.map((c) => (
-          <button key={c.id} type="button" className="chip-btn" aria-pressed={chosen(c.name)} onClick={() => toggle({ id: c.id, name: c.name })}>{c.name}</button>
+          <button key={c.id} type="button" className="chip-btn" aria-pressed={isChosen({ id: c.id, name: c.name })} onClick={() => toggle({ id: c.id, name: c.name })}>{c.name}</button>
         ))}
         {canAdd && <button type="button" className="chip-btn" onClick={() => { toggle({ name: typed }); setText(""); }}>Add “{typed}” as a new company</button>}
       </div>
@@ -54,7 +57,9 @@ export function CompanyPicker({ value, onChange, label = "Companies" }: { value:
       {value.length > 0 && (
         <div className="picker-options" aria-label="Chosen companies">
           {value.map((c) => (
-            <button key={c.name} type="button" className="chip-btn" aria-pressed="true" aria-label={`Remove ${c.name}`} onClick={() => toggle(c)}>{c.name}{c.id ? "" : " (new)"}</button>
+            c.id && locked.includes(c.id)
+              ? <span key={c.id} className="chip-btn">{c.name} (linked)</span>
+              : <button key={c.id ?? c.name} type="button" className="chip-btn" aria-pressed="true" aria-label={`Remove ${c.name}`} onClick={() => toggle(c)}>{c.name}{c.id ? "" : " (new)"}</button>
           ))}
         </div>
       )}

@@ -20,6 +20,9 @@ export function QuestionForm({ existing, stage = "behavioral", role = ANY_ROLE, 
   const [busy, setBusy] = useState(false);
   // A question saved before a later step failed is kept, so pressing Add again finishes the work instead of adding a second question.
   const saved = useRef<QuestionDetail | null>(null);
+  const [lock, setLock] = useState(false);
+  const linked = useRef(new Set<string>());
+  const [linkedIds, setLinkedIds] = useState<string[]>([]);
   const roles = [...new Set([ANY_ROLE, chosenRole, ...ROLE_FAMILIES])];
   const save = async () => {
     if (busy) return;
@@ -28,29 +31,38 @@ export function QuestionForm({ existing, stage = "behavioral", role = ANY_ROLE, 
     try {
       const input = { prompt, stages: [chosenStage], roles: [chosenRole], topics: topics.split(",") };
       if (existing) saved.current = await api<QuestionDetail>("PUT", `/api/questions/${existing.id}`, input);
-      else saved.current ??= await api<QuestionDetail>("POST", "/api/questions", input);
+      else if (!saved.current) {
+        saved.current = await api<QuestionDetail>("POST", "/api/questions", input);
+        // From here the words, stage, role and topics are the saved ones; a retry finishes the links and nothing else.
+        setLock(true);
+      }
       if (linkCompanies && !existing) {
         const resolved = await resolvePicked(companies);
         // Names created above now have ids, so a retry links the same companies instead of creating them again.
         setCompanies(companies.map((c, i) => ({ id: resolved[i]!, name: c.name })));
-        for (const companyId of resolved) await api("PUT", `/api/companies/${companyId}/questions/${encodeURIComponent(saved.current.id)}`);
+        for (const companyId of resolved) {
+          if (linked.current.has(companyId)) continue;
+          await api("PUT", `/api/companies/${companyId}/questions/${encodeURIComponent(saved.current.id)}`);
+          linked.current.add(companyId);
+          setLinkedIds([...linked.current]);
+        }
       }
       await onSaved(saved.current);
     } catch (failure) {
-      setError(`${(failure as Error).message}${saved.current && !existing ? " The question is saved; press Add question again to finish the rest." : ""}`);
+      setError(`${(failure as Error).message}${saved.current && !existing ? " The question is saved as written; press Add question again to link the rest." : ""}`);
     } finally {
       setBusy(false);
     }
   };
   return (
     <form className="stack" onSubmit={(event) => { event.preventDefault(); void save(); }}>
-      <Field label="Question">{(id) => <textarea id={id} rows={3} value={prompt} required autoFocus disabled={!existing && !!saved.current} onChange={(event) => setPrompt(event.target.value)} />}</Field>
+      <Field label="Question">{(id) => <textarea id={id} rows={3} value={prompt} required autoFocus disabled={lock} onChange={(event) => setPrompt(event.target.value)} />}</Field>
       <div className="grid-2">
-        <Select label="Interview stage" value={chosenStage} onChange={setStage} options={STAGE_OPTIONS} />
-        <Select label="Role" value={chosenRole} onChange={setRole} options={roles} />
+        <Select label="Interview stage" value={chosenStage} onChange={setStage} options={STAGE_OPTIONS} disabled={lock} />
+        <Select label="Role" value={chosenRole} onChange={setRole} options={roles} disabled={lock} />
       </div>
-      {linkCompanies && !existing && <CompanyPicker value={companies} onChange={setCompanies} label="Companies that ask it" />}
-      <Field label="Topics" hint="Separate topics with commas.">{(id) => <input id={id} value={topics} onChange={(event) => setTopics(event.target.value)} />}</Field>
+      {linkCompanies && !existing && <CompanyPicker value={companies} onChange={setCompanies} label="Companies that ask it" locked={linkedIds} />}
+      <Field label="Topics" hint="Separate topics with commas.">{(id) => <input id={id} value={topics} disabled={lock} onChange={(event) => setTopics(event.target.value)} />}</Field>
       {error && <p className="failed" role="alert">{error}</p>}
       <div className="row">
         <Button tone="primary" type="submit" disabled={busy}>{existing ? "Save question" : "Add question"}</Button>
