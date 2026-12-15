@@ -1,0 +1,71 @@
+import { lazy, Suspense, useState, type ReactNode } from "react";
+import { STAGES, type QuestionDetail, type Stage } from "../../shared/types.ts";
+import { api, useApi, useAutosave } from "./api.ts";
+import { Button, day, Failed, Saved } from "./ui.tsx";
+
+// The drawing editor is large, so it loads only when a question shows one.
+const Diagram = lazy(() => import("./Diagram.tsx"));
+const DRAWN_STAGES: Stage[] = ["system-design", "data-modeling"];
+
+export function AutosavedText({ label, hint, path, initial, placeholder, rows, onSaved }: {
+  label: string; hint?: string; path: string; initial: string; placeholder: string; rows: number; onSaved?: () => void;
+}) {
+  const [value, setValue] = useState(initial);
+  const { state, change, flush } = useAutosave((body: string) => api("PUT", path, { body }).then(onSaved));
+  return (
+    <div className="field">
+      <div className="row between">
+        <label htmlFor={path}>{label}</label>
+        <Saved state={state} />
+      </div>
+      {hint && <p className="hint">{hint}</p>}
+      <textarea id={path} rows={rows} value={value} placeholder={placeholder} onBlur={() => void flush()} onChange={(event) => { setValue(event.target.value); change(event.target.value); }} />
+    </div>
+  );
+}
+
+/** One question with its answer and diagram. Both belong to the question, so every round that uses it shows the same work. */
+export function QuestionWork({ id, actions, children, onChanged }: { id: string; actions?: ReactNode; children?: ReactNode; onChanged?: () => void }) {
+  const question = useApi<QuestionDetail>(`/api/questions/${id}`);
+  const [drawing, setDrawing] = useState(false);
+  const q = question.data;
+  if (question.error) return <Failed message={question.error} />;
+  if (!q) return null;
+  const draws = drawing || q.hasDiagram || q.stages.some((stage) => DRAWN_STAGES.includes(stage));
+  const practiced = q.practiced.slice(0, 5);
+  return (
+    <article className="work">
+      <header>
+        <p className="eyebrow">{q.stages.map((stage) => STAGES[stage]).join(" · ")}{q.topics.length > 0 && ` · ${q.topics.join(", ")}`}</p>
+        <div className="row between top-aligned">
+          <h2>{q.prompt}</h2>
+          {actions}
+        </div>
+        <p className="muted small">
+          {q.origin === "private" ? "Your own question. It stays on this computer." : (
+            <>Public catalog · {q.source?.url ? <a href={q.source.url} target="_blank" rel="noreferrer">{q.source.name}</a> : q.source?.name} · {q.license}{q.retired && " · Retired from the catalog"}</>
+          )}
+        </p>
+      </header>
+      <AutosavedText
+        label="Your answer" path={`/api/questions/${id}/answer`} initial={q.answer} rows={draws ? 8 : 11} onSaved={onChanged}
+        hint={q.usedIn.length > 1 ? `Shared by the ${q.usedIn.length} rounds that use this question.` : undefined}
+        placeholder="Situation, what you did, the result. Or the outline you would say out loud."
+      />
+      {draws ? (
+        <Suspense fallback={<div className="diagram"><h3>Architecture diagram</h3><div className="canvas" /></div>}>
+          <Diagram questionId={id} onSaved={() => onChanged?.()} />
+        </Suspense>
+      ) : (
+        <Button small onClick={() => setDrawing(true)}>Add a diagram</Button>
+      )}
+      {children}
+      {practiced.length > 0 && (
+        <details>
+          <summary>Practice history</summary>
+          <ul className="plain">{practiced.map((entry, index) => <li key={index}>{day(entry.at)} · {entry.company}, {entry.round}</li>)}</ul>
+        </details>
+      )}
+    </article>
+  );
+}

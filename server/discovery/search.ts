@@ -78,14 +78,14 @@ export function removeSource(db: DatabaseSync, id: string): void {
   if (run(db, "DELETE FROM sources WHERE id = ? AND custom = 1", id) === 0) throw notFound("This employer board");
 }
 
-export async function addBoard(db: DatabaseSync, client: PublicClient, address: string): Promise<Source> {
+export async function addBoard(db: DatabaseSync, client: PublicClient, address: string, employer: string): Promise<Source> {
   const board = boardFromUrl(address.trim());
   if (!board) {
     throw new AppError(400, "That address isn't a Greenhouse, Lever or Ashby careers page. For any other employer, add the single posting by its address or paste its text.");
   }
   const id = `${board.kind}:${board.token}`;
   if (listSources(db).some((source) => source.id === id)) throw new AppError(409, "That employer is already in your sources.");
-  const name = board.token.replace(/[-_]+/g, " ").replace(/\b\p{L}/gu, (letter) => letter.toUpperCase());
+  const name = employer || board.token.replace(/[-_]+/g, " ").replace(/\b\p{L}/gu, (letter) => letter.toUpperCase());
   const source: BoardSource = { id, kind: board.kind, name, token: board.token, home: BOARD_HOME[board.kind](board.token), custom: true, enabled: true };
   let result;
   try {
@@ -94,7 +94,7 @@ export async function addBoard(db: DatabaseSync, client: PublicClient, address: 
     throw new AppError(502, `That careers page could not be read. ${reason(error)}`);
   }
   // Greenhouse names the employer in each posting; the other systems only give the address token.
-  const company = board.kind === "greenhouse" ? result.postings[0]?.company : undefined;
+  const company = !employer && board.kind === "greenhouse" ? result.postings[0]?.company : undefined;
   run(db, "INSERT INTO sources (id, kind, name, token, custom, enabled) VALUES (?, ?, ?, ?, 1, 1)", id, board.kind, company ?? name, board.token);
   return { ...source, name: company ?? name };
 }

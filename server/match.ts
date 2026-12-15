@@ -22,11 +22,10 @@ export function draftCriteria(description: string): { name: string; detail: stri
     }
   }
   const listed = items.filter((item) => item.listed);
-  return (listed.length >= 3 ? listed : items).slice(0, 6).map(({ text }, index) => ({
-    name: shortName(text),
-    detail: text,
-    weight: index < 2 ? 4 : 2,
-  }));
+  return (listed.length >= 3 ? listed : items).slice(0, 6).map(({ text }, index) => {
+    const name = shortName(text);
+    return { name, detail: name === text ? "" : text, weight: index < 2 ? 4 : 2 };
+  });
 }
 
 function shortName(text: string): string {

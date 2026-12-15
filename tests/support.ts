@@ -1,7 +1,6 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { TestContext } from "node:test";
 import { createApp, listen } from "../server/app.ts";
 import { PublicClient, type Response as PageResponse, type Transport } from "../server/discovery/client.ts";
 import { Workspace } from "../server/workspace.ts";
@@ -22,7 +21,12 @@ maya@example.com · Portland, OR
 TypeScript, PostgreSQL
 `;
 
-export function tempHome(t: TestContext): string {
+/** The part of a test that cleans up after it: a node:test context, or a browser test's own list. */
+export interface Cleanup {
+  after: (work: () => unknown) => void;
+}
+
+export function tempHome(t: Cleanup): string {
   const dir = mkdtempSync(join(tmpdir(), "roundbook-test-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
@@ -61,7 +65,7 @@ export interface App {
   stop: () => Promise<void>;
 }
 
-export async function startApp(t: TestContext, options: { home?: string; profile?: string; transport?: Transport } = {}): Promise<App> {
+export async function startApp(t: Cleanup, options: { home?: string; profile?: string; transport?: Transport } = {}): Promise<App> {
   const workspace = new Workspace(options.home ?? tempHome(t), options.profile ?? "default");
   const server = createApp(workspace, new PublicClient(options.transport ?? recordedWeb().transport, 0));
   const base = `http://127.0.0.1:${await listen(server, 0)}`;

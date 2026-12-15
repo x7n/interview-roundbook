@@ -10,7 +10,7 @@
   "scripts": {
     "prepare": "vite build",
     "start": "node server/main.ts",
-    "dev": "vite",
+    "dev": "vite build --watch",
     "build": "vite build",
     "catalog": "node scripts/build-catalog.ts",
     "check:catalog": "node scripts/build-catalog.ts --check",

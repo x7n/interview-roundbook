@@ -149,7 +149,10 @@ export function createApp(workspace: Workspace, client = new PublicClient()): Se
 
   // Openings
   router.on("GET /api/sources", () => listSources(workspace.db).map(({ token: _, ...source }) => source));
-  router.on("POST /api/sources", async ({ json }) => addBoard(workspace.db, client, line((await json()).url)));
+  router.on("POST /api/sources", async ({ json }) => {
+    const body = await json();
+    return addBoard(workspace.db, client, line(body.url), line(body.name));
+  });
   router.on("PUT /api/sources/:id", async ({ params, json }) => setSourceEnabled(workspace.db, params.id!, (await json()).enabled === true));
   router.on("DELETE /api/sources/:id", ({ params }) => removeSource(workspace.db, params.id!));
   router.on("POST /api/search", async ({ json }) => {
