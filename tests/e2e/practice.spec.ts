@@ -1,0 +1,70 @@
+// Intent: answers and hand-drawn architecture diagrams are saved on this
+// computer, stay editable, and belong to the question, so another company that
+// asks it shows the same work. Rounds and questions can be added at any time.
+import { readFileSync } from "node:fs";
+import type { PositionDetail } from "../../shared/types.ts";
+import { position, startApp } from "../support.ts";
+import { drawQueue, expect, test } from "./browser.ts";
+
+const designRound = (detail: PositionDetail) => detail.rounds.find((round) => round.stage === "system-design")!;
+
+test("an answer and a drawn diagram are there after a reload and at another company", async ({ page, t }) => {
+  const app = await startApp(t);
+  const alder = await position(app, { company: "Alder Labs", title: "Backend Engineer" });
+  const finch = await position(app, { company: "Finch Works", title: "Backend Engineer" });
+  const question = designRound(alder).questions[0]!;
+  expect(designRound(finch).questions.map((q) => q.id)).toContain(question.id);
+  const at = (p: PositionDetail) => `${app.base}/#/position/${p.id}/practice/${designRound(p).id}/${encodeURIComponent(question.id)}`;
+
+  await page.goto(at(alder));
+  await page.getByLabel("Your answer").fill("Store the event, then deliver it.");
+  await page.getByLabel("Note for Alder Labs").fill("Ask about ordering.");
+  await drawQueue(page);
+  const diagram = page.getByRole("region", { name: "Architecture diagram" });
+  await expect(diagram.getByText("Saved on this computer")).toBeVisible();
+
+  await page.goto(at(finch));
+  await page.reload();
+  await expect(page.getByLabel("Your answer")).toHaveValue("Store the event, then deliver it.");
+  await expect(page.getByLabel("Note for Finch Works")).toHaveValue("");
+  const copy = page.waitForEvent("download");
+  await diagram.getByRole("button", { name: "Save a copy" }).click();
+  const { elements } = JSON.parse(readFileSync(await (await copy).path(), "utf8"));
+  const boxes = elements.filter((element: any) => element.type === "rectangle");
+  expect(elements.filter((element: any) => element.type === "text").map((element: any) => element.text)).toEqual(["API", "Queue"]);
+  const arrow = elements.find((element: any) => element.type === "arrow");
+  expect([arrow.startBinding?.elementId, arrow.endBinding?.elementId]).toEqual(boxes.map((box: any) => box.id));
+
+  await page.locator(".excalidraw canvas").last().click({ position: { x: 600, y: 420 } });
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("Delete");
+  await expect(page.locator(".question-list a[aria-current]").getByText("Answer", { exact: true })).toBeVisible();
+});
+
+test("text typed just before leaving the page is kept", async ({ page, t }) => {
+  const app = await startApp(t);
+  await page.goto(`${app.base}/#/questions`);
+  await page.getByLabel("Your answer").fill("A disagreement about caching.");
+  await page.getByRole("link", { name: "Workspace" }).click();
+  await page.getByRole("link", { name: "Question bank" }).click();
+  await expect(page.getByLabel("Your answer")).toHaveValue("A disagreement about caching.");
+});
+
+test("a round and a private question can be added, and rounds put in order", async ({ page, t }) => {
+  const app = await startApp(t);
+  const alder = await position(app, { company: "Alder Labs", title: "Backend Engineer" });
+  await page.goto(`${app.base}/#/position/${alder.id}/practice`);
+  await page.getByRole("button", { name: "Add round" }).click();
+  await page.getByLabel("Name").fill("Founder chat");
+  await page.getByLabel("Kind of interview").selectOption("Behavioral");
+  await page.getByRole("dialog").getByRole("button", { name: "Add round" }).click();
+  await page.getByRole("button", { name: "Move earlier" }).click();
+  await expect(page.locator(".rounds a > span")).toHaveText(["1. Screen", "2. System design", "3. Founder chat", "4. Collaboration"]);
+
+  await page.getByRole("button", { name: "Add a question" }).click();
+  await page.getByRole("button", { name: "Write your own" }).click();
+  await page.getByLabel("Question", { exact: true }).fill("Why a shop that sells only maps?");
+  await page.getByRole("dialog").getByRole("button", { name: "Add question" }).click();
+  await expect(page.getByRole("heading", { name: "Why a shop that sells only maps?" })).toBeVisible();
+  await expect(page.getByText("Your own question. It stays on this computer.")).toBeVisible();
+});

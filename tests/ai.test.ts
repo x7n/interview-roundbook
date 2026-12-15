@@ -2,34 +2,10 @@
 // everything else works without it.
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { test, type TestContext } from "node:test";
+import { test } from "node:test";
 import type { AiStatus, PositionDetail } from "../shared/types.ts";
-import { generalResume, position, RESUME, startApp } from "./support.ts";
+import { generalResume, LOCAL_MODEL, localRuntime, position, RESUME, startApp } from "./support.ts";
 
-interface Asked {
-  path: string;
-  body: any;
-}
-
-/** Answers like Ollama's documented /api/tags and streaming /api/chat. */
-async function runtime(t: TestContext, models: object[], answer: unknown) {
-  const asked: Asked[] = [];
-  const server = createServer(async (req, res) => {
-    let body = "";
-    for await (const chunk of req) body += chunk;
-    asked.push({ path: req.url!, body: body && JSON.parse(body) });
-    if (req.url === "/api/tags") return res.end(JSON.stringify({ models }));
-    const text = JSON.stringify(answer);
-    const half = Math.floor(text.length / 2);
-    for (const content of [text.slice(0, half), text.slice(half)]) res.write(`${JSON.stringify({ message: { role: "assistant", content }, done: false })}\n`);
-    res.end(`${JSON.stringify({ message: { role: "assistant", content: "" }, done: true })}\n`);
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => server.close());
-  return { port: (server.address() as { port: number }).port, asked, chats: () => asked.filter((a) => a.path === "/api/chat") };
-}
-
-const LOCAL = { name: "qwen3:8b", size: 5_225_388_164 };
 const HOSTED = [
   { name: "gpt-oss:120b-cloud", size: 384, remote_model: "gpt-oss:120b", remote_host: "https://ollama.com:443" },
   { name: "minimax-m2:cloud", size: 384 },
@@ -52,7 +28,7 @@ test("without a local model the AI actions say so and the rest keeps working", a
 
 test("a model the runtime would forward to a hosted service is never used", async (t) => {
   const app = await startApp(t);
-  const ollama = await runtime(t, HOSTED, {});
+  const ollama = await localRuntime(t, HOSTED, {});
   const status = await app.api<AiStatus>("PUT", "/api/ai", { port: ollama.port, model: "gpt-oss:120b-cloud" });
   assert.deepEqual([status.state, status.model, status.models], ["no-model", null, []]);
   assert.deepEqual(status.hosted, ["gpt-oss:120b-cloud", "minimax-m2:cloud"]);
@@ -65,7 +41,7 @@ test("a runtime that redirects elsewhere is not followed", async (t) => {
   let reached = false;
   const elsewhere = createServer((_, res) => {
     reached = true;
-    res.end(JSON.stringify({ models: [LOCAL] }));
+    res.end(JSON.stringify({ models: [LOCAL_MODEL] }));
   });
   await new Promise<void>((resolve) => elsewhere.listen(0, "127.0.0.1", resolve));
   const redirecting = createServer((_, res) => {
@@ -92,7 +68,7 @@ test("a local review is checked against the résumé and records the model and p
   const { criteria } = await app.api<PositionDetail>("PUT", `/api/positions/${job.id}/criteria`, {
     criteria: [{ name: "Delivery", detail: "", weight: 4 }, { name: "Mentoring", detail: "", weight: 2 }],
   });
-  const ollama = await runtime(t, [...HOSTED, LOCAL], {
+  const ollama = await localRuntime(t, [...HOSTED, LOCAL_MODEL], {
     criteria: [
       { id: criteria[0]!.id, points: 4, evidence: ["built webhook retries"], gap: "" },
       { id: criteria[1]!.id, points: 2, evidence: ["mentored the whole team"], gap: "Not shown" },
@@ -111,7 +87,7 @@ test("a local review is checked against the résumé and records the model and p
 test("suggested edits come back for review and change nothing by themselves", async (t) => {
   const app = await startApp(t);
   const version = await generalResume(app);
-  const ollama = await runtime(t, [LOCAL], {
+  const ollama = await localRuntime(t, [LOCAL_MODEL], {
     edits: [
       { find: "Maintained checkout; built webhook retries", replace: "Built webhook retries serving 5M orders", reason: "Lead with delivery" },
       { find: "not in the résumé", replace: "x", reason: "" },

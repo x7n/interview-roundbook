@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp, listen } from "../server/app.ts";
@@ -126,3 +127,23 @@ export const SCENE = {
   appState: { viewBackgroundColor: "#ffffff" },
   files: {},
 };
+
+export const LOCAL_MODEL = { name: "qwen3:8b", size: 5_225_388_164 };
+
+/** Answers like Ollama's documented /api/tags and streaming /api/chat. */
+export async function localRuntime(t: Cleanup, models: object[], answer: unknown) {
+  const asked: { path: string; body: any }[] = [];
+  const server = createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    asked.push({ path: req.url!, body: body && JSON.parse(body) });
+    if (req.url === "/api/tags") return res.end(JSON.stringify({ models }));
+    const text = JSON.stringify(answer);
+    const half = Math.floor(text.length / 2);
+    for (const content of [text.slice(0, half), text.slice(half)]) res.write(`${JSON.stringify({ message: { role: "assistant", content }, done: false })}\n`);
+    res.end(`${JSON.stringify({ message: { role: "assistant", content: "" }, done: true })}\n`);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  return { port: (server.address() as { port: number }).port, asked, chats: () => asked.filter((a) => a.path === "/api/chat") };
+}
