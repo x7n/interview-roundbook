@@ -179,11 +179,14 @@ export async function recordSubmission(
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.submittedOn) || Number.isNaN(Date.parse(input.submittedOn))) {
     throw new AppError(400, "Enter the date you applied.");
   }
-  const version = input.resumeVersionId ? versionRow(database(), input.resumeVersionId) : null;
+  const checked = database();
+  const version = input.resumeVersionId ? versionRow(checked, input.resumeVersionId) : null;
   if (!version && !input.fileId) throw new AppError(400, "Choose the résumé version or the PDF you sent.");
-  if (input.fileId) await assertSentPdf(database(), input.fileId);
+  if (input.fileId) await assertSentPdf(checked, input.fileId);
   const drawn = input.fileId ? null : await versionPdf(version!);
+  // A restore swaps the workspace; what was checked or drawn above belongs to the one it replaced.
   const db = database();
+  if (db !== checked) throw new AppError(409, "The workspace was restored while this was being recorded. Record the submission again.");
   return tx(db, () => {
     const position = get<{ status: string }>(db, "SELECT status FROM positions WHERE id = ?", positionId);
     if (!position) throw notFound("This position");

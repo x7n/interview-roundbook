@@ -129,7 +129,39 @@ test("a list item that contains a pipe ends the table above it", () => {
   assert.equal(text, "# A\n\n## Skills\n- Data: SQL\n- Led data | analytics work");
 });
 
-test("comments never reach a table row or a link destination", () => {
-  const { text } = markdownToResume("# A\n\n## Skills\n| Area | Tools |\n| --- | --- |\n| Data | SQL <!-- private --> |\n\nSee [Docs][d].\n\n<!--\n[d]: https://secret.example.com\n-->\n[d]: https://example.com/docs");
-  assert.equal(text, "# A\n\n## Skills\n- Data: SQL\nSee Docs (https://example.com/docs).");
+test("a comment never reaches a table row", () => {
+  const { text } = markdownToResume("# A\n\n## Skills\n| Area | Tools |\n| --- | --- |\n| Data | SQL <!-- private --> |");
+  assert.equal(text, "# A\n\n## Skills\n- Data: SQL");
+});
+
+test("a link definition inside a comment is never used", () => {
+  const { text } = markdownToResume("# A\n\n## S\nSee [Docs][d].\n\n<!--\n[d]: https://secret.example.com\n-->\n");
+  assert.equal(text, "# A\n\n## S\nSee Docs.");
+});
+
+test("a definition outside any comment is used", () => {
+  assert.equal(markdownToResume("# A\n\n## S\nSee [Docs][d].\n\n[d]: https://example.com/docs").text, "# A\n\n## S\nSee Docs (https://example.com/docs).");
+});
+
+test("a longer fence is closed only by a fence at least as long, so comments after it are still removed", () => {
+  const { text } = markdownToResume("# A\n\n## S\n````\n```\n<!-- kept inside -->\n```` trailing\n<!-- still inside -->\n````\nAfter <!-- gone --> text");
+  assert.equal(text, "# A\n\n## S\n```\n<!-- kept inside -->\n```` trailing\n<!-- still inside -->\nAfter text");
+});
+
+test("a labeled contact line in a rule-framed body does not turn the body into metadata", () => {
+  const { text } = markdownToResume("---\n# Sam Lee\nEmail: sam@example.com\n- Go developer\n---\n## Skills\n- Go\n");
+  assert.equal(text, "# Sam Lee\nEmail: sam@example.com\n- Go developer\n\n## Skills\n- Go");
+});
+
+test("an image with a very long address leaves only its alt text", () => {
+  const address = "data:image/png;base64," + "A".repeat(5_000);
+  const { text, notes } = markdownToResume(`# A\n\n## S\nBadge ![Pager badge](${address}) done`);
+  assert.equal(text, "# A\n\n## S\nBadge Pager badge done");
+  assert.deepEqual(notes, ["An image was replaced by its alt text. No image was fetched."]);
+});
+
+test("runs of backticks and of spaces after an address stay cheap and keep their text", () => {
+  for (const line of ["a" + "`".repeat(400_000), "a[a](" + " ".repeat(2_000_000), "`a ``b ```c ````d ".repeat(60_000)]) {
+    assert.equal(markdownToResume(`# A\n\n## S\n${line}`).text.startsWith("# A"), true);
+  }
 });

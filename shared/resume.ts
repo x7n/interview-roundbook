@@ -82,21 +82,51 @@ function address(label: string, url: string): string {
   return `${label} (${shown})`;
 }
 
+/** Replaces each code span, found by one left-to-right scan, since a run of backticks must not be retried from every position. */
+function codeSpans(text: string, replace: (code: string) => string): string {
+  let result = "";
+  let at = 0;
+  while (at < text.length) {
+    const open = text.indexOf("`", at);
+    if (open < 0) break;
+    let end = open;
+    while (text[end] === "`") end += 1;
+    const length = end - open;
+    let close = text.indexOf("`", end);
+    while (close >= 0) {
+      if (close - end > 250) {
+        close = -1;
+        break;
+      }
+      let stop = close;
+      while (text[stop] === "`") stop += 1;
+      if (stop - close === length) break;
+      close = text.indexOf("`", stop);
+    }
+    if (close < 0) {
+      result += text.slice(at, end);
+      at = end;
+      continue;
+    }
+    result += text.slice(at, open) + replace(text.slice(end, close));
+    at = close + length;
+  }
+  return result + text.slice(at);
+}
+
 /** Marks that the résumé format has no use for are dropped; what carries meaning (bold, links, images' alt text) is kept as text. */
 function inline(source: string, refs: Map<string, string>, counts: Counts): string {
   const kept: string[] = [];
   const keep = (text: string) => KEPT(kept.push(text) - 1);
-  let text = source
-    .replace(/\\([\\`*_{}[\]()#+\-.!|~<>&])/g, (_, char: string) => keep(char))
-    .replace(/`+([^`]{1,250}?)`+/g, (_, code: string) => keep(code.trim()));
+  let text = codeSpans(source.replace(/\\([\\`*_{}[\]()#+\-.!|~<>&])/g, (_, char: string) => keep(char)), (code) => keep(code.trim()));
   // A line without a closing bracket has no link or image, and skipping the patterns keeps a run of brackets cheap.
   if (text.includes("]")) {
     text = text
-      .replace(/!\[([^\]]{0,250})\](?:\((?:[^()]|\([^()]{0,250}\)){0,250}\)|\[[^\]]{0,250}\])?/g, (_, alt: string) => {
+      .replace(/!\[([^\]]{0,250})\](?:\((?:[^()]|\([^()]*\))*\)|\[[^\]]{0,250}\])?/g, (_, alt: string) => {
         counts.images += 1;
         return alt;
       })
-      .replace(/\[([^\]]{1,250})\]\(\s*<?((?:[^()\s>]|\([^()\s]{0,250}\)){0,800})>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g, (_, label: string, url: string) => (url ? address(label, url) : label))
+      .replace(/\[([^\]]{1,250})\]\(\s{0,100}<?((?:[^()\s>]|\([^()\s]*\))*)>?(?:\s{1,100}(?:"[^"]{0,250}"|'[^']{0,250}'))?\s{0,100}\)/g, (_, label: string, url: string) => (url ? address(label, url) : label))
       .replace(/\[([^\]]{1,250})\]\[([^\]]{0,250})\]/g, (_, label: string, ref: string) => {
         const url = refs.get((ref || label).toLowerCase());
         return url ? address(label, url) : label;
@@ -136,13 +166,29 @@ const FRONT_CONTACT: [RegExp, number][] = [
   [/^(url|website|web|site|portfolio|linkedin|github|gitlab|twitter|mastodon|blog)$/i, 3],
 ];
 
+/**
+ * Between two rules, metadata is a mapping: keys with values, indented continuations, and list items only under a
+ * key that has no value of its own. Headings, bullets and a labeled line such as "Email: …" in a résumé body fail this.
+ */
+function isMapping(lines: string[]): boolean {
+  let keys = 0;
+  let listOpen = false;
+  for (const line of lines) {
+    if (!line.trim() || /^\s/.test(line)) continue;
+    const key = /^[A-Za-z_][\w -]{0,40}:(?:\s+(\S.*)?)?$/.exec(line);
+    if (key) {
+      keys += 1;
+      listOpen = !key[1];
+    } else if (!(/^-\s/.test(line) && listOpen)) return false;
+  }
+  return keys > 0;
+}
+
 function frontMatter(lines: string[]): { name: string; headline: string; contact: string[]; rest: string[] } {
   const none = { name: "", headline: "", contact: [], rest: lines };
   if (lines[0]?.trim() !== "---") return none;
   const close = lines.findIndex((line, index) => index > 0 && /^(---|\.\.\.)\s*$/.test(line));
-  // A rule near the top is not metadata: every line between must be a key, a continuation or a comment.
-  const body = lines.slice(1, close);
-  if (close < 0 || !body.some((line) => /^[A-Za-z][\w -]{0,40}:\s*\S/.test(line)) || !body.every((line) => !line.trim() || /^([A-Za-z][\w -]*:|\s|-\s|#)/.test(line))) return none;
+  if (close < 0 || !isMapping(lines.slice(1, close))) return none;
   let name = "";
   let headline = "";
   const contact: { order: number; text: string }[] = [];
@@ -166,7 +212,20 @@ const RULE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/;
 const SETEXT = /^ {0,3}(=+|-+)\s*$/;
 const TABLE_DIVIDER = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
 const LIST_ITEM = /^\s*(?:[-*+]|\d{1,9}[.)])\s+(.*)$/;
-const FENCE = /^\s*(```|~~~)/;
+interface Fence { mark: string; length: number }
+
+/** A fence opens with three or more of one mark, and a backtick fence's own line holds no other backtick. */
+function opensFence(line: string): Fence | null {
+  const found = /^\s*(`{3,}|~{3,})/.exec(line);
+  if (!found || (found[1]![0] === "`" && line.includes("`", found[0].length))) return null;
+  return { mark: found[1]![0]!, length: found[1]!.length };
+}
+
+/** Only a line of at least as many of the same mark, with nothing after it, closes the fence. */
+function closesFence(line: string, fence: Fence): boolean {
+  const found = /^\s*(`{3,}|~{3,})\s*$/.exec(line);
+  return !!found && found[1]![0] === fence.mark && found[1]!.length >= fence.length;
+}
 const DEFINITION = /^ {0,3}\[([^\]]{1,250})\]:\s*<?(\S{1,800}?)>?(?:\s+(?:"[^"]{0,250}"|'[^']{0,250}'))?\s*$/;
 // Inline patterns look at most this far for a closing mark, so a long line cannot make them rescan it again and again.
 const SPAN = 250;
@@ -185,7 +244,7 @@ function atxHeading(line: string): { level: number; text: string } | null {
 }
 
 /** Whether a line starts a block of its own, which ends a table above it. */
-const startsBlock = (line: string): boolean => !line.trim() || atxHeading(line) !== null || FENCE.test(line) || LIST_ITEM.test(line) || small(RULE, line);
+const startsBlock = (line: string): boolean => !line.trim() || atxHeading(line) !== null || opensFence(line) !== null || LIST_ITEM.test(line) || small(RULE, line);
 
 /**
  * Removes HTML comments, which may span lines, but not text inside a code span
@@ -194,18 +253,15 @@ const startsBlock = (line: string): boolean => !line.trim() || atxHeading(line) 
 function cleanLines(lines: string[]): string[] {
   const token = /`[^`]{0,250}`|<!--/g;
   let open = false;
-  let fence: string | null = null;
+  let fence: Fence | null = null;
   return lines.map((line) => {
     if (fence) {
-      if (FENCE.exec(line)?.[1] === fence) fence = null;
+      if (closesFence(line, fence)) fence = null;
       return line;
     }
     if (!open) {
-      const mark = FENCE.exec(line)?.[1];
-      if (mark) {
-        fence = mark;
-        return line;
-      }
+      fence = opensFence(line);
+      if (fence) return line;
     }
     let result = "";
     let at = 0;
@@ -253,12 +309,13 @@ export function markdownToResume(markdown: string): MarkdownResume {
   const front = frontMatter(source.split("\n"));
   const lines = cleanLines(front.rest);
   const refs = new Map<string, string>();
-  let fenced: string | null = null;
+  let fenced: Fence | null = null;
   for (const line of lines) {
-    const mark = FENCE.exec(line)?.[1];
-    if (fenced) fenced = mark === fenced ? null : fenced;
-    else if (mark) fenced = mark;
-    else {
+    if (fenced) {
+      if (closesFence(line, fenced)) fenced = null;
+    } else if ((fenced = opensFence(line))) {
+      continue;
+    } else {
       const definition = line.length <= SPAN * 3 ? DEFINITION.exec(line) : null;
       if (definition) refs.set(definition[1]!.toLowerCase(), definition[2]!);
     }
@@ -325,18 +382,17 @@ export function markdownToResume(markdown: string): MarkdownResume {
     }
   };
 
-  let fence: string | null = null;
+  let fence: Fence | null = null;
   for (let index = 0; index < lines.length; index += 1) {
     const original = lines[index]!;
-    const marker = FENCE.exec(original)?.[1];
     if (fence) {
-      if (marker === fence) fence = null;
+      if (closesFence(original, fence)) fence = null;
       else if (original.trim()) out.push(original.trim());
       continue;
     }
-    if (marker) {
+    fence = opensFence(original);
+    if (fence) {
       flush();
-      fence = marker;
       continue;
     }
     if (original.length <= SPAN * 3 && DEFINITION.test(original)) continue;

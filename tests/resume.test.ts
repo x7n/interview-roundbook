@@ -3,8 +3,10 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import type { PositionDetail, Resume } from "../shared/types.ts";
+import { recordSubmission } from "../server/resumes.ts";
 import { generalResume, position, RESUME, startApp, type App } from "./support.ts";
 
 const MAYA_MD = readFileSync(new URL("./fixtures/resume.md", import.meta.url));
@@ -175,5 +177,20 @@ test("a stored file with a PDF label but other bytes cannot be recorded as the s
     .run(createHash("sha256").update(bytes).digest("hex"), bytes, "2026-01-01T00:00:00.000Z");
   const attempt = await app.raw("POST", `/api/positions/${job.id}/submissions`, { body: JSON.stringify({ fileId: "old", resumeVersionId: general, submittedOn: "2026-12-11", note: "" }) });
   assert.equal(attempt.status, 415);
+  assert.deepEqual((await app.api<PositionDetail>("GET", `/api/positions/${job.id}`)).submissions, []);
+});
+
+test("a submission checked against one workspace is not recorded into the workspace that replaced it", async (t) => {
+  const app = await startApp(t);
+  const general = await generalResume(app);
+  const job = await position(app, { company: "Alder Labs", title: "Backend Engineer" });
+  const restored = new DatabaseSync(":memory:");
+  t.after(() => restored.close());
+  let reads = 0;
+  const database = () => (++reads === 1 ? app.workspace.db : restored);
+  await assert.rejects(
+    recordSubmission(database, job.id, { resumeVersionId: general, fileId: null, submittedOn: "2026-12-11", note: "" }),
+    /restored while this was being recorded/,
+  );
   assert.deepEqual((await app.api<PositionDetail>("GET", `/api/positions/${job.id}`)).submissions, []);
 });
