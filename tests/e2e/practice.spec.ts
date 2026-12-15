@@ -97,6 +97,7 @@ test("a Replace clicked after the company's prep changed elsewhere discards noth
   const company = () => app.api<{ processes: { id: string; rounds: { name: string }[] }[] }>("GET", `/api/companies/${alder.companyId}`);
   await page.goto(`${app.base}/#/position/${alder.id}/practice`);
   await page.getByRole("button", { name: "Reuse for Alder Labs" }).click();
+  await expect(page.getByText("will start from these rounds")).toBeVisible();
   await app.api("PATCH", `/api/rounds/${alder.rounds[0]!.id}`, { name: "Recruiter call" });
   await page.reload();
   await page.getByRole("button", { name: "Reuse for Alder Labs" }).click();
