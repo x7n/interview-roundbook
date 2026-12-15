@@ -91,6 +91,8 @@ export interface Round {
   result: RoundResult | null;
   /** The day the result was recorded for, as YYYY-MM-DD. */
   resultOn: string | null;
+  /** true when the round has no result of its own and counts as passed because a later round has one. */
+  implied: boolean;
   questions: RoundQuestion[];
 }
 

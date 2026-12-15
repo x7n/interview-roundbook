@@ -131,9 +131,7 @@ CREATE TABLE rounds (
   stage TEXT NOT NULL,
   origin TEXT NOT NULL CHECK (origin IN ('employer', 'suggested', 'own')),
   result TEXT CHECK (result IN ('passed', 'ended')),
-  result_on TEXT,
-  -- The later round whose result marked this one passed; empty for a result recorded on its own.
-  inferred_by TEXT
+  result_on TEXT
 ) STRICT;
 
 CREATE TABLE round_questions (
@@ -292,7 +290,6 @@ function upgrade(db: DatabaseSync, from: number): void {
         ALTER TABLE companies ADD COLUMN culture TEXT NOT NULL DEFAULT '';
         ALTER TABLE rounds ADD COLUMN result TEXT CHECK (result IN ('passed', 'ended'));
         ALTER TABLE rounds ADD COLUMN result_on TEXT;
-        ALTER TABLE rounds ADD COLUMN inferred_by TEXT;
         CREATE TABLE processes_v2 (
           id TEXT PRIMARY KEY,
           company_id TEXT NOT NULL REFERENCES companies(id),

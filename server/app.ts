@@ -46,9 +46,10 @@ const str = (value: unknown, max = 100_000): string => {
   return value;
 };
 const line = (value: unknown): string => str(value, 2_000).replace(/\s+/g, " ").trim();
-const flag = (text: string, name: string): boolean => {
+const field = (text: string, name: string): string | undefined => {
   try {
-    return (JSON.parse(text) as Record<string, unknown>)[name] === true;
+    const value = (JSON.parse(text) as Record<string, unknown>)[name];
+    return typeof value === "string" ? value : undefined;
   } catch {
     throw new AppError(400, "The request could not be read.");
   }
@@ -100,7 +101,7 @@ export function createApp(workspace: Workspace, client = new PublicClient()): Se
   });
   router.on("POST /api/positions/:id/process", async ({ params, bytes }) => {
     const text = (await bytes(1024)).toString("utf8");
-    saveAsCompanyProcess(workspace.db, params.id!, text !== "" && flag(text, "replace"));
+    saveAsCompanyProcess(workspace.db, params.id!, text === "" ? undefined : field(text, "confirm"));
   });
   router.on("PUT /api/rounds/:id/result", async ({ params, json }) => {
     const body = await json();
@@ -191,7 +192,7 @@ export function createApp(workspace: Workspace, client = new PublicClient()): Se
     const body = await json();
     const keep = body.keep === undefined ? undefined : line(body.keep);
     if (keep !== undefined && keep !== "this" && keep !== "with") throw new AppError(400, "Choose which role's rounds to keep.");
-    shareRole(workspace.db, params.id!, line(body.with), keep);
+    shareRole(workspace.db, params.id!, line(body.with), keep, body.confirm === undefined ? undefined : line(body.confirm));
     return company(roleCompany(params.id!));
   });
   router.on("POST /api/roles/:id/separate", ({ params }) => {
@@ -486,6 +487,7 @@ export function createApp(workspace: Workspace, client = new PublicClient()): Se
       if (res.headersSent) res.destroy();
       else send(res, error instanceof AppError ? error.status : 500, {
         error: error instanceof AppError ? error.message : "Roundbook could not finish that. Your saved work is unchanged.",
+        ...(error instanceof AppError && error.detail),
       });
     });
   });

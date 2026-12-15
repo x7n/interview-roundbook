@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import {
   type CompanyDetail, type CompanyProcess, type CompanyRole, type CompanySummary, type RoundOrigin, type RoundQuestion, type Stage, type Status,
@@ -203,6 +204,13 @@ export function addCompanyQuestion(db: DatabaseSync, companyId: string, question
 export function removeCompanyQuestion(db: DatabaseSync, companyId: string, questionId: string): void {
   tx(db, () => {
     requireMember(db, companyId, questionId);
+    const rounds = `(SELECT r.id FROM process_rounds r JOIN processes p ON p.id = r.process_id WHERE p.company_id = ?)`;
+    run(
+      db,
+      `UPDATE process_rounds SET origin = 'own' WHERE id IN (SELECT process_round_id FROM process_round_questions WHERE question_id = ?)
+         AND id IN ${rounds}`,
+      questionId, companyId,
+    );
     run(
       db,
       `DELETE FROM process_round_questions WHERE question_id = ? AND process_round_id IN
@@ -321,6 +329,8 @@ export function linkProcessQuestion(db: DatabaseSync, roundId: string, questionI
 
 export function unlinkProcessQuestion(db: DatabaseSync, roundId: string, questionId: string): void {
   processRoundRow(db, roundId);
+  // Taking a question out is an edit: a round left empty on purpose is no longer a template to refill.
+  run(db, "UPDATE process_rounds SET origin = 'own' WHERE id = ?", roundId);
   run(db, "DELETE FROM process_round_questions WHERE process_round_id = ? AND question_id = ?", roundId, questionId);
 }
 
@@ -371,10 +381,25 @@ export function removeRole(db: DatabaseSync, id: string): void {
 }
 
 /**
- * Makes two roles share one process. Rounds that differ need a choice of which
- * to keep; the role whose rounds are not kept moves onto the other's process.
+ * A short code for what a confirmation is about: the rounds and prepared
+ * questions on both sides and the roles that use them. If any of it changes
+ * before the person confirms, the code no longer matches and they are asked again.
  */
-export function shareRole(db: DatabaseSync, id: string, withId: string, keep?: "this" | "with"): void {
+function fingerprint(db: DatabaseSync, ...processIds: string[]): string {
+  const state = processIds.map((id) => ({
+    plan: processPlan(db, id),
+    prepared: get<{ prepared: number }>(db, "SELECT prepared FROM processes WHERE id = ?", id)?.prepared,
+    roles: all<{ id: string; name: string }>(db, "SELECT id, name FROM company_roles WHERE process_id = ? ORDER BY id", id),
+  }));
+  return createHash("sha256").update(JSON.stringify(state)).digest("hex").slice(0, 24);
+}
+
+/**
+ * Makes two roles share one process. Rounds that differ need a choice of which
+ * to keep, confirmed with the code the refusal sent for exactly what was on
+ * screen; the role whose rounds are not kept moves onto the other's process.
+ */
+export function shareRole(db: DatabaseSync, id: string, withId: string, keep?: "this" | "with", confirm?: string): void {
   tx(db, () => {
     const role = roleRow(db, id);
     const other = roleRow(db, withId);
@@ -382,10 +407,16 @@ export function shareRole(db: DatabaseSync, id: string, withId: string, keep?: "
     if (role.process_id === other.process_id) throw new AppError(409, `${role.name} and ${other.name} already share one process.`);
     const mine = processPlan(db, role.process_id);
     const theirs = processPlan(db, other.process_id);
-    if (!sameContent(mine, theirs) && keep === undefined) {
-      throw new AppError(409, `${role.name} and ${other.name} have different rounds or prepared questions. Choose which to keep.`);
+    if (!sameContent(mine, theirs)) {
+      const code = fingerprint(db, role.process_id, other.process_id);
+      if (keep === undefined || confirm !== code) {
+        const named = (processId: string) => all<{ name: string }>(db, "SELECT name FROM company_roles WHERE process_id = ? ORDER BY rowid", processId).map((r) => r.name).join(", ");
+        throw new AppError(409, `${named(role.process_id)} and ${named(other.process_id)} have different rounds or prepared questions. Choose which to keep.`, { confirm: code });
+      }
     }
     const [moved, kept] = keep === "this" ? [other, role] : [role, other];
+    // Identical rounds that differ only in the Prepared mark stay prepared.
+    if (get<{ prepared: number }>(db, "SELECT prepared FROM processes WHERE id = ?", moved.process_id)!.prepared === 1) setPrepared(db, kept.process_id, true);
     run(db, "UPDATE company_roles SET process_id = ? WHERE id = ?", kept.process_id, moved.id);
     dropIfUnused(db, moved.process_id);
   });
@@ -402,30 +433,38 @@ export function separateRole(db: DatabaseSync, id: string): void {
   });
 }
 
-/** A process nobody has touched: still the usual rounds, holding no questions. */
+/** A process still exactly as a new role started: not prepared, the usual rounds in order, holding no questions. */
 function untouched(db: DatabaseSync, processId: string): boolean {
   const process = get<{ prepared: number }>(db, "SELECT prepared FROM processes WHERE id = ?", processId)!;
-  return process.prepared === 0 && processPlan(db, processId).every((round) => round.origin === "suggested" && round.questions.length === 0);
+  const plan = processPlan(db, processId);
+  const roles = all<{ name: string }>(db, "SELECT name FROM company_roles WHERE process_id = ?", processId);
+  return process.prepared === 0 && plan.every((round) => round.origin === "suggested" && round.questions.length === 0)
+    && roles.every((role) => sameRounds(plan, templateFor(role.name)));
 }
 
 /**
  * Replaces the rounds a role uses with a job's. Anything the person has
  * prepared there, including questions placed in rounds that keep the same
- * names, is only replaced after they say so; the roles sharing it are named.
+ * names, is only replaced after they confirm with the code the refusal sent,
+ * which names the rounds, questions and roles they were shown.
  */
-export function replaceRoleRounds(db: DatabaseSync, companyId: string, name: string, rounds: NewRound[], replace: boolean): void {
+export function replaceRoleRounds(db: DatabaseSync, companyId: string, name: string, rounds: NewRound[], confirm?: string): void {
   tx(db, () => {
     const role = findRole(db, companyId, name);
     if (!role) {
       run(db, "INSERT INTO company_roles (id, company_id, name, process_id) VALUES (?, ?, ?, ?)", newId(), companyId, name, newProcess(db, companyId, rounds, true));
       return;
     }
-    if (!replace && !untouched(db, role.process_id) && !sameContent(processPlan(db, role.process_id), rounds)) {
-      const sharing = all<{ name: string }>(db, "SELECT name FROM company_roles WHERE process_id = ? ORDER BY rowid", role.process_id).map((r) => r.name);
-      throw new AppError(
-        409,
-        `${role.name} already has prepared rounds at this company${sharing.length > 1 ? `, shared by ${sharing.join(", ")}` : ""}. Replace them with this job's rounds?`,
-      );
+    if (!untouched(db, role.process_id) && !sameContent(processPlan(db, role.process_id), rounds)) {
+      const code = createHash("sha256").update(fingerprint(db, role.process_id) + JSON.stringify(rounds)).digest("hex").slice(0, 24);
+      if (confirm !== code) {
+        const sharing = all<{ name: string }>(db, "SELECT name FROM company_roles WHERE process_id = ? ORDER BY rowid", role.process_id).map((r) => r.name);
+        throw new AppError(
+          409,
+          `${role.name} already has prepared rounds at this company${sharing.length > 1 ? `, shared by ${sharing.join(", ")}` : ""}. Replace them with this job's rounds?`,
+          { confirm: code },
+        );
+      }
     }
     writeRounds(db, role.process_id, rounds);
     setPrepared(db, role.process_id, true);
@@ -447,15 +486,29 @@ export function roundsForRole(db: DatabaseSync, companyId: string, role: string)
     ? { ...round, questions: suggestQuestions(db, round.stage, role, taken) } : round));
 }
 
-/** Questions the company holds for this kind of round, from the role's rounds first. */
+/**
+ * Questions the company holds for this kind of round: those in its rounds, the
+ * role's own first, then ones still waiting for a round that suit the kind.
+ */
 export function preparedFor(db: DatabaseSync, companyId: string, role: string, stage: Stage): string[] {
   const own = findRole(db, companyId, role);
-  return all<{ question_id: string }>(
+  const placed = all<{ question_id: string }>(
     db,
     `SELECT x.question_id FROM process_round_questions x JOIN process_rounds r ON r.id = x.process_round_id JOIN processes p ON p.id = r.process_id
      WHERE p.company_id = ? AND r.stage = ? ORDER BY p.id = ? DESC, p.rowid, r.ord, x.ord`,
     companyId, stage, own?.process_id ?? "",
-  ).map((row) => row.question_id).filter((id, index, ids) => ids.indexOf(id) === index);
+  ).map((row) => row.question_id);
+  const waiting = companyQuestions(db, companyId).filter((q) => q.stages.includes(stage) && !q.retired && !isPlaced(db, companyId, q.id)).map((q) => q.id);
+  return [...placed, ...waiting].filter((id, index, ids) => ids.indexOf(id) === index);
+}
+
+function isPlaced(db: DatabaseSync, companyId: string, questionId: string): boolean {
+  return !!get(
+    db,
+    `SELECT 1 FROM process_round_questions x JOIN process_rounds r ON r.id = x.process_round_id JOIN processes p ON p.id = r.process_id
+     WHERE p.company_id = ? AND x.question_id = ?`,
+    companyId, questionId,
+  );
 }
 
 export function companyNotes(db: DatabaseSync, companyId: string): Map<string, { note: string; practicedAt: string | null }> {

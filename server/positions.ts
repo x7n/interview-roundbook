@@ -185,6 +185,12 @@ export function orderRounds(db: DatabaseSync, positionId: string, ids: string[])
       throw new AppError(409, "The rounds changed in another window. Reload and try again.");
     }
     ids.forEach((id, ord) => run(db, "UPDATE rounds SET ord = ? WHERE id = ?", ord, id));
+    // An ended round is the last result, so no order may put a recorded round after one.
+    const order = all<{ result: string | null }>(db, "SELECT result FROM rounds WHERE position_id = ? ORDER BY ord", positionId).map((r) => r.result);
+    const stop = order.indexOf("ended");
+    if (stop >= 0 && order.slice(stop + 1).some((result) => result !== null)) {
+      throw new AppError(409, "A round that ended must stay after the rounds that passed. Clear its result before moving it.");
+    }
     touch(db, positionId);
   });
 }
@@ -194,11 +200,11 @@ export function orderRounds(db: DatabaseSync, positionId: string, ids: string[])
  * point for the next opening there. Prepared rounds that differ are replaced
  * only when asked.
  */
-export function saveAsCompanyProcess(db: DatabaseSync, positionId: string, replace = false): void {
+export function saveAsCompanyProcess(db: DatabaseSync, positionId: string, confirm?: string): void {
   tx(db, () => {
     const position = positionRow(db, positionId);
     const rounds = readRounds(db, positionId).map(({ name, stage, origin, questions }) => ({ name, stage, origin, questions: questions.map((q) => q.id) }));
-    replaceRoleRounds(db, position.company_id, position.role, rounds, replace);
+    replaceRoleRounds(db, position.company_id, position.role, rounds, confirm);
   });
 }
 
@@ -218,12 +224,12 @@ function setStatus(db: DatabaseSync, positionId: string, status: Status): void {
 }
 
 /**
- * Records how a round went. Recording a later round marks the earlier ones
- * without a result passed on the same day, remembering which result implied
- * them. The first result moves a job that was Interested or Applied to
- * Interviewing; every other status stays unless the person picks one with it.
- * Clearing a result undoes the passes it implied, never a result recorded on
- * its own, and changes no status.
+ * Records how a round went. Only results the person records are saved; a round
+ * with none counts as passed while a later round has one, so clearing a result
+ * takes away exactly the progress that no longer follows from what is left.
+ * The first result moves a job that was Interested or Applied to Interviewing;
+ * every other status stays unless the person picks one with it. Clearing a
+ * result changes no status.
  */
 export function setResult(
   db: DatabaseSync, roundId: string,
@@ -233,7 +239,7 @@ export function setResult(
     const round = get<{ position_id: string; ord: number }>(db, "SELECT position_id, ord FROM rounds WHERE id = ?", roundId);
     if (!round) throw notFound("This round");
     if (change.result === null) {
-      run(db, "UPDATE rounds SET result = NULL, result_on = NULL, inferred_by = NULL WHERE id = ? OR inferred_by = ?", roundId, roundId);
+      run(db, "UPDATE rounds SET result = NULL, result_on = NULL WHERE id = ?", roundId);
       touch(db, round.position_id);
       return;
     }
@@ -249,8 +255,7 @@ export function setResult(
     if (change.result === "ended" && get(db, "SELECT 1 FROM rounds WHERE position_id = ? AND ord > ? AND result IS NOT NULL", round.position_id, round.ord)) {
       throw new AppError(409, "A later round already has a result. Clear it before recording that the process ended here.");
     }
-    run(db, "UPDATE rounds SET result = 'passed', result_on = ?, inferred_by = ? WHERE position_id = ? AND ord < ? AND result IS NULL", on, roundId, round.position_id, round.ord);
-    run(db, "UPDATE rounds SET result = ?, result_on = ?, inferred_by = NULL WHERE id = ?", change.result, on, roundId);
+    run(db, "UPDATE rounds SET result = ?, result_on = ? WHERE id = ?", change.result, on, roundId);
     const { status } = positionRow(db, round.position_id);
     if (status === "Interested" || status === "Applied") setStatus(db, round.position_id, "Interviewing");
     if (change.status && change.status !== positionRow(db, round.position_id).status) setStatus(db, round.position_id, change.status);
@@ -319,9 +324,19 @@ export function readRounds(db: DatabaseSync, positionId: string): Round[] {
      WHERE r.position_id = ? ORDER BY rq.ord`,
     positionId,
   );
-  return all<Omit<Round, "questions" | "resultOn"> & { result_on: string | null }>(
+  // A round without a result of its own counts as passed when a later round has one, dated like the nearest of those.
+  let later: { on: string | null } | null = null;
+  const own = all<Omit<Round, "questions" | "resultOn" | "implied"> & { result_on: string | null }>(
     db, "SELECT id, name, stage, origin, result, result_on FROM rounds WHERE position_id = ? ORDER BY ord", positionId,
-  ).map(({ result_on, ...round }) => ({
+  );
+  const derived = own.toReversed().map((round) => {
+    if (round.result) {
+      later = { on: round.result_on };
+      return { ...round, implied: false };
+    }
+    return later ? { ...round, result: "passed" as const, result_on: later.on, implied: true } : { ...round, implied: false };
+  }).toReversed();
+  return derived.map(({ result_on, ...round }) => ({
     ...round,
     resultOn: result_on,
     questions: questions.filter((q) => q.roundId === round.id).map(({ roundId: _, ...q }) => ({

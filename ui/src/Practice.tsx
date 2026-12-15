@@ -11,7 +11,7 @@ export function Practice({ position, set, reload, roundId, questionId, go }: {
   position: PositionDetail; set: SetPosition; reload: () => Promise<void>; roundId: string | undefined; questionId: string | undefined; go: (path: string) => void;
 }) {
   const [dialog, setDialog] = useState<"add-round" | "edit-round" | "add-question" | null>(null);
-  const [replaceAsk, setReplaceAsk] = useState<string | null>(null);
+  const [replaceAsk, setReplaceAsk] = useState<{ message: string; confirm: string } | null>(null);
   const { busy, act } = useAction();
   const notify = useNotify();
   const round = position.rounds.find((r) => r.id === roundId) ?? position.rounds[0];
@@ -19,14 +19,16 @@ export function Practice({ position, set, reload, roundId, questionId, go }: {
   const at = `/position/${position.id}/practice`;
   const index = round ? position.rounds.indexOf(round) : -1;
 
-  const reuse = (replace: boolean) =>
+  const reuse = (confirm?: string) =>
     act("process", async () => {
       try {
-        await api("POST", `/api/positions/${position.id}/process`, replace ? { replace: true } : undefined);
+        await api("POST", `/api/positions/${position.id}/process`, confirm ? { confirm } : undefined);
       } catch (error) {
-        // The company already has prepared rounds here; the person decides whether this job's replace them.
-        if ((error as { status?: number }).status !== 409) throw error;
-        setReplaceAsk((error as Error).message);
+        // The company already has prepared rounds here. The code sent back ties a Replace to exactly what was shown;
+        // if anything changed since, the refusal comes again with a new message and code.
+        const { status, confirm: code } = error as { status?: number; confirm?: string };
+        if (status !== 409 || !code) throw error;
+        setReplaceAsk({ message: (error as Error).message, confirm: code });
         return;
       }
       setReplaceAsk(null);
@@ -78,12 +80,12 @@ export function Practice({ position, set, reload, roundId, questionId, go }: {
               {replaceAsk === null ? (
                 <Button
                   tone="quiet" small disabled={!!busy}
-                  onClick={() => reuse(false)}
+                  onClick={() => reuse()}
                 >Reuse for {position.company}</Button>
               ) : (
-                <span className="confirm" role="group" aria-label={replaceAsk}>
-                  <span>{replaceAsk}</span>
-                  <Button tone="danger" small autoFocus disabled={!!busy} onClick={() => reuse(true)}>Replace</Button>
+                <span className="confirm" role="group" aria-label={replaceAsk.message}>
+                  <span>{replaceAsk.message}</span>
+                  <Button tone="danger" small autoFocus disabled={!!busy} onClick={() => reuse(replaceAsk.confirm)}>Replace</Button>
                   <Button tone="quiet" small onClick={() => setReplaceAsk(null)}>Keep</Button>
                 </span>
               )}

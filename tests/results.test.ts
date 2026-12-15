@@ -27,9 +27,11 @@ test("a result passes the earlier rounds, moves the job to Interviewing and can 
   assert.deepEqual([offer.status, offer.statusAsk], ["Offer", null]);
 
   await result(app, team, { result: null });
-  assert.deepEqual((await detail(app, job.id)).rounds.map((r) => r.result), ["passed", "passed", null]);
+  assert.deepEqual((await detail(app, job.id)).rounds.map((r) => [r.result, r.implied]), [["passed", true], ["passed", false], [null, false]]);
   assert.equal((await detail(app, job.id)).status, "Offer");
-  assert.equal((await result(app, screen, { result: null })).rounds[0]!.resultOn, null);
+  // The first round has no result of its own, so there is nothing to clear on it; clearing the one that implied it does.
+  assert.equal((await result(app, screen, { result: null })).rounds[0]!.resultOn, "2026-12-10");
+  assert.deepEqual((await result(app, design, { result: null })).rounds.map((r) => r.result), [null, null, null]);
 });
 
 test("an ended round asks Rejected or Withdrawn and a job past that keeps its status", async (t) => {
@@ -84,9 +86,29 @@ test("clearing a result undoes the passes it implied and keeps results recorded 
   assert.deepEqual((await result(app, design, { result: null })).rounds.map((r) => r.result), [null, null, null]);
 
   await result(app, screen, { result: "passed", on: "2026-12-08" });
+  await result(app, design, { result: "passed", on: "2026-12-10" });
   await result(app, team, { result: "passed", on: "2026-12-12" });
+  // A middle result cleared while a later one stays: the round still follows from the later one.
+  assert.deepEqual((await result(app, design, { result: null })).rounds.map((r) => [r.result, r.resultOn, r.implied]), [
+    ["passed", "2026-12-08", false], ["passed", "2026-12-12", true], ["passed", "2026-12-12", false],
+  ]);
+  await result(app, design, { result: "passed", on: "2026-12-10" });
+  await result(app, design, { result: null });
+  await result(app, team, { result: null });
   await app.api("PATCH", `/api/positions/${job.id}`, { status: "Applied" });
   const cleared = await result(app, team, { result: null });
   assert.deepEqual(cleared.rounds.map((r) => [r.result, r.resultOn]), [["passed", "2026-12-08"], [null, null], [null, null]]);
+  assert.equal((await app.api<PositionDetail>("GET", `/api/positions/${job.id}`)).statusEvents[0]!.status, "Applied");
   assert.equal(cleared.status, "Applied");
+});
+
+test("rounds cannot be reordered so that one with a result follows an ended round", async (t) => {
+  const app = await startApp(t);
+  const job = await position(app, { company: "Alder Labs", title: "Backend Engineer" });
+  const [screen, design, team] = job.rounds.map((r) => r.id) as [string, string, string];
+  await result(app, design, { result: "ended", on: "2026-12-10" });
+  await result(app, screen, { result: "passed", on: "2026-12-09" });
+  await assert.rejects(app.api("PUT", `/api/positions/${job.id}/rounds/order`, { ids: [design, screen, team] }), { status: 409, message: /must stay after/ });
+  assert.deepEqual((await detail(app, job.id)).rounds.map((r) => r.id), [screen, design, team]);
+  assert.deepEqual((await app.api<PositionDetail>("PUT", `/api/positions/${job.id}/rounds/order`, { ids: [screen, design, team] })).rounds.map((r) => r.result), ["passed", "ended", null]);
 });

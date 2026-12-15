@@ -14,6 +14,20 @@ const RETRY = "coding-retry-queue";
 const MISTAKE = "behavioral-mistake";
 const CULTURE = "Writes decisions down first. Values ownership, plain words and blameless reviews.";
 
+/** The code a refusal sends to confirm a choice about exactly what it described. */
+async function codeFor(call: Promise<unknown>): Promise<string> {
+  const refusal = await call.then(() => assert.fail("expected a refusal"), (error: { status: number; confirm?: string }) => error);
+  assert.equal(refusal.status, 409);
+  assert.ok(refusal.confirm, "the refusal carries a confirmation code");
+  return refusal.confirm;
+}
+
+/** Shares two roles the way a person does: ask, then confirm what was shown. */
+async function shareRoles(app: App, role: string, other: string, keep: "this" | "with") {
+  const confirm = await codeFor(app.api("POST", `/api/roles/${role}/share`, { with: other }));
+  return app.api<CompanyDetail>("POST", `/api/roles/${role}/share`, { with: other, keep, confirm });
+}
+
 const company = (app: App, id: string) => app.api<CompanyDetail>("GET", `/api/companies/${id}`);
 const roundNames = (detail: CompanyDetail, roleName: string) => {
   const role = detail.roles.find((r) => r.name === roleName)!;
@@ -116,7 +130,15 @@ test("roles share one process only when asked, and sharing different rounds need
   await assert.rejects(app.api("POST", `/api/roles/${backend!.id}/share`, { with: manager!.id }), { status: 409 });
   assert.equal((await company(app, id)).processes.length, 2);
 
-  const shared = await app.api<CompanyDetail>("POST", `/api/roles/${backend!.id}/share`, { with: manager!.id, keep: "this" });
+  const code = await codeFor(app.api("POST", `/api/roles/${backend!.id}/share`, { with: manager!.id }));
+  // A choice without the code for what was shown, or with a code for something that has since changed, asks again.
+  await assert.rejects(app.api("POST", `/api/roles/${backend!.id}/share`, { with: manager!.id, keep: "this" }), { status: 409 });
+  const added = await app.api<CompanyDetail>("POST", `/api/processes/${manager!.processId}/rounds`, { name: "Founder chat", stage: "behavioral" });
+  const fresh = await codeFor(app.api("POST", `/api/roles/${backend!.id}/share`, { with: manager!.id, keep: "this", confirm: code }));
+  assert.notEqual(fresh, code);
+  assert.equal(added.processes.length, 2);
+  assert.equal((await company(app, id)).processes.length, 2);
+  const shared = await app.api<CompanyDetail>("POST", `/api/roles/${backend!.id}/share`, { with: manager!.id, keep: "this", confirm: fresh });
   assert.equal(shared.processes.length, 1);
   assert.deepEqual(shared.processes[0]!.roleIds.sort(), [backend!.id, manager!.id].sort());
   assert.deepEqual(roundNames(shared, "Engineering Manager"), ["Screen", "System design", "Collaboration"]);
@@ -138,7 +160,7 @@ test("roles share one process only when asked, and sharing different rounds need
 
   const elsewhere = await app.api<CompanyDetail>("POST", "/api/companies", { name: "Finch Works" });
   const other = (await app.api<CompanyDetail>("POST", `/api/companies/${elsewhere.id}/roles`, { name: "Backend Engineer" })).roles[0]!;
-  await assert.rejects(app.api("POST", `/api/roles/${backend!.id}/share`, { with: other.id, keep: "this" }), { status: 400 });
+  await assert.rejects(app.api("POST", `/api/roles/${backend!.id}/share`, { with: other.id, keep: "this", confirm: "x" }), { status: 400 });
 });
 
 test("two roles with the same outline still need a choice when their prep differs", async (t) => {
@@ -155,8 +177,8 @@ test("two roles with the same outline still need a choice when their prep differ
   await app.api("DELETE", `/api/process-rounds/${coding.id}/questions/${RETRY}`);
   const apart = await company(app, id);
   assert.deepEqual(apart.roles.map((r) => r.sameRoundsAs), [[tester!.id], [site!.id]]);
-  await assert.rejects(app.api("POST", `/api/roles/${site!.id}/share`, { with: tester!.id }), { status: 409, message: /Choose which/ });
-  const kept = await app.api<CompanyDetail>("POST", `/api/roles/${site!.id}/share`, { with: tester!.id, keep: "with" });
+  const code = await codeFor(app.api("POST", `/api/roles/${site!.id}/share`, { with: tester!.id }));
+  const kept = await app.api<CompanyDetail>("POST", `/api/roles/${site!.id}/share`, { with: tester!.id, keep: "with", confirm: code });
   const process = kept.processes.find((p) => p.id === kept.roles[0]!.processId)!;
   assert.deepEqual(process.rounds.find((r) => r.stage === "coding")!.questions.map((q) => q.id), [RETRY]);
 });
@@ -195,14 +217,15 @@ test("a job's rounds replace the company's only after the person agrees, whateve
   const app = await startApp(t);
   const { id } = await research(app);
   const [backend, manager] = (await company(app, id)).roles;
-  await app.api("POST", `/api/roles/${backend!.id}/share`, { with: manager!.id, keep: "this" });
+  await shareRoles(app, backend!.id, manager!.id, "this");
   const job = await position(app, { company: "Alder Labs", title: "Backend Engineer" });
   const before = (await company(app, id)).processes;
 
   // Held questions make the rounds more than an untouched template, so even the first Reuse asks, naming both roles.
-  await assert.rejects(app.api("POST", `/api/positions/${job.id}/process`), { status: 409, message: /Backend Engineer, Engineering Manager/ });
+  const refused = await app.api(`POST`, `/api/positions/${job.id}/process`).catch((e) => e);
+  assert.match(refused.message, /Backend Engineer, Engineering Manager/);
   assert.deepEqual((await company(app, id)).processes, before);
-  await app.api("POST", `/api/positions/${job.id}/process`, { replace: true });
+  await app.api("POST", `/api/positions/${job.id}/process`, { confirm: refused.confirm });
   assert.equal((await company(app, id)).processes[0]!.prepared, true);
   await app.api("POST", `/api/positions/${job.id}/process`);
 
@@ -210,11 +233,80 @@ test("a job's rounds replace the company's only after the person agrees, whateve
   const design = (await app.api<PositionDetail>("GET", `/api/positions/${job.id}`)).rounds[1]!;
   await app.api("DELETE", `/api/rounds/${design.id}/questions/${WEBHOOK}`);
   const settled = (await company(app, id)).processes;
-  await assert.rejects(app.api("POST", `/api/positions/${job.id}/process`), { status: 409, message: /prepared rounds/ });
+  const code = await codeFor(app.api("POST", `/api/positions/${job.id}/process`));
   assert.deepEqual((await company(app, id)).processes, settled);
-  await app.api("POST", `/api/positions/${job.id}/process`, { replace: true });
-  const design2 = (await company(app, id)).processes[0]!.rounds[1]!;
-  assert.equal(design2.questions.some((q) => q.id === WEBHOOK), false);
+
+  // Prep added in another window after the question was shown: the old confirmation no longer applies.
+  await app.api("POST", `/api/processes/${settled[0]!.id}/rounds`, { name: "Founder chat", stage: "behavioral" });
+  const edited = (await company(app, id)).processes;
+  const again = await codeFor(app.api("POST", `/api/positions/${job.id}/process`, { confirm: code }));
+  assert.notEqual(again, code);
+  assert.deepEqual((await company(app, id)).processes, edited);
+  await app.api("POST", `/api/positions/${job.id}/process`, { confirm: again });
+  assert.equal((await company(app, id)).processes[0]!.rounds[1]!.questions.some((q) => q.id === WEBHOOK), false);
+});
+
+test("an edited template is no longer untouched: deleting or reordering its rounds is asked before Reuse undoes it", async (t) => {
+  const app = await startApp(t);
+  const { id } = await app.api<CompanyDetail>("POST", "/api/companies", { name: "Alder Labs" });
+  const job = await position(app, { company: "Alder Labs", title: "Backend Engineer" });
+  const { processes: [process] } = await company(app, id);
+  assert.deepEqual(process!.rounds.map((r) => r.name), ["Screen", "System design", "Collaboration"]);
+
+  // The job's own rounds are untouched, so a template with a round deleted and the rest reordered differs from them.
+  await app.api("DELETE", `/api/process-rounds/${process!.rounds[1]!.id}`);
+  await codeFor(app.api("POST", `/api/positions/${job.id}/process`));
+  const reordered = await app.api<CompanyDetail>("PUT", `/api/processes/${process!.id}/rounds/order`, { ids: [process!.rounds[2]!.id, process!.rounds[0]!.id] });
+  assert.deepEqual(reordered.processes[0]!.rounds.map((r) => r.name), ["Collaboration", "Screen"]);
+  await codeFor(app.api("POST", `/api/positions/${job.id}/process`));
+  for (const round of reordered.processes[0]!.rounds) await app.api("DELETE", `/api/process-rounds/${round.id}`);
+  await codeFor(app.api("POST", `/api/positions/${job.id}/process`));
+  assert.deepEqual((await company(app, id)).processes[0]!.rounds, []);
+});
+
+test("a round emptied on purpose stays empty in the next job, whichever way it was emptied", async (t) => {
+  const app = await startApp(t);
+  const { id } = await research(app);
+  const before = await company(app, id);
+  const backend = before.processes[0]!;
+  const [screen, design, team] = backend.rounds;
+  assert.deepEqual(screen!.questions, []);
+  assert.equal(design!.questions.length, 2);
+
+  await app.api("DELETE", `/api/process-rounds/${design!.id}/questions/${WEBHOOK}`);
+  const afterUnlink = await app.api<CompanyDetail>("DELETE", `/api/process-rounds/${design!.id}/questions/${(await company(app, id)).processes[0]!.rounds[1]!.questions[0]!.id}`);
+  assert.deepEqual(afterUnlink.processes[0]!.rounds[1]!.questions, []);
+  assert.equal(afterUnlink.processes[0]!.rounds[1]!.origin, "own");
+  await app.api("DELETE", `/api/companies/${id}/questions/${MISTAKE}`);
+  const afterRemove = (await company(app, id)).processes[0]!.rounds[2]!;
+  assert.deepEqual([afterRemove.questions, afterRemove.origin], [[], "own"]);
+  assert.equal(team!.id, afterRemove.id);
+
+  const job = await position(app, { company: "Alder Labs", title: "Backend Engineer" });
+  assert.deepEqual(job.rounds.slice(1).map((r) => r.questions), [[], []]);
+  assert.ok(job.rounds[0]!.questions.length > 0, "the untouched Screen template is still filled for the job");
+});
+
+test("sharing identical rounds keeps the Prepared mark, and waiting company questions come to a matching employer round", async (t) => {
+  const app = await startApp(t);
+  const { id } = await app.api<CompanyDetail>("POST", "/api/companies", { name: "Reed Health" });
+  await app.api("POST", `/api/companies/${id}/roles`, { name: "Site Engineer" });
+  const roles = (await app.api<CompanyDetail>("POST", `/api/companies/${id}/roles`, { name: "Test Engineer" })).roles;
+  const first = (await company(app, id)).processes.find((p) => p.id === roles[0]!.processId)!;
+  await app.api("PUT", `/api/processes/${first.id}/prepared`, { prepared: true });
+  // The marked one is moved: identical rounds, so no choice is asked, and the kept process must take the mark.
+  const shared = await app.api<CompanyDetail>("POST", `/api/roles/${roles[0]!.id}/share`, { with: roles[1]!.id });
+  assert.deepEqual(shared.processes.map((p) => p.prepared), [false].map(() => true));
+
+  // A coding question waits under Not in a round yet; the Data Engineer posting lists no coding round until a new one is added.
+  await app.api("PUT", `/api/companies/${id}/questions/${RETRY}`);
+  await app.api("PUT", `/api/companies/${id}/questions/${RETRY}/practiced`, { practiced: true });
+  await app.api("PUT", `/api/companies/${id}/questions/${RETRY}/note`, { body: "Ask about budgets." });
+  const description = "Interview process\n\n1. Recruiter call (30m)\n2. Live coding round (1h)\n3. Team interview (45m)";
+  const job = await position(app, { company: "Reed Health", title: "Test Engineer", description });
+  const coding = job.rounds.find((r) => r.name === "Live coding round")!;
+  const waiting = coding.questions.find((q) => q.id === RETRY)!;
+  assert.deepEqual([waiting.note, !!waiting.practicedAt], ["Ask about budgets.", true]);
 });
 
 test("every prepared question for a kind of round comes to a job whose employer lists that round", async (t) => {

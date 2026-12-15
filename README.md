@@ -38,14 +38,20 @@ To update, run `git pull` and `npm ci`, then start it again.
 The position board shows every opening on one row with its next step marked, and filters by company, role and
 status. Its Rounds view lists each company's interview process.
 
-Rounds come from the posting when the employer lists them there. Otherwise they are a common starting point for
-the role, labeled "Suggested · not employer-confirmed" until you confirm or edit them.
+A job starts with a copy of rounds, taken from the first of these that exists:
 
-A company keeps its own rounds for each role, and a job starts with a copy of them: the rounds saved for the job's
-role, else those saved for "Any role", else the common starting point, which is then saved as that role. Rounds an
-employer lists belong to that job only; they never replace the company's, and the questions prepared for the same
-kind of round come along. "Reuse" on a job saves its rounds as the company's for that role, and asks first when that
-would replace rounds you prepared.
+1. The rounds the employer lists in the posting. They belong to that job only and never replace the company's;
+   questions the company prepared for the same kind of round come along, and a question still waiting for a round
+   joins the round of a kind it suits.
+2. The rounds the company saved for the job's role.
+3. The rounds the company saved for "Any role".
+4. A common starting point for the role, labeled "Suggested · not employer-confirmed" until you confirm or edit
+   it. It is saved as that role, and gets suggested questions for the job where it holds none.
+
+"Reuse" on a job saves its rounds as the company's for that role. That replaces the rounds of every role sharing
+the process, so it asks first, naming those roles, whenever the company's rounds hold anything you prepared or
+changed. Only a role still showing its unedited starting point is replaced without asking. If the rounds or roles
+change before you answer, it asks again.
 
 An answer and its diagram belong to the question, so they appear at every company that asks it. Each position
 also has its own note for what to adapt.
