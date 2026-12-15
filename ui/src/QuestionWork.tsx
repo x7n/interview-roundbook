@@ -25,7 +25,11 @@ export function AutosavedText({ label, hint, path, initial, placeholder, rows, o
 }
 
 /** One question with its answer and diagram. Both belong to the question, so every round that uses it shows the same work. */
-export function QuestionWork({ id, actions, children, onChanged }: { id: string; actions?: ReactNode; children?: ReactNode; onChanged?: () => void }) {
+export function QuestionWork({ id, actions, children, onChanged, culture }: {
+  id: string; actions?: ReactNode; children?: ReactNode; onChanged?: () => void;
+  /** The company's culture text, shown above the answer when the question is a behavioral one. */
+  culture?: { company: string; text: string };
+}) {
   const question = useApi<QuestionDetail>(`/api/questions/${id}`);
   const [drawing, setDrawing] = useState(false);
   const q = question.data;
@@ -47,6 +51,12 @@ export function QuestionWork({ id, actions, children, onChanged }: { id: string;
           )}
         </p>
       </header>
+      {culture && culture.text && q.stages.includes("behavioral") && (
+        <aside className="culture-note" aria-label={`${culture.company} culture`}>
+          <b>{culture.company} culture and core values</b>
+          <p>{culture.text}</p>
+        </aside>
+      )}
       <AutosavedText
         label="Your answer" path={`/api/questions/${id}/answer`} initial={q.answer} rows={draws ? 8 : 11} onSaved={onChanged}
         hint={q.usedIn.length > 1 ? `Shared by the ${q.usedIn.length} rounds that use this question.` : undefined}

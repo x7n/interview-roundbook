@@ -22,11 +22,25 @@ Control-C to stop. `npm start -- --help` lists the options.
 
 To update, run `git pull` and `npm ci`, then start it again.
 
+## Where things are
+
+A menu on the left, at every width, has six places: **Today**, **Applications**, **Companies**, **Question bank**,
+**Résumé** and **Workspace**. It never lists company names. On a narrow window it becomes a slim column of icons and
+names.
+
+- **Companies** lists every company from A to Z with a box to find one by name or role. A company needs no job:
+  open its page to write its culture and core values, give each role an interview process (roles with the same
+  process share one row) and prepare questions for each round. Behavioral questions show the company's culture
+  above your answer, from the company page and from a job.
+- **Question bank**: add a question and link it to as many companies as you like. Find them by typing, or type a
+  new name to add that company.
+- **Applications** opens the position board below. **Today** shows what is next and the newest companies with no job.
+
 ## The seven steps
 
-1. **General résumé.** Write it, paste it, or import a PDF or a Markdown file (`.md` or `.markdown`). Every save is a
+1. **General résumé** (Résumé). Write it, paste it, or import a PDF or a Markdown file (`.md` or `.markdown`). Every save is a
    new version, and earlier ones never change. See [Markdown résumés](#markdown-résumés).
-2. **Find openings.** Search public job pages by role, place and keyword, or add one posting by address or text.
+2. **Find openings** (button on Applications). Search public job pages by role, place and keyword, or add one posting by address or text.
 3. **Interest.** Mark an opening Interested to add it to the position board with a set of interview rounds.
 4. **Match.** Give points for each thing the posting asks for, backed by passages quoted from your résumé.
    The total shows what your résumé covers. It does not predict an offer.

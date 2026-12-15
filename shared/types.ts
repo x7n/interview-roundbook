@@ -125,6 +125,7 @@ export interface CompanySummary {
   id: string;
   name: string;
   hasCulture: boolean;
+  createdAt: string;
   roles: string[];
   jobs: number;
   questions: number;

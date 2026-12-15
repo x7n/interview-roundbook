@@ -44,6 +44,7 @@ export function Board({ focus, go }: { focus: string | undefined; go: (path: str
         </div>
         {rows.length > 0 && (
           <div className="filters">
+            <a className="btn btn-primary" href="#/openings">Find openings</a>
             <Select label="Company" value={company} onChange={setCompany} options={[[ALL, "All companies"], ...choices.companies]} />
             <Select label="Role" value={role} onChange={setRole} options={[[ALL, "All roles"], ...choices.roles]} />
             <Select label="Status" value={status} onChange={setStatus} options={[[ALL, "Any status"], "Discovered", ...STATUSES]} />

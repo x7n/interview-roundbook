@@ -330,7 +330,9 @@ test("companies are listed, renamed and deleted; a company with a job stays, and
   const app = await startApp(t);
   const { id, own } = await research(app);
   await app.api("PUT", `/api/questions/${encodeURIComponent(own)}/answer`, { body: "Partition by tenant." });
-  const [summary] = await app.api<{ name: string; roles: string[]; jobs: number; questions: number; practiced: number; hasCulture: boolean }[]>("GET", "/api/companies");
+  const [summary] = await app.api<{ createdAt: string; name: string; roles: string[]; jobs: number; questions: number; practiced: number; hasCulture: boolean }[]>("GET", "/api/companies");
+  assert.match(summary!.createdAt, /^\d{4}-\d\d-\d\dT/);
+  delete (summary as { createdAt?: string }).createdAt;
   assert.deepEqual(summary, { id, name: "Alder Labs", hasCulture: true, roles: ["Backend Engineer", "Engineering Manager"], jobs: 0, questions: 3, practiced: 1 });
   await assert.rejects(app.api("POST", "/api/companies", { name: "alder labs" }), { status: 409 });
   await assert.rejects(app.api("POST", "/api/companies", { name: " " }), { status: 400 });

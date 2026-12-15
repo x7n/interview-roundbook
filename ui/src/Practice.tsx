@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { STAGES, type PositionDetail, type QuestionSummary, type Round, type Stage } from "../../shared/types.ts";
+import { STAGES, type CompanyDetail, type PositionDetail, type QuestionSummary, type Round, type Stage } from "../../shared/types.ts";
 import { api, useApi } from "./api.ts";
 import { QuestionForm } from "./QuestionForm.tsx";
 import { AutosavedText, QuestionWork } from "./QuestionWork.tsx";
@@ -11,6 +11,7 @@ export function Practice({ position, set, reload, roundId, questionId, go }: {
   position: PositionDetail; set: SetPosition; reload: () => Promise<void>; roundId: string | undefined; questionId: string | undefined; go: (path: string) => void;
 }) {
   const [dialog, setDialog] = useState<"add-round" | "edit-round" | "add-question" | null>(null);
+  const companyPage = useApi<CompanyDetail>(`/api/companies/${position.companyId}`);
   const [replaceAsk, setReplaceAsk] = useState<{ message: string; confirm: string } | null>(null);
   const { busy, act } = useAction();
   const notify = useNotify();
@@ -117,6 +118,7 @@ export function Practice({ position, set, reload, roundId, questionId, go }: {
             {question ? (
               <QuestionWork
                 key={question.id} id={question.id} onChanged={() => void reload()}
+                culture={{ company: position.company, text: companyPage.data?.culture ?? "" }}
                 actions={
                   <Button
                     tone={question.practicedAt ? "plain" : "primary"} disabled={!!busy} aria-pressed={!!question.practicedAt}

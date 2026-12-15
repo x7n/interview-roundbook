@@ -55,7 +55,7 @@ export default function Diagram({ questionId, onSaved }: { questionId: string; o
       <div className="canvas">
         {scene.ready && (
           <Excalidraw
-            theme="dark"
+            theme="light"
             initialData={{ ...scene.data, scrollToContent: true }}
             excalidrawAPI={(value) => (editor.current = value)}
             aiEnabled={false}

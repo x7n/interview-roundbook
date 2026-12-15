@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { ANY_ROLE, STAGES, type QuestionDetail, type QuestionSummary, type Stage } from "../../shared/types.ts";
 import { api, useApi } from "./api.ts";
+import { CompanyPicker, resolvePicked, type Picked } from "./CompanyPicker.tsx";
 import { QuestionForm } from "./QuestionForm.tsx";
 import { QuestionWork } from "./QuestionWork.tsx";
 import { Button, ConfirmButton, Dialog, Empty, Failed, Field, Segmented, Select, useAction, useNotify } from "./ui.tsx";
@@ -19,7 +20,7 @@ export function Bank({ questionId, go }: { questionId: string | undefined; go: (
   const { busy, act } = useAction();
   const notify = useNotify();
   const all = questions.data ?? [];
-  const companiesOf = (q: QuestionSummary) => [...q.usedIn.map((use) => use.company), ...q.companies.map((c) => c.name)];
+  const companiesOf = (q: QuestionSummary) => [...q.usedIn.map((use) => use.company), ...q.companies.map((c) => c.name), ...q.heldBy.map((h) => h.company)];
   const choices = useMemo(() => ({
     roles: unique(all.flatMap((q) => q.roles).filter((name) => name !== ANY_ROLE)),
     companies: unique(all.flatMap(companiesOf)),
@@ -81,6 +82,7 @@ export function Bank({ questionId, go }: { questionId: string | undefined; go: (
               </div>
             )}
           >
+            <QuestionCompanies key={selected.id} question={selected} reload={() => questions.reload()} />
             {(selected.usedIn.length > 0 || selected.companies.length > 0) && (
               <div>
                 <h3>Where it comes up</h3>
@@ -97,7 +99,7 @@ export function Bank({ questionId, go }: { questionId: string | undefined; go: (
       </div>
       {dialog === "add" && (
         <Dialog title="Add a question" onClose={() => setDialog(null)}>
-          <QuestionForm stage={(stage || "behavioral") as Stage} role={role || ANY_ROLE} onSaved={async (question) => { await questions.reload(); setDialog(null); go(`/questions/${encodeURIComponent(question.id)}`); }} />
+          <QuestionForm linkCompanies stage={(stage || "behavioral") as Stage} role={role || ANY_ROLE} onSaved={async (question) => { await questions.reload(); setDialog(null); go(`/questions/${encodeURIComponent(question.id)}`); }} />
         </Dialog>
       )}
       {dialog === "edit" && selected && <EditQuestion id={selected.id} onClose={() => setDialog(null)} onSaved={async () => { await questions.reload(); setDialog(null); notify("Question saved."); }} />}
@@ -108,4 +110,36 @@ export function Bank({ questionId, go }: { questionId: string | undefined; go: (
 function EditQuestion({ id, onSaved, onClose }: { id: string; onSaved: () => Promise<void>; onClose: () => void }) {
   const question = useApi<QuestionDetail>(`/api/questions/${encodeURIComponent(id)}`);
   return <Dialog title="Edit question" onClose={onClose}>{question.data && <QuestionForm existing={question.data} onSaved={() => void onSaved()} />}</Dialog>;
+}
+
+/** The companies that hold a question, with a way to change them. Three names and a count until opened. */
+function QuestionCompanies({ question, reload }: { question: QuestionSummary; reload: () => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [adding, setAdding] = useState<Picked[]>([]);
+  const { busy, act } = useAction();
+  const held = question.heldBy;
+  const shown = open ? held : held.slice(0, 3);
+  const path = (companyId: string) => `/api/companies/${companyId}/questions/${encodeURIComponent(question.id)}`;
+  return (
+    <div className="stack">
+      <h3>Companies</h3>
+      {held.length === 0 ? <p className="muted">No company holds this question yet.</p> : (
+        <ul className="plain" aria-label="Companies that hold this question">
+          {shown.map((h) => (
+            <li key={h.companyId} className="row">
+              <a href={`#/companies/${h.companyId}`}>{h.company}</a>
+              <Button tone="quiet" small disabled={!!busy} aria-label={`Remove ${h.company}`} onClick={() => act("remove", async () => { await api("DELETE", path(h.companyId)); await reload(); })}>Remove</Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {held.length > 3 && <Button small onClick={() => setOpen(!open)} aria-expanded={open}>{open ? "Show fewer" : `${held.slice(0, 3).map((h) => h.company).join(", ")} and ${held.length - 3} more`}</Button>}
+      <CompanyPicker label="Add companies" value={adding} onChange={setAdding} />
+      <Button small disabled={!!busy || adding.length === 0} onClick={() => act("add", async () => {
+        for (const id of await resolvePicked(adding)) await api("PUT", path(id));
+        setAdding([]);
+        await reload();
+      })}>Link to {adding.length || ""} {adding.length === 1 ? "company" : "companies"}</Button>
+    </div>
+  );
 }

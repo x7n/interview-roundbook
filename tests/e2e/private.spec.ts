@@ -20,7 +20,7 @@ test("a second profile shows the same question without the first one's work, unt
   await page.goto(`${theo.base}/#/questions`);
   await expect(page.locator(".work h2")).toHaveText(prompt);
   await expect(page.getByLabel("Your answer")).toHaveValue("");
-  await page.getByRole("link", { name: "1 · General résumé" }).click();
+  await page.getByRole("link", { name: "Résumé" }).click();
   await expect(page.getByRole("button", { name: "Save as version 1" })).toBeVisible();
 
   await page.getByRole("link", { name: "Workspace" }).click();
@@ -30,7 +30,7 @@ test("a second profile shows the same question without the first one's work, unt
   await expect(page.getByText(/^Restored\. Your earlier work is kept as /)).toBeVisible();
   await page.getByRole("link", { name: "Question bank" }).click();
   await expect(page.getByLabel("Your answer")).toHaveValue("Only for Maya.");
-  await page.getByRole("link", { name: "1 · General résumé" }).click();
+  await page.getByRole("link", { name: "Résumé" }).click();
   await expect(page.getByRole("heading", { name: "General v1" })).toBeVisible();
 });
 
