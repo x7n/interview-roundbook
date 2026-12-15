@@ -161,7 +161,43 @@ test("an image with a very long address leaves only its alt text", () => {
 });
 
 test("runs of backticks and of spaces after an address stay cheap and keep their text", () => {
-  for (const line of ["a" + "`".repeat(400_000), "a[a](" + " ".repeat(2_000_000), "`a ``b ```c ````d ".repeat(60_000)]) {
-    assert.equal(markdownToResume(`# A\n\n## S\n${line}`).text.startsWith("# A"), true);
-  }
+  const convert = (line: string) => markdownToResume(`# A\n\n## S\n${line}`).text.split("\n").at(-1) ?? "";
+  assert.equal(convert("a" + "`".repeat(400_000)), "a" + "`".repeat(400_000));
+  assert.equal(convert("a[a](" + " ".repeat(2_000_000)), "a[a](");
+  assert.equal(convert("`a ``b ```c ````d ".repeat(60_000)).includes("d"), true);
+  assert.equal(convert("[a](x".repeat(300_000)).startsWith("[a](x[a](x"), true);
+});
+
+test("an escaped backtick opens no code span, so a comment next to it is still removed", () => {
+  assert.equal(markdownToResume("# A\n\n## S\nUse \\`<!-- private -->\\` here").text, "# A\n\n## S\nUse `` here");
+});
+
+test("backslashes inside a code span are literal", () => {
+  assert.equal(markdownToResume("# A\n\n## S\nRun `a\\*b` now and `x<br>y` too").text, "# A\n\n## S\nRun a\\*b now and x<br>y too");
+});
+
+test("an indented fence-like line is text, so a comment after it is still removed", () => {
+  assert.equal(markdownToResume("# A\n\n## S\n    ```\n<!-- private -->\nText").text, "# A\n\n## S\n```\nText");
+});
+
+test("a fence indented up to three spaces still shields what it holds", () => {
+  const { text } = markdownToResume("# A\n\n## S\n   ```\n<!-- kept -->\n   ```\nAfter <!-- gone -->");
+  assert.match(text, /<!-- kept -->/);
+  assert.doesNotMatch(text, /gone/);
+});
+
+test("front matter may hold YAML comments", () => {
+  const { text } = markdownToResume("---\n# Contact details\nname: Sam Lee\nemail: sam@example.com\n---\n## Skills\nGo");
+  assert.equal(text, "# Sam Lee\nsam@example.com\n\n## Skills\nGo");
+});
+
+test("a link address of any length is kept whole without a pattern that grows with it", () => {
+  const address = "https://example.com/" + "a".repeat(300_000);
+  const { text } = markdownToResume(`# A\n\n## S\nSee [Docs](${address}) now`);
+  assert.equal(text, `# A\n\n## S\nSee Docs (${address}) now`);
+});
+
+test("an image or link with a title and an address in angle brackets converts to its words", () => {
+  const { text } = markdownToResume('# A\n\n## S\n[Docs](<https://example.com/a b> "Guide") and ![Logo](pic.png "Title text") end');
+  assert.equal(text, "# A\n\n## S\nDocs (https://example.com/a b) and Logo end");
 });

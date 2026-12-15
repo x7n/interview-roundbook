@@ -1,4 +1,5 @@
 import { createWriteStream, rmSync } from "node:fs";
+import type { DatabaseSync } from "node:sqlite";
 import { open } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { join } from "node:path";
@@ -66,6 +67,11 @@ export function createApp(workspace: Workspace, client = new PublicClient()): Se
   const searches = new Searches(client);
   // Read through the workspace each time: a restore replaces the open database.
   const database = () => workspace.db;
+  // A restore swaps the open database; a file read while one happened must not be stored into the other.
+  const sameWorkspace = (checked: DatabaseSync) => {
+    if (workspace.db !== checked) throw new AppError(409, "The workspace was restored while this file was being read. Choose the file again.");
+    return checked;
+  };
   const model = () => new LocalModel(Number(getMeta(workspace.db, "ai_port") ?? DEFAULT_PORT), getMeta(workspace.db, "ai_model") ?? null);
 
   router.on("GET /api/workspace", () => workspace.info());
@@ -348,9 +354,10 @@ export function createApp(workspace: Workspace, client = new PublicClient()): Se
     if (!looksPdf && name && !/\.pdf$/i.test(name)) {
       throw new AppError(415, "That file is not a PDF or a Markdown file. Choose a .pdf, .md or .markdown file.");
     }
+    const checked = workspace.db;
     const { text, pages } = await readResumePdf(file);
     const pdfName = name || "Imported résumé.pdf";
-    return { kind: "pdf", text, notes: [], missing: [], pages, name: pdfName, fileId: storePdf(workspace.db, pdfName, file) };
+    return { kind: "pdf", text, notes: [], missing: [], pages, name: pdfName, fileId: storePdf(sameWorkspace(checked), pdfName, file) };
   });
   router.on("POST /api/resumes/glyphs", async ({ json }) => ({ missing: undrawable(str((await json()).text)) }));
   router.on("PATCH /api/resumes/:id", async ({ params, json }) => renameResume(workspace.db, params.id!, line((await json()).name)));
@@ -377,8 +384,9 @@ export function createApp(workspace: Workspace, client = new PublicClient()): Se
   router.on("POST /api/files", async ({ req, bytes }) => {
     const name = decodeURIComponent(String(req.headers["x-file-name"] ?? "document.pdf"));
     const pdf = await bytes(25 * MB);
+    const checked = workspace.db;
     await assertPdf(pdf);
-    return { fileId: storePdf(workspace.db, name, pdf), name };
+    return { fileId: storePdf(sameWorkspace(checked), name, pdf), name };
   });
   router.on("POST /api/positions/:id/submissions", async ({ params, json }) => {
     const body = await json();

@@ -82,34 +82,133 @@ function address(label: string, url: string): string {
   return `${label} (${shown})`;
 }
 
-/** Replaces each code span, found by one left-to-right scan, since a run of backticks must not be retried from every position. */
-function codeSpans(text: string, replace: (code: string) => string): string {
+/** The next backtick at or after `from` that is not escaped by a backslash. */
+function nextBacktick(text: string, from: number): number {
+  for (let at = text.indexOf("`", from); at >= 0; at = text.indexOf("`", at + 1)) {
+    let slashes = 0;
+    while (at - 1 - slashes >= 0 && text[at - 1 - slashes] === "\\") slashes += 1;
+    if (slashes % 2 === 0) return at;
+  }
+  return -1;
+}
+
+/**
+ * Walks a line once, handing each code span (with its backticks) to `visit` as code and the text between spans as
+ * not code, so comments, line breaks and escapes all agree on where code is. A span closes on a run of the same
+ * length within SPAN characters; a run with no closing run is plain text.
+ */
+function eachSegment(text: string, visit: (segment: string, code: boolean) => string): string {
   let result = "";
   let at = 0;
-  while (at < text.length) {
-    const open = text.indexOf("`", at);
-    if (open < 0) break;
+  let scan = 0;
+  for (let open = nextBacktick(text, scan); open >= 0; open = nextBacktick(text, scan)) {
     let end = open;
     while (text[end] === "`") end += 1;
     const length = end - open;
     let close = text.indexOf("`", end);
-    while (close >= 0) {
-      if (close - end > 250) {
-        close = -1;
-        break;
-      }
+    while (close >= 0 && close - end <= SPAN) {
       let stop = close;
       while (text[stop] === "`") stop += 1;
       if (stop - close === length) break;
       close = text.indexOf("`", stop);
     }
-    if (close < 0) {
-      result += text.slice(at, end);
-      at = end;
+    if (close < 0 || close - end > SPAN) {
+      scan = end;
       continue;
     }
-    result += text.slice(at, open) + replace(text.slice(end, close));
-    at = close + length;
+    result += visit(text.slice(at, open), false) + visit(text.slice(open, close + length), true);
+    at = scan = close + length;
+  }
+  return result + visit(text.slice(at), false);
+}
+
+/** Replaces each code span with `replace(its text)`. */
+function codeSpans(text: string, replace: (code: string) => string): string {
+  return eachSegment(text, (segment, code) => {
+    if (!code) return segment;
+    let ticks = 0;
+    while (segment[ticks] === "`") ticks += 1;
+    return replace(segment.slice(ticks, segment.length - ticks));
+  });
+}
+
+/**
+ * Finds the end of a link or image address that starts after its "(", by one scan. A link address stops at white
+ * space (a quoted title may follow); an image address may hold spaces. Returns the position after the closing
+ * parenthesis, or the position where the scan gave up as a negative number.
+ */
+function addressEnd(text: string, from: number, image: boolean): { end: number; url: string } | number {
+  let at = from;
+  let url = "";
+  if (!image) while (at - from < 100 && /\s/.test(text[at] ?? "x")) at += 1;
+  if (!image && text[at] === "<") {
+    const close = text.indexOf(">", at + 1);
+    if (close < 0 || close - at > 2000) return -at;
+    url = text.slice(at + 1, close);
+    at = close + 1;
+  } else {
+    const start = at;
+    let depth = 0;
+    for (; at < text.length; at += 1) {
+      const char = text[at]!;
+      if (char === "(") depth += 1;
+      else if (char === ")") {
+        if (depth === 0) return { end: at + 1, url: image ? "" : text.slice(start, at) };
+        depth -= 1;
+      } else if (!image && /\s/.test(char)) break;
+    }
+    if (image || at >= text.length || depth > 0) return -at;
+    url = text.slice(start, at);
+  }
+  while (at < text.length && /\s/.test(text[at]!)) at += 1;
+  const quote = text[at];
+  if (quote === '"' || quote === "'") {
+    const close = text.indexOf(quote, at + 1);
+    if (close < 0 || close - at > SPAN) return -at;
+    at = close + 1;
+    while (at < text.length && /\s/.test(text[at]!)) at += 1;
+  }
+  return text[at] === ")" ? { end: at + 1, url } : -at;
+}
+
+/**
+ * Turns links and images into text with no pattern that can run away: labels and references are at most SPAN
+ * long, and an address that fails to close stops later attempts inside the stretch it scanned.
+ */
+function bracketed(text: string, refs: Map<string, string>, counts: Counts): string {
+  let result = "";
+  let at = 0;
+  let from = 0;
+  let blocked = 0;
+  for (let open = text.indexOf("[", from); open >= 0; open = text.indexOf("[", from)) {
+    from = open + 1;
+    const close = text.indexOf("]", from);
+    if (close < 0) break;
+    if (close - open > SPAN) continue;
+    const image = open > at && text[open - 1] === "!";
+    const label = text.slice(open + 1, close);
+    let end = -1;
+    let replacement = label;
+    if (text[close + 1] === "(") {
+      if (close + 1 < blocked) continue;
+      const found = addressEnd(text, close + 2, image);
+      if (typeof found === "number") blocked = -found + 1;
+      else {
+        end = found.end;
+        replacement = image || !found.url ? label : address(label, found.url);
+      }
+    } else if (text[close + 1] === "[") {
+      const refEnd = text.indexOf("]", close + 2);
+      if (refEnd >= 0 && refEnd - close <= SPAN) {
+        end = refEnd + 1;
+        const url = refs.get((text.slice(close + 2, refEnd) || label).toLowerCase());
+        replacement = image || !url ? label : address(label, url);
+      }
+    } else if (image) end = close + 1;
+    if (end < 0 || (!image && !label)) continue;
+    if (image) counts.images += 1;
+    result += text.slice(at, image ? open - 1 : open) + replacement;
+    at = from = end;
   }
   return result + text.slice(at);
 }
@@ -118,20 +217,8 @@ function codeSpans(text: string, replace: (code: string) => string): string {
 function inline(source: string, refs: Map<string, string>, counts: Counts): string {
   const kept: string[] = [];
   const keep = (text: string) => KEPT(kept.push(text) - 1);
-  let text = codeSpans(source.replace(/\\([\\`*_{}[\]()#+\-.!|~<>&])/g, (_, char: string) => keep(char)), (code) => keep(code.trim()));
-  // A line without a closing bracket has no link or image, and skipping the patterns keeps a run of brackets cheap.
-  if (text.includes("]")) {
-    text = text
-      .replace(/!\[([^\]]{0,250})\](?:\((?:[^()]|\([^()]*\))*\)|\[[^\]]{0,250}\])?/g, (_, alt: string) => {
-        counts.images += 1;
-        return alt;
-      })
-      .replace(/\[([^\]]{1,250})\]\(\s{0,100}<?((?:[^()\s>]|\([^()\s]*\))*)>?(?:\s{1,100}(?:"[^"]{0,250}"|'[^']{0,250}'))?\s{0,100}\)/g, (_, label: string, url: string) => (url ? address(label, url) : label))
-      .replace(/\[([^\]]{1,250})\]\[([^\]]{0,250})\]/g, (_, label: string, ref: string) => {
-        const url = refs.get((ref || label).toLowerCase());
-        return url ? address(label, url) : label;
-      });
-  }
+  let text = codeSpans(source, (code) => keep(code.trim())).replace(/\\([\\`*_{}[\]()#+\-.!|~<>&])/g, (_, char: string) => keep(char));
+  if (text.includes("]")) text = bracketed(text, refs, counts);
   text = text
     .replace(/<((?:https?:\/\/|mailto:)[^>\s]{1,800}|[^>\s@]{1,200}@[^>\s]{1,200})>/g, (_, inner: string) => inner.replace(/^mailto:/i, ""))
     .replace(/<\/?[A-Za-z][^>]{0,250}>/g, "");
@@ -168,13 +255,14 @@ const FRONT_CONTACT: [RegExp, number][] = [
 
 /**
  * Between two rules, metadata is a mapping: keys with values, indented continuations, and list items only under a
- * key that has no value of its own. Headings, bullets and a labeled line such as "Email: …" in a résumé body fail this.
+ * key that has no value of its own, and YAML comments. A bullet or a labeled line such as "Email: …" in a résumé body
+ * next to a heading fails this, and so does a block with no key at all.
  */
 function isMapping(lines: string[]): boolean {
   let keys = 0;
   let listOpen = false;
   for (const line of lines) {
-    if (!line.trim() || /^\s/.test(line)) continue;
+    if (!line.trim() || /^\s/.test(line) || /^#(\s|$)/.test(line)) continue;
     const key = /^[A-Za-z_][\w -]{0,40}:(?:\s+(\S.*)?)?$/.exec(line);
     if (key) {
       keys += 1;
@@ -216,14 +304,14 @@ interface Fence { mark: string; length: number }
 
 /** A fence opens with three or more of one mark, and a backtick fence's own line holds no other backtick. */
 function opensFence(line: string): Fence | null {
-  const found = /^\s*(`{3,}|~{3,})/.exec(line);
+  const found = /^ {0,3}(`{3,}|~{3,})/.exec(line);
   if (!found || (found[1]![0] === "`" && line.includes("`", found[0].length))) return null;
   return { mark: found[1]![0]!, length: found[1]!.length };
 }
 
 /** Only a line of at least as many of the same mark, with nothing after it, closes the fence. */
 function closesFence(line: string, fence: Fence): boolean {
-  const found = /^\s*(`{3,}|~{3,})\s*$/.exec(line);
+  const found = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line);
   return !!found && found[1]![0] === fence.mark && found[1]!.length >= fence.length;
 }
 const DEFINITION = /^ {0,3}\[([^\]]{1,250})\]:\s*<?(\S{1,800}?)>?(?:\s+(?:"[^"]{0,250}"|'[^']{0,250}'))?\s*$/;
@@ -251,7 +339,6 @@ const startsBlock = (line: string): boolean => !line.trim() || atxHeading(line) 
  * or a fenced block. Everything after this reads the same cleaned lines.
  */
 function cleanLines(lines: string[]): string[] {
-  const token = /`[^`]{0,250}`|<!--/g;
   let open = false;
   let fence: Fence | null = null;
   return lines.map((line) => {
@@ -263,25 +350,26 @@ function cleanLines(lines: string[]): string[] {
       fence = opensFence(line);
       if (fence) return line;
     }
-    let result = "";
-    let at = 0;
-    while (at < line.length) {
-      if (open) {
-        const end = line.indexOf("-->", at);
-        if (end < 0) return result;
-        at = end + 3;
-        open = false;
-        continue;
+    return eachSegment(line, (segment, code) => {
+      if (code) return open ? "" : segment;
+      let result = "";
+      let at = 0;
+      while (at < segment.length) {
+        if (open) {
+          const end = segment.indexOf("-->", at);
+          if (end < 0) return result;
+          at = end + 3;
+          open = false;
+          continue;
+        }
+        const start = segment.indexOf("<!--", at);
+        if (start < 0) return result + segment.slice(at);
+        result += segment.slice(at, start);
+        at = start + 4;
+        open = true;
       }
-      token.lastIndex = at;
-      const next = token.exec(line);
-      if (!next) return result + line.slice(at);
-      result += line.slice(at, next.index);
-      at = next.index + next[0].length;
-      if (next[0] === "<!--") open = true;
-      else result += next[0];
-    }
-    return result;
+      return result;
+    });
   });
 }
 
@@ -432,9 +520,8 @@ export function markdownToResume(markdown: string): MarkdownResume {
     }
     const item = LIST_ITEM.exec(line);
     if (item) flush();
-    const [first = "", ...breaks] = (item ? item[1]!.replace(/^\[[ xX]\]\s+/, "") : line)
-      .replace(/`[^`]{0,250}`|<br\s*\/?>/gi, (found) => (found.startsWith("`") ? found : BREAK))
-      .split(BREAK);
+    const source = item ? item[1]!.replace(/^\[[ xX]\]\s+/, "") : line;
+    const [first = "", ...breaks] = eachSegment(source, (segment, code) => (code ? segment : segment.replace(/<br\s*\/?>/gi, BREAK))).split(BREAK);
     const pieces = [first, ...breaks];
     pieces.forEach((piece, at) => {
       const text = convert(piece);
