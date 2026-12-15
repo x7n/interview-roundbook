@@ -65,8 +65,21 @@ export class Workspace {
       db.close();
       throw new Error(`The "${this.profile}" profile is already open in another Roundbook. Use that window, or close it first.`);
     }
-    openDatabase(db);
-    syncCatalog(db, readBundledCatalog());
+    try {
+      // An upgrade rewrites the file's layout, so a copy in the old layout is kept first.
+      const { user_version: version } = get<{ user_version: number }>(db, "PRAGMA user_version")!;
+      if (version > 0 && version < SCHEMA_VERSION) {
+        const copy = join(this.dir, `before-upgrade-v${version}-${new Date().toISOString().replace(/[:.]/g, "-")}.roundbook-backup`);
+        db.prepare("VACUUM INTO ?").run(copy);
+        chmodSync(copy, 0o600);
+      }
+      openDatabase(db);
+      syncCatalog(db, readBundledCatalog());
+    } catch (error) {
+      // An open that fails must not keep the file locked for the rest of the process.
+      db.close();
+      throw error;
+    }
     return db;
   }
 

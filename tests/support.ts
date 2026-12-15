@@ -85,7 +85,7 @@ export async function startApp(t: Cleanup, options: { home?: string; profile?: s
     api: async (method, path, body) => {
       const response = await raw(method, path, body === undefined ? {} : { body: JSON.stringify(body) });
       const answer = await response.json();
-      if (!response.ok) throw Object.assign(new Error(answer.error), { status: response.status });
+      if (!response.ok) throw Object.assign(new Error(answer.error), { status: response.status, confirm: answer.confirm });
       return answer;
     },
   };

@@ -1,0 +1,158 @@
+// Intent: the first saved-data upgrade (version 1 to 2) copies the workspace
+// first, loses no count, and also applies to a version 1 backup that is restored.
+import assert from "node:assert/strict";
+import { mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import type { BoardRow, CompanyDetail } from "../shared/types.ts";
+import { Workspace } from "../server/workspace.ts";
+import { startApp, tempHome } from "./support.ts";
+
+// A real version 1 workspace, written by the version 1 code: three openings at two
+// companies, answers, a diagram, notes, a practiced question, a submission and a PDF.
+const V1_SQL = fileURLToPath(new URL("./fixtures/workspace-v1.sql", import.meta.url));
+const COUNTED = [
+  "companies", "answers", "diagrams", "positions", "status_events", "rounds", "round_questions", "position_notes", "practice_log",
+  "process_rounds", "process_round_questions", "submissions", "files", "resumes", "resume_versions", "match_reviews", "criteria", "postings",
+];
+
+/** Public questions are left out: they may change when the bundled catalog does. */
+const SOURCES: [name: string, from: string][] = [
+  ["private_questions", "questions WHERE origin = 'private'"], ...COUNTED.map((table): [string, string] => [table, table]),
+];
+const counts = (db: DatabaseSync) => Object.fromEntries(SOURCES.map(([name, from]) => [name, (db.prepare(`SELECT count(*) AS n FROM ${from}`).get() as { n: number }).n]));
+
+/** Every saved process with its rounds and the questions placed in them, as rows. */
+const processRows = (db: DatabaseSync) => ({
+  rounds: db.prepare("SELECT id, process_id, ord, name, stage, origin FROM process_rounds ORDER BY id").all(),
+  placed: db.prepare("SELECT process_round_id, question_id, ord FROM process_round_questions ORDER BY process_round_id, question_id").all(),
+  processes: db.prepare("SELECT id, company_id FROM processes ORDER BY id").all(),
+});
+
+/** Builds the version 1 workspace file the dump describes. */
+function writeV1(path: string): void {
+  const db = new DatabaseSync(path);
+  db.exec(readFileSync(V1_SQL, "utf8"));
+  db.close();
+}
+
+function copyOf(home: string): string {
+  const dir = join(home, "profiles", "default");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  writeV1(join(dir, "roundbook.db"));
+  return dir;
+}
+
+test("a version 1 workspace is copied, then upgraded with every count unchanged", (t) => {
+  const reference = join(tempHome(t), "v1.db");
+  writeV1(reference);
+  const old = new DatabaseSync(reference, { readOnly: true });
+  const before = counts(old);
+  const processes = old.prepare("SELECT id, company_id, role FROM processes ORDER BY rowid").all() as { id: string; company_id: string; role: string }[];
+  const oldRows = processRows(old);
+  const held = (old.prepare(
+    `SELECT count(*) AS n FROM (SELECT DISTINCT p.company_id, q.question_id FROM process_round_questions q
+       JOIN process_rounds r ON r.id = q.process_round_id JOIN processes p ON p.id = r.process_id)`,
+  ).get() as { n: number }).n;
+  old.close();
+  assert.equal(before.positions, 3);
+  assert.equal(processes.length, 3);
+
+  const home = tempHome(t);
+  const dir = copyOf(home);
+  const workspace = new Workspace(home, "default");
+  t.after(() => workspace.close());
+
+  const db = workspace.db;
+  assert.equal((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 2);
+  assert.deepEqual(counts(db), before);
+  const roles = db.prepare("SELECT company_id, name, process_id FROM company_roles ORDER BY rowid").all() as { company_id: string; name: string; process_id: string }[];
+  assert.deepEqual(roles.map((r) => [r.company_id, r.name, r.process_id]), processes.map((p) => [p.company_id, p.role, p.id]));
+  assert.deepEqual(processRows(db), oldRows);
+  assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+  assert.equal((db.prepare("SELECT min(prepared) AS p FROM processes").get() as { p: number }).p, 1);
+  assert.equal((db.prepare("SELECT count(*) AS n FROM company_questions").get() as { n: number }).n, held);
+
+  const kept = readdirSync(dir).filter((name) => name.startsWith("before-upgrade-v1-"));
+  assert.equal(kept.length, 1);
+  assert.equal(statSync(join(dir, kept[0]!)).mode & 0o077, 0);
+  const copy = new DatabaseSync(join(dir, kept[0]!), { readOnly: true });
+  assert.equal((copy.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 1);
+  assert.deepEqual(counts(copy), before);
+  assert.deepEqual(copy.prepare("SELECT id, company_id, role FROM processes ORDER BY rowid").all(), processes);
+  copy.close();
+});
+
+test("an upgraded workspace keeps working and is not copied again on the next start", async (t) => {
+  const home = tempHome(t);
+  const dir = copyOf(home);
+  const app = await startApp(t, { home });
+  const board = await app.api<BoardRow[]>("GET", "/api/board");
+  assert.deepEqual(board.map((r) => r.company).sort(), ["Alder Labs", "Alder Labs", "Reed Health"]);
+  const alder = (await app.api<{ id: string; name: string }[]>("GET", "/api/companies")).find((c) => c.name === "Alder Labs")!;
+  const detail = await app.api<CompanyDetail>("GET", `/api/companies/${alder.id}`);
+  assert.deepEqual(detail.roles.map((r) => r.name).sort(), ["Backend Engineer", "Data Engineer"]);
+  assert.equal(detail.positions.length, 2);
+  await app.api("POST", `/api/companies/${alder.id}/roles`, { name: "Engineering Manager" });
+  await app.stop();
+
+  const again = await startApp(t, { home });
+  assert.equal((await again.api<CompanyDetail>("GET", `/api/companies/${alder.id}`)).roles.length, 3);
+  assert.equal(readdirSync(dir).filter((name) => name.startsWith("before-upgrade-")).length, 1);
+});
+
+test("restoring a version 1 backup upgrades it and keeps a copy of the file as it was", async (t) => {
+  const app = await startApp(t);
+  const file = join(tempHome(t), "v1.db");
+  writeV1(file);
+  const old = new DatabaseSync(file, { readOnly: true });
+  const oldRows = processRows(old);
+  const roleRows = old.prepare("SELECT company_id, role, id FROM processes ORDER BY rowid").all() as { company_id: string; role: string; id: string }[];
+  old.close();
+  const response = await app.raw("POST", "/api/restore", { body: new Uint8Array(readFileSync(file)) });
+  assert.equal(response.status, 200);
+  assert.deepEqual(processRows(app.workspace.db), oldRows);
+  assert.deepEqual(
+    app.workspace.db.prepare("SELECT company_id, name, process_id FROM company_roles ORDER BY rowid").all().map((r) => Object.values(r)),
+    roleRows.map((r) => [r.company_id, r.role, r.id]),
+  );
+  assert.equal((await app.api<BoardRow[]>("GET", "/api/board")).length, 3);
+  assert.equal((await app.api<unknown[]>("GET", "/api/companies")).length, 2);
+  const names = readdirSync(app.workspace.dir);
+  assert.equal(names.filter((name) => name.startsWith("before-upgrade-v1-")).length, 1);
+  assert.equal(names.filter((name) => name.startsWith("before-restore-")).length, 1);
+  assert.equal((app.workspace.db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 2);
+});
+
+test("an upgrade that cannot finish leaves the file exactly as it was", (t) => {
+  const home = tempHome(t);
+  const dir = copyOf(home);
+  const file = join(dir, "roundbook.db");
+  const broken = new DatabaseSync(file);
+  broken.exec("PRAGMA foreign_keys = OFF");
+  broken.prepare("INSERT INTO process_round_questions (process_round_id, question_id, ord) VALUES ('missing-round', 'missing-question', 0)").run();
+  broken.close();
+  const bytes = readFileSync(file);
+
+  assert.throws(() => new Workspace(home, "default"), /inconsistent/);
+  assert.deepEqual(readFileSync(file), bytes);
+  const db = new DatabaseSync(file, { readOnly: true });
+  assert.equal((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 1);
+  db.close();
+});
+
+test("opening a workspace saved at version 3 is refused and leaves the file and its folder as they were", (t) => {
+  const home = tempHome(t);
+  const first = new Workspace(home, "default");
+  const file = first.path;
+  first.db.exec("PRAGMA user_version = 3");
+  first.close();
+  const bytes = readFileSync(file);
+  const before = readdirSync(first.dir).sort();
+
+  assert.throws(() => new Workspace(home, "default"), /newer version of Roundbook/);
+  assert.deepEqual(readFileSync(file), bytes);
+  assert.deepEqual(readdirSync(first.dir).sort(), before);
+});

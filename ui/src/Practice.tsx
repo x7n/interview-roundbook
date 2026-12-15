@@ -11,12 +11,36 @@ export function Practice({ position, set, reload, roundId, questionId, go }: {
   position: PositionDetail; set: SetPosition; reload: () => Promise<void>; roundId: string | undefined; questionId: string | undefined; go: (path: string) => void;
 }) {
   const [dialog, setDialog] = useState<"add-round" | "edit-round" | "add-question" | null>(null);
+  const [replaceAsk, setReplaceAsk] = useState<{ message: string; confirm: string } | null>(null);
   const { busy, act } = useAction();
   const notify = useNotify();
   const round = position.rounds.find((r) => r.id === roundId) ?? position.rounds[0];
   const question = round?.questions.find((q) => q.id === questionId) ?? round?.questions[0];
   const at = `/position/${position.id}/practice`;
   const index = round ? position.rounds.indexOf(round) : -1;
+
+  const reuse = (confirm?: string) =>
+    act("process", async () => {
+      try {
+        await api("POST", `/api/positions/${position.id}/process`, confirm ? { confirm } : undefined);
+      } catch (error) {
+        // The company already has prepared rounds here. The code sent back ties a Replace to exactly what was shown;
+        // if anything changed since, the refusal comes again with a new message and code.
+        const { status, confirm: code } = error as { status?: number; confirm?: string };
+        if (confirm && status === 409) {
+          // The person confirmed something that has changed since: show the job as it is now and ask them to start again.
+          setReplaceAsk(null);
+          await reload();
+          notify("The rounds changed since you were asked. Review them, then press Reuse again.");
+          return;
+        }
+        if (status !== 409 || !code) throw error;
+        setReplaceAsk({ message: (error as Error).message, confirm: code });
+        return;
+      }
+      setReplaceAsk(null);
+      notify(`New ${position.role} openings at ${position.company} will start from these rounds.`);
+    });
 
   const move = (by: -1 | 1) =>
     act("move", async () => {
@@ -60,13 +84,18 @@ export function Practice({ position, set, reload, roundId, questionId, go }: {
                 ask="Your answers stay in the question bank." disabled={!!busy}
                 onConfirm={() => act("remove", async () => { set(await api("DELETE", `/api/rounds/${round.id}`)); go(at); })}
               >Delete round</ConfirmButton>
-              <Button
-                tone="quiet" small disabled={!!busy}
-                onClick={() => act("process", async () => {
-                  await api("POST", `/api/positions/${position.id}/process`);
-                  notify(`New ${position.role} openings at ${position.company} will start from these rounds.`);
-                })}
-              >Reuse for {position.company}</Button>
+              {replaceAsk === null ? (
+                <Button
+                  tone="quiet" small disabled={!!busy}
+                  onClick={() => reuse()}
+                >Reuse for {position.company}</Button>
+              ) : (
+                <span className="confirm" role="group" aria-label={replaceAsk.message}>
+                  <span>{replaceAsk.message}</span>
+                  <Button tone="danger" small autoFocus disabled={!!busy} onClick={() => reuse(replaceAsk.confirm)}>Replace</Button>
+                  <Button tone="quiet" small onClick={() => setReplaceAsk(null)}>Keep</Button>
+                </span>
+              )}
             </div>
           </div>
           <div className="practice">

@@ -3,7 +3,7 @@ import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 
 // "RBOK": marks a file as a Roundbook workspace, so a restore can refuse any other database.
 export const APPLICATION_ID = 0x52424f4b;
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 const SCHEMA = `
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
@@ -11,7 +11,8 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
 CREATE TABLE companies (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL COLLATE NOCASE UNIQUE,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  culture TEXT NOT NULL DEFAULT ''
 ) STRICT;
 
 CREATE TABLE questions (
@@ -40,11 +41,29 @@ CREATE TABLE diagrams (
   updated_at TEXT NOT NULL
 ) STRICT;
 
+-- A process is a company's list of rounds. Several roles may point at one process.
 CREATE TABLE processes (
   id TEXT PRIMARY KEY,
   company_id TEXT NOT NULL REFERENCES companies(id),
-  role TEXT NOT NULL,
-  UNIQUE (company_id, role)
+  prepared INTEGER NOT NULL DEFAULT 0 CHECK (prepared IN (0, 1))
+) STRICT;
+
+CREATE TABLE company_roles (
+  id TEXT PRIMARY KEY,
+  company_id TEXT NOT NULL REFERENCES companies(id),
+  name TEXT NOT NULL,
+  process_id TEXT NOT NULL REFERENCES processes(id),
+  UNIQUE (company_id, name)
+) STRICT;
+
+-- A question that belongs to a company whether or not any round holds it.
+CREATE TABLE company_questions (
+  company_id TEXT NOT NULL REFERENCES companies(id),
+  question_id TEXT NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+  ord INTEGER NOT NULL,
+  practiced_at TEXT,
+  note TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (company_id, question_id)
 ) STRICT;
 
 CREATE TABLE process_rounds (
@@ -110,7 +129,9 @@ CREATE TABLE rounds (
   ord INTEGER NOT NULL,
   name TEXT NOT NULL,
   stage TEXT NOT NULL,
-  origin TEXT NOT NULL CHECK (origin IN ('employer', 'suggested', 'own'))
+  origin TEXT NOT NULL CHECK (origin IN ('employer', 'suggested', 'own')),
+  result TEXT CHECK (result IN ('passed', 'ended')),
+  result_on TEXT
 ) STRICT;
 
 CREATE TABLE round_questions (
@@ -233,14 +254,18 @@ const PROMPTS: [kind: string, name: string, body: string][] = [
   ["edit", "Match the posting's vocabulary", "Where the résumé and the posting describe the same thing in different words, use the posting's words."],
 ];
 
-/** Applies connection settings and creates the tables in a new file. */
+/** Applies connection settings, creates the tables in a new file and upgrades an older one. */
 export function openDatabase(db: DatabaseSync): void {
   db.exec("PRAGMA foreign_keys = ON; PRAGMA trusted_schema = OFF;");
   const { user_version: version } = get<{ user_version: number }>(db, "PRAGMA user_version")!;
   if (version > SCHEMA_VERSION) {
     throw new Error("This workspace was saved by a newer version of Roundbook. Update Roundbook, then open it again.");
   }
-  if (version > 0) return;
+  if (version === SCHEMA_VERSION) return;
+  if (version > 0) {
+    upgrade(db, version);
+    return;
+  }
   tx(db, () => {
     db.exec(SCHEMA);
     for (const [kind, name, body] of PROMPTS) {
@@ -248,6 +273,67 @@ export function openDatabase(db: DatabaseSync): void {
     }
     db.exec(`PRAGMA application_id = ${APPLICATION_ID}; PRAGMA user_version = ${SCHEMA_VERSION};`);
   });
+}
+
+/**
+ * Version 1 to 2. The process table loses its role column, which SQLite can
+ * only do by rebuilding it; that needs foreign keys off, or dropping the old
+ * table would delete every round that points at it. All of it is one
+ * transaction, so a failure leaves the file as it was.
+ */
+function upgrade(db: DatabaseSync, from: number): void {
+  if (from !== 1) throw new Error("This workspace is too old to open. Restore it from a backup made by Roundbook.");
+  db.exec("PRAGMA foreign_keys = OFF");
+  try {
+    tx(db, () => {
+      db.exec(`
+        ALTER TABLE companies ADD COLUMN culture TEXT NOT NULL DEFAULT '';
+        ALTER TABLE rounds ADD COLUMN result TEXT CHECK (result IN ('passed', 'ended'));
+        ALTER TABLE rounds ADD COLUMN result_on TEXT;
+        CREATE TABLE processes_v2 (
+          id TEXT PRIMARY KEY,
+          company_id TEXT NOT NULL REFERENCES companies(id),
+          prepared INTEGER NOT NULL DEFAULT 0 CHECK (prepared IN (0, 1))
+        ) STRICT;
+        CREATE TABLE company_roles (
+          id TEXT PRIMARY KEY,
+          company_id TEXT NOT NULL REFERENCES companies(id),
+          name TEXT NOT NULL,
+          process_id TEXT NOT NULL REFERENCES processes(id),
+          UNIQUE (company_id, name)
+        ) STRICT;
+        CREATE TABLE company_questions (
+          company_id TEXT NOT NULL REFERENCES companies(id),
+          question_id TEXT NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+          ord INTEGER NOT NULL,
+          practiced_at TEXT,
+          note TEXT NOT NULL DEFAULT '',
+          PRIMARY KEY (company_id, question_id)
+        ) STRICT;
+        -- A process that existed before counts as prepared, so nothing is treated as a guess.
+        INSERT INTO processes_v2 (id, company_id, prepared) SELECT id, company_id, 1 FROM processes;
+      `);
+      for (const { id, company_id, role } of all<{ id: string; company_id: string; role: string }>(db, "SELECT id, company_id, role FROM processes ORDER BY rowid")) {
+        run(db, "INSERT INTO company_roles (id, company_id, name, process_id) VALUES (?, ?, ?, ?)", newId(), company_id, role, id);
+      }
+      const counts = new Map<string, number>();
+      for (const row of all<{ company_id: string; question_id: string }>(
+        db,
+        `SELECT p.company_id, q.question_id FROM process_round_questions q JOIN process_rounds r ON r.id = q.process_round_id
+         JOIN processes p ON p.id = r.process_id ORDER BY p.rowid, r.ord, q.ord`,
+      )) {
+        const ord = counts.get(row.company_id) ?? 0;
+        if (run(db, "INSERT OR IGNORE INTO company_questions (company_id, question_id, ord) VALUES (?, ?, ?)", row.company_id, row.question_id, ord) === 1) {
+          counts.set(row.company_id, ord + 1);
+        }
+      }
+      db.exec("DROP TABLE processes; ALTER TABLE processes_v2 RENAME TO processes;");
+      if (get(db, "PRAGMA foreign_key_check")) throw new Error("The workspace could not be upgraded because its saved data is inconsistent. It was left as it was.");
+      db.exec("PRAGMA user_version = 2");
+    });
+  } finally {
+    db.exec("PRAGMA foreign_keys = ON");
+  }
 }
 
 export const newId = (): string => randomUUID();

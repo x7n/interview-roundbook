@@ -16,7 +16,7 @@ export async function api<T = any>(method: string, path: string, body?: unknown)
     throw new Error("Roundbook is not running. Start it again with npm start, then retry.");
   }
   const answer = await response.json();
-  if (!response.ok) throw new Error(answer.error);
+  if (!response.ok) throw Object.assign(new Error(answer.error), { status: response.status, confirm: answer.confirm as string | undefined });
   return answer as T;
 }
 

@@ -133,6 +133,7 @@ export function syncCatalog(db: DatabaseSync, catalog: Catalog): { updated: bool
            AND NOT EXISTS (SELECT 1 FROM position_notes WHERE question_id = questions.id)
            AND NOT EXISTS (SELECT 1 FROM round_questions WHERE question_id = questions.id)
            AND NOT EXISTS (SELECT 1 FROM process_round_questions WHERE question_id = questions.id)
+           AND NOT EXISTS (SELECT 1 FROM company_questions WHERE question_id = questions.id)
            AND NOT EXISTS (SELECT 1 FROM practice_log WHERE question_id = questions.id)`,
         id,
       );
