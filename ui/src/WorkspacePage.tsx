@@ -1,3 +1,4 @@
+import { forgetNotes } from "./QuestionWork.tsx";
 import { useState } from "react";
 import type { AiStatus, Prompt, Workspace } from "../../shared/types.ts";
 import { api, useApi } from "./api.ts";
@@ -25,7 +26,7 @@ export function WorkspacePage({ info, reload }: { info: Workspace | null; reload
           </dl>
           <p className="muted small">Another profile has its own folder and sees none of this. Start one with <code>npm start -- --profile name</code>.</p>
         </section>
-        <Backup onRestored={async () => { await reload(); setRestored(restored + 1); }} />
+        <Backup onRestored={async () => { forgetNotes(); await reload(); setRestored(restored + 1); }} />
         <LocalModel key={`model-${restored}`} />
         <Prompts key={`prompts-${restored}`} />
       </div>

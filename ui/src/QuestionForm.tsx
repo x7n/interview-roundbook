@@ -56,13 +56,15 @@ export function QuestionForm({ existing, stage = "behavioral", role = ANY_ROLE, 
   };
   return (
     <form className="stack" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+      <fieldset className="stack bare" disabled={busy}>
       <Field label="Question">{(id) => <textarea id={id} rows={3} value={prompt} required autoFocus disabled={lock} onChange={(event) => setPrompt(event.target.value)} />}</Field>
       <div className="grid-2">
         <Select label="Interview stage" value={chosenStage} onChange={setStage} options={STAGE_OPTIONS} disabled={lock} />
         <Select label="Role" value={chosenRole} onChange={setRole} options={roles} disabled={lock} />
       </div>
-      {linkCompanies && !existing && <CompanyPicker value={companies} onChange={setCompanies} label="Companies that ask it" locked={linkedIds} />}
+      {linkCompanies && !existing && <CompanyPicker value={companies} onChange={setCompanies} label="Companies that ask it" locked={linkedIds} disabled={busy} />}
       <Field label="Topics" hint="Separate topics with commas.">{(id) => <input id={id} value={topics} disabled={lock} onChange={(event) => setTopics(event.target.value)} />}</Field>
+      </fieldset>
       {error && <p className="failed" role="alert">{error}</p>}
       <div className="row">
         <Button tone="primary" type="submit" disabled={busy}>{existing ? "Save question" : "Add question"}</Button>

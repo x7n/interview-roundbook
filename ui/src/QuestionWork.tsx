@@ -7,16 +7,28 @@ import { Button, day, Failed, Saved } from "./ui.tsx";
 const Diagram = lazy(() => import("./Diagram.tsx"));
 const DRAWN_STAGES: Stage[] = ["system-design", "data-modeling"];
 
+/** The newest text this session typed or saved for each note, and the saves still queued. They outlive any one editor, so reopening a note
+ * after switching screens shows the last edit, a late refresh of older text cannot replace it, and saves for one note go out in order. */
+const newest = new Map<string, string>();
+/** A restored backup replaces every note, so remembered edits must not outlive it. */
+export const forgetNotes = () => newest.clear();
+const queued = new Map<string, Promise<unknown>>();
+function enqueue(path: string, work: () => Promise<unknown>): Promise<unknown> {
+  const next = (queued.get(path) ?? Promise.resolve()).catch(() => {}).then(work);
+  queued.set(path, next);
+  return next;
+}
+
 export function AutosavedText({ label, hint, path, initial, placeholder, rows, onSaved }: {
   label: string; hint?: string; path: string; initial: string; placeholder: string; rows: number; onSaved?: () => void;
 }) {
-  const [value, setValue] = useState(initial);
-  const { state, change, flush } = useAutosave((body: string) => api("PUT", path, { body }).then(onSaved));
+  const [value, setValue] = useState(newest.get(path) ?? initial);
+  const { state, change, flush } = useAutosave((body: string) => enqueue(path, () => api("PUT", path, { body })).then(onSaved));
   // A note opened while its save or reload was still on its way mounts with the older text; take the newer one unless a draft is unsaved.
   const draft = useRef(state);
   draft.current = state;
   useEffect(() => {
-    if (draft.current === "idle" || draft.current === "saved") setValue(initial);
+    if (!newest.has(path) && (draft.current === "idle" || draft.current === "saved")) setValue(initial);
   }, [initial]);
   return (
     <div className="field">
@@ -25,7 +37,7 @@ export function AutosavedText({ label, hint, path, initial, placeholder, rows, o
         <Saved state={state} />
       </div>
       {hint && <p className="hint">{hint}</p>}
-      <textarea id={path} rows={rows} value={value} placeholder={placeholder} onBlur={() => void flush()} onChange={(event) => { setValue(event.target.value); change(event.target.value); }} />
+      <textarea id={path} rows={rows} value={value} placeholder={placeholder} onBlur={() => void flush()} onChange={(event) => { newest.set(path, event.target.value); setValue(event.target.value); change(event.target.value); }} />
     </div>
   );
 }

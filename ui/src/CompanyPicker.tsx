@@ -18,7 +18,7 @@ const OFFERED = 5;
 const MATCHES = 8;
 
 /** Finds companies by typing, so a long list is never shown whole. Five are offered before anything is typed. */
-export function CompanyPicker({ value, onChange, label = "Companies", locked = [] }: { value: Picked[]; onChange: (value: Picked[]) => void; label?: string; /** Ids of companies already linked, which choosing again cannot undo. */ locked?: string[] }) {
+export function CompanyPicker({ value, onChange, label = "Companies", locked = [], disabled }: { value: Picked[]; onChange: (value: Picked[]) => void; label?: string; /** Freezes the choice while it is being saved. */ disabled?: boolean; /** Ids of companies already linked, which choosing again cannot undo. */ locked?: string[] }) {
   const companies = useApi<CompanySummary[]>("/api/companies");
   const [text, setText] = useState("");
   const id = useId();
@@ -33,7 +33,7 @@ export function CompanyPicker({ value, onChange, label = "Companies", locked = [
     !(company.id && locked.includes(company.id)) && onChange(isChosen(company) ? value.filter((c) => (c.id && company.id ? c.id !== company.id : !sameName(c.name, company.name))) : [...value, { ...company, name: companyName(company.name) }]);
   const canAdd = query !== "" && !exact && !chosen(typed);
   return (
-    <fieldset className="picker">
+    <fieldset className="picker" disabled={disabled}>
       <legend>{label}</legend>
       <label htmlFor={id} className="sr">Find a company</label>
       <input

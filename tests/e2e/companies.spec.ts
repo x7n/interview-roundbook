@@ -96,6 +96,7 @@ test("the menu keeps six places and no company names with 100 companies, by keyb
   await page.setViewportSize({ width: 390, height: 800 });
   for (const hash of ["today", "companies", `companies/${(await app.api<{ id: string }[]>("GET", "/api/companies"))[0]!.id}`, "questions", "resume", "workspace", "board"]) {
     await page.goto(`${app.base}/#/${hash}`);
+    await expect(page.locator("main .page")).toBeVisible();
     await expect(menu(page).getByRole("link")).toHaveCount(7);
     const box = (await menu(page).boundingBox())!;
     expect(box.x).toBe(0);
@@ -134,6 +135,9 @@ test("a job's behavioral question shows the company's culture above the answer",
   const round = alder.rounds.find((r) => r.stage === "behavioral")!;
   await page.goto(`${app.base}/#/position/${alder.id}/practice/${round.id}`);
   await expect(page.getByLabel("Alder Labs culture")).toContainText("Customers first.");
+  const guide = (await page.getByLabel("Alder Labs culture").boundingBox())!;
+  const answer = (await page.locator("main textarea").first().boundingBox())!;
+  expect(guide.y + guide.height, "the culture text sits above the first answer field").toBeLessThanOrEqual(answer.y);
   const system = alder.rounds.find((r) => r.stage === "system-design")!;
   await page.goto(`${app.base}/#/position/${alder.id}/practice/${system.id}`);
   await expect(page.getByRole("heading", { name: system.questions[0]!.prompt })).toBeVisible();
@@ -306,6 +310,14 @@ test("the bank keeps one note for a job that uses a question in two rounds, with
   await expect(page.getByRole("button", { name: "Mark practiced" })).toHaveCount(1);
   const saved = await app.api<{ rounds: { id: string; questions: { id: string; practicedAt: string | null }[] }[] }>("GET", `/api/positions/${alder.id}`);
   expect(saved.rounds.filter((r) => r.questions.some((q) => q.id === question.id && q.practicedAt)).length).toBe(1);
+  await page.reload();
+  await page.locator("summary", { hasText: "Alder Labs · Backend Engineer" }).click();
+  await expect(page.getByLabel("Note for Backend Engineer at Alder Labs")).toHaveValue("One note per job.");
+  for (const r of [system, other]) {
+    await page.goto(`${app.base}/#/position/${alder.id}/practice/${r.id}/${encodeURIComponent(question.id)}`);
+    await expect(page.getByRole("heading", { name: question.prompt })).toBeVisible();
+    await expect(page.getByLabel("Note for Alder Labs")).toHaveValue("One note per job.");
+  }
 });
 
 test("a company note reopened while its refresh is still pending shows the saved text", async ({ page, t }) => {
@@ -329,7 +341,7 @@ test("a company note reopened while its refresh is still pending shows the saved
   await expect(page.locator("article").getByText("Saved on this computer")).toBeVisible();
   await page.getByRole("button", { name: `2. ${rounds[1]!.name}` }).click();
   await page.getByRole("button", { name: `1. ${rounds[0]!.name}` }).click();
-  await expect(page.getByLabel("Note for Northwind")).toHaveValue("");
+  await expect(page.getByLabel("Note for Northwind")).toHaveValue("Name the metric.");
   release();
   await expect(page.getByLabel("Note for Northwind")).toHaveValue("Name the metric.");
 });

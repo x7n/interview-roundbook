@@ -78,7 +78,7 @@ export function Bank({ questionId, go }: { questionId: string | undefined; go: (
             actions={selected.origin === "private" && (
               <div className="row">
                 <Button small onClick={() => setDialog("edit")}>Edit</Button>
-                <ConfirmButton ask="This deletes its answer and diagram." onConfirm={() => act("delete", async () => { await api("DELETE", `/api/questions/${encodeURIComponent(selected.id)}`); await questions.reload(); go("/questions"); })}>Delete</ConfirmButton>
+                <ConfirmButton ask="This deletes the question with its answer, diagram and practice history, and takes it out of every company and job, with their notes and practiced marks for it." onConfirm={() => act("delete", async () => { await api("DELETE", `/api/questions/${encodeURIComponent(selected.id)}`); await questions.reload(); go("/questions"); })}>Delete</ConfirmButton>
               </div>
             )}
           >
@@ -198,7 +198,7 @@ function QuestionCompanies({ question, reload }: { question: QuestionSummary; re
         </ul>
       )}
       {held.length > 3 && <Button small onClick={() => setOpen(!open)} aria-expanded={open}>{open ? "Show fewer" : `${held.slice(0, 3).map((h) => h.company).join(", ")} and ${held.length - 3} more`}</Button>}
-      <CompanyPicker label="Add companies" value={adding} onChange={setAdding} />
+      <CompanyPicker label="Add companies" value={adding} onChange={setAdding} disabled={!!busy} />
       {error && <p className="failed" role="alert">{error} Links that were made are shown above; press Link again to finish the rest.</p>}
       <Button small disabled={!!busy || adding.length === 0} onClick={link}>Link to {adding.length || ""} {adding.length === 1 ? "company" : "companies"}</Button>
     </div>
