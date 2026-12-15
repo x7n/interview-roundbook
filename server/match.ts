@@ -105,6 +105,10 @@ export function saveReview(
   if (criteria.length === 0) throw new AppError(400, "Add at least one criterion before scoring.");
   const { body } = versionRow(db, input.resumeVersionId);
   const { results, points, outOf } = settle(criteria, input.assessments, body);
+  if (input.method === "local-ai") {
+    // Small models name something missing even where they gave full points.
+    for (const result of results) if (result.points === result.weight) result.gap = "";
+  }
   const id = newId();
   run(
     db,

@@ -70,7 +70,7 @@ test("a local review is checked against the résumé and records the model and p
   });
   const ollama = await localRuntime(t, [...HOSTED, LOCAL_MODEL], {
     criteria: [
-      { id: criteria[0]!.id, points: 4, evidence: ["built webhook retries"], gap: "" },
+      { id: criteria[0]!.id, points: 4, evidence: ["built webhook retries"], gap: "No mention of retries between services." },
       { id: criteria[1]!.id, points: 2, evidence: ["mentored the whole team"], gap: "Not shown" },
     ],
   });
@@ -79,6 +79,7 @@ test("a local review is checked against the résumé and records the model and p
   const [review] = reviews;
   assert.deepEqual([review!.method, review!.model, review!.prompt, review!.points, review!.outOf], ["local-ai", "qwen3:8b", "Be strict", 4, 6]);
   assert.deepEqual(review!.results[1]!.rejected, ["mentored the whole team"]);
+  assert.deepEqual(review!.results.map((result) => [result.points, result.gap]), [[4, ""], [0, "Not shown"]]);
   const [chat] = ollama.chats();
   assert.equal(chat!.body.model, "qwen3:8b");
   assert.ok(chat!.body.messages[1].content.includes("built webhook retries") && chat!.body.messages[1].content.includes("Needs reliable delivery"));
