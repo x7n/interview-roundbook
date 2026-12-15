@@ -127,13 +127,13 @@ export function syncCatalog(db: DatabaseSync, catalog: Catalog): { updated: bool
       run(db, "UPDATE questions SET retired = 1 WHERE id = ?", id);
       run(
         db,
-        `DELETE FROM questions WHERE id = ?1
-           AND NOT EXISTS (SELECT 1 FROM answers WHERE question_id = ?1)
-           AND NOT EXISTS (SELECT 1 FROM diagrams WHERE question_id = ?1)
-           AND NOT EXISTS (SELECT 1 FROM position_notes WHERE question_id = ?1)
-           AND NOT EXISTS (SELECT 1 FROM round_questions WHERE question_id = ?1)
-           AND NOT EXISTS (SELECT 1 FROM process_round_questions WHERE question_id = ?1)
-           AND NOT EXISTS (SELECT 1 FROM practice_log WHERE question_id = ?1)`,
+        `DELETE FROM questions WHERE id = ?
+           AND NOT EXISTS (SELECT 1 FROM answers WHERE question_id = questions.id)
+           AND NOT EXISTS (SELECT 1 FROM diagrams WHERE question_id = questions.id)
+           AND NOT EXISTS (SELECT 1 FROM position_notes WHERE question_id = questions.id)
+           AND NOT EXISTS (SELECT 1 FROM round_questions WHERE question_id = questions.id)
+           AND NOT EXISTS (SELECT 1 FROM process_round_questions WHERE question_id = questions.id)
+           AND NOT EXISTS (SELECT 1 FROM practice_log WHERE question_id = questions.id)`,
         id,
       );
     }
