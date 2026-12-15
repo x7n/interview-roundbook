@@ -27,6 +27,13 @@ export function Practice({ position, set, reload, roundId, questionId, go }: {
         // The company already has prepared rounds here. The code sent back ties a Replace to exactly what was shown;
         // if anything changed since, the refusal comes again with a new message and code.
         const { status, confirm: code } = error as { status?: number; confirm?: string };
+        if (confirm && status === 409) {
+          // The person confirmed something that has changed since: show the job as it is now and ask them to start again.
+          setReplaceAsk(null);
+          await reload();
+          notify("The rounds changed since you were asked. Review them, then press Reuse again.");
+          return;
+        }
         if (status !== 409 || !code) throw error;
         setReplaceAsk({ message: (error as Error).message, confirm: code });
         return;

@@ -364,3 +364,53 @@ test("a position's detail still reads after a company's rounds change", async (t
   const again = await app.api<PositionDetail>("GET", `/api/positions/${job.id}`);
   assert.deepEqual(again.rounds.map((r) => r.name), ["Screen", "System design", "Collaboration"]);
 });
+
+test("sharing keeps the Prepared mark only between identical processes; a chosen process keeps its own", async (t) => {
+  const app = await startApp(t);
+  const { id } = await app.api<CompanyDetail>("POST", "/api/companies", { name: "Alder Labs" });
+  await app.api("POST", `/api/companies/${id}/roles`, { name: "Site Engineer" });
+  const both = await app.api<CompanyDetail>("POST", `/api/companies/${id}/roles`, { name: "Test Engineer" });
+  const [site, tester] = both.roles;
+  await app.api("PUT", `/api/companies/${id}/questions/${RETRY}`);
+  const coding = (await company(app, id)).processes.find((p) => p.id === site!.processId)!.rounds.find((r) => r.stage === "coding")!;
+  await app.api("DELETE", `/api/process-rounds/${coding.id}/questions/${RETRY}`);
+  await app.api("PUT", `/api/processes/${tester!.processId}/prepared`, { prepared: true });
+
+  // Different prep: the person keeps the unprepared Site Engineer process, which stays a guess.
+  const kept = await shareRoles(app, site!.id, tester!.id, "this");
+  assert.deepEqual(kept.processes.map((p) => p.prepared), [false]);
+});
+
+test("taking a question out leaves employer rounds employer-listed, and changes nothing when it was not there", async (t) => {
+  const app = await startApp(t);
+  const reed = await app.api<CompanyDetail>("POST", "/api/companies", { name: "Reed Health" });
+  await app.api("POST", `/api/companies/${reed.id}/roles`, { name: "Data Engineer" });
+  await app.api("PUT", `/api/companies/${reed.id}/questions/${MISTAKE}`);
+  const job = await position(app, { company: "Reed Health", title: ashbyJob.title, description: ashbyJob.descriptionPlain });
+  const asked = await codeFor(app.api("POST", `/api/positions/${job.id}/process`));
+  await app.api("POST", `/api/positions/${job.id}/process`, { confirm: asked });
+  const origins = async () => (await company(app, reed.id)).processes[0]!.rounds.map((r) => r.origin);
+  assert.deepEqual(await origins(), ["employer", "employer", "employer", "employer"]);
+  const team = (await company(app, reed.id)).processes[0]!.rounds[3]!;
+  assert.deepEqual(team.questions.map((q) => q.id), [MISTAKE]);
+  await app.api("DELETE", `/api/process-rounds/${team.id}/questions/${MISTAKE}`);
+  assert.deepEqual(await origins(), ["employer", "employer", "employer", "employer"]);
+
+  const other = await app.api<CompanyDetail>("POST", "/api/companies", { name: "Birch Co" });
+  await app.api("POST", `/api/companies/${other.id}/roles`, { name: "Backend Engineer" });
+  const screen = (await company(app, other.id)).processes[0]!.rounds[0]!;
+  await app.api("DELETE", `/api/process-rounds/${screen.id}/questions/${MISTAKE}`);
+  assert.equal((await company(app, other.id)).processes[0]!.rounds[0]!.origin, "suggested");
+});
+
+test("a Replace confirmed after the role was renamed asks again instead of creating the old role", async (t) => {
+  const app = await startApp(t);
+  const alder = await position(app, { company: "Alder Labs", title: "Backend Engineer" });
+  const detail = await company(app, alder.companyId);
+  await app.api("PUT", `/api/processes/${detail.processes[0]!.id}/prepared`, { prepared: true });
+  await app.api("PATCH", `/api/rounds/${alder.rounds[0]!.id}`, { name: "Recruiter call" });
+  const code = await codeFor(app.api("POST", `/api/positions/${alder.id}/process`));
+  await app.api("PATCH", `/api/roles/${detail.roles[0]!.id}`, { name: "Platform Engineer" });
+  await assert.rejects(app.api("POST", `/api/positions/${alder.id}/process`, { confirm: code }), { status: 409, message: /no longer a role/ });
+  assert.deepEqual((await company(app, alder.companyId)).roles.map((r) => r.name), ["Platform Engineer"]);
+});

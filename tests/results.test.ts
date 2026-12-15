@@ -112,3 +112,14 @@ test("rounds cannot be reordered so that one with a result follows an ended roun
   assert.deepEqual((await detail(app, job.id)).rounds.map((r) => r.id), [screen, design, team]);
   assert.deepEqual((await app.api<PositionDetail>("PUT", `/api/positions/${job.id}/rounds/order`, { ids: [screen, design, team] })).rounds.map((r) => r.result), ["passed", "ended", null]);
 });
+
+test("deleting the round that supplied a pass removes that pass and keeps results recorded on their own", async (t) => {
+  const app = await startApp(t);
+  const job = await position(app, { company: "Alder Labs", title: "Backend Engineer" });
+  const [screen, design, team] = job.rounds.map((r) => r.id) as [string, string, string];
+  await result(app, screen, { result: "passed", on: "2026-12-08" });
+  await result(app, team, { result: "passed", on: "2026-12-12" });
+  assert.deepEqual((await detail(app, job.id)).rounds.map((r) => [r.result, r.implied]), [["passed", false], ["passed", true], ["passed", false]]);
+  await app.api("DELETE", `/api/rounds/${team}`);
+  assert.deepEqual((await detail(app, job.id)).rounds.map((r) => [r.id, r.result, r.implied]), [[screen, "passed", false], [design, null, false]]);
+});

@@ -207,7 +207,7 @@ export function removeCompanyQuestion(db: DatabaseSync, companyId: string, quest
     const rounds = `(SELECT r.id FROM process_rounds r JOIN processes p ON p.id = r.process_id WHERE p.company_id = ?)`;
     run(
       db,
-      `UPDATE process_rounds SET origin = 'own' WHERE id IN (SELECT process_round_id FROM process_round_questions WHERE question_id = ?)
+      `UPDATE process_rounds SET origin = 'own' WHERE origin = 'suggested' AND id IN (SELECT process_round_id FROM process_round_questions WHERE question_id = ?)
          AND id IN ${rounds}`,
       questionId, companyId,
     );
@@ -329,9 +329,11 @@ export function linkProcessQuestion(db: DatabaseSync, roundId: string, questionI
 
 export function unlinkProcessQuestion(db: DatabaseSync, roundId: string, questionId: string): void {
   processRoundRow(db, roundId);
-  // Taking a question out is an edit: a round left empty on purpose is no longer a template to refill.
-  run(db, "UPDATE process_rounds SET origin = 'own' WHERE id = ?", roundId);
-  run(db, "DELETE FROM process_round_questions WHERE process_round_id = ? AND question_id = ?", roundId, questionId);
+  // Taking a question out of a template round is an edit: a round left empty on purpose is no longer a template to refill.
+  // Employer-listed and own rounds keep their origin, and nothing changes when no link was there.
+  if (run(db, "DELETE FROM process_round_questions WHERE process_round_id = ? AND question_id = ?", roundId, questionId) > 0) {
+    run(db, "UPDATE process_rounds SET origin = 'own' WHERE id = ? AND origin = 'suggested'", roundId);
+  }
 }
 
 // Roles
@@ -415,8 +417,8 @@ export function shareRole(db: DatabaseSync, id: string, withId: string, keep?: "
       }
     }
     const [moved, kept] = keep === "this" ? [other, role] : [role, other];
-    // Identical rounds that differ only in the Prepared mark stay prepared.
-    if (get<{ prepared: number }>(db, "SELECT prepared FROM processes WHERE id = ?", moved.process_id)!.prepared === 1) setPrepared(db, kept.process_id, true);
+    // Only identical processes pool their Prepared mark; a chosen process keeps its own.
+    if (sameContent(mine, theirs) && get<{ prepared: number }>(db, "SELECT prepared FROM processes WHERE id = ?", moved.process_id)!.prepared === 1) setPrepared(db, kept.process_id, true);
     run(db, "UPDATE company_roles SET process_id = ? WHERE id = ?", kept.process_id, moved.id);
     dropIfUnused(db, moved.process_id);
   });
@@ -452,6 +454,8 @@ export function replaceRoleRounds(db: DatabaseSync, companyId: string, name: str
   tx(db, () => {
     const role = findRole(db, companyId, name);
     if (!role) {
+      // A Replace confirmed against a role that has since been renamed or removed must not create the old one.
+      if (confirm) throw new AppError(409, `${name} is no longer a role at this company. Review the job's rounds, then ask again.`);
       run(db, "INSERT INTO company_roles (id, company_id, name, process_id) VALUES (?, ?, ?, ?)", newId(), companyId, name, newProcess(db, companyId, rounds, true));
       return;
     }
