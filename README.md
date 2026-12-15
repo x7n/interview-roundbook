@@ -1,1 +1,121 @@
-# roundbook
+# Interview Roundbook
+
+A workspace for a job search that runs on your own computer. Find openings on public job pages, compare your
+résumé with each one, tailor and record what you sent, then practice for that company's interview rounds with
+written answers and architecture diagrams.
+
+Your work is kept in one private folder on your computer. There is no account and no hosted service.
+
+## Start
+
+You need [Node.js](https://nodejs.org) 24.2 or later.
+
+```shell
+git clone https://github.com/x7n/interview-roundbook.git
+cd interview-roundbook
+npm ci
+npm start
+```
+
+Roundbook opens in your browser at `http://127.0.0.1:4317`. Keep the terminal open while you use it, and press
+Control-C to stop. `npm start -- --help` lists the options.
+
+To update, run `git pull` and `npm ci`, then start it again.
+
+## The seven steps
+
+1. **General résumé.** Write it or import a PDF. Every save is a new version, and earlier ones never change.
+2. **Find openings.** Search public job pages by role, place and keyword, or add one posting by address or text.
+3. **Interest.** Mark an opening Interested to add it to the position board with a set of interview rounds.
+4. **Match.** Give points for each thing the posting asks for, backed by passages quoted from your résumé.
+   The total shows what your résumé covers. It does not predict an offer.
+5. **Tailor.** Save a version for that position. The general résumé stays as it is.
+6. **Submit.** Roundbook never applies for you. Send the PDF yourself, then record the date. The exact file is
+   kept and cannot change later.
+7. **Practice by round.** Open a round, answer its questions and draw on an
+   [Excalidraw](https://github.com/excalidraw/excalidraw) canvas.
+
+The position board shows every opening on one row with its next step marked, and filters by company, role and
+status. Its Rounds view lists each company's interview process.
+
+Rounds come from the posting when the employer lists them there. Otherwise they are a common starting point for
+the role, labeled "Suggested · not employer-confirmed" until you confirm or edit them.
+
+An answer and its diagram belong to the question, so they appear at every company that asks it. Each position
+also has its own note for what to adapt.
+
+## What is private and what is public
+
+| Private, only on your computer | Public, in this repository |
+| --- | --- |
+| Answers, diagrams, notes and your own questions | The question catalog in [`catalog/`](catalog/README.md) |
+| Résumés, sent PDFs, match scores and prompts | The app's code |
+| Positions, statuses and saved openings | |
+
+- The server listens on `127.0.0.1` only, so other computers cannot reach it. Someone else who is logged in to
+  the same computer could open the page while it is running.
+- Private work is kept outside the source folder, in a file only your user account can read. The Workspace page
+  shows where. Set `ROUNDBOOK_HOME` to choose another place.
+- `npm start -- --profile <name>` opens a separate workspace. Profiles share the public questions and nothing else.
+- **Back up** from the Workspace page. The backup is one file with everything in it. It is not encrypted, so keep
+  it somewhere private. Restoring keeps a copy of the work it replaces.
+
+Roundbook uses the network only when you ask it to:
+
+| When you | It contacts | It sends |
+| --- | --- | --- |
+| Search, or add, check or mark an opening | The job pages below, or the address you entered | The page address. Himalayas also receives the role and keywords you typed |
+| Refresh the question catalog | This repository | The page address |
+| Use the local model | Ollama on this computer | Your résumé and the posting, to this computer only |
+
+## Where openings come from
+
+Roundbook reads public pages when you press Search, at most one request a second per site, and follows each
+site's `robots.txt`. It never signs in or applies.
+
+- Job indexes: [Himalayas](https://himalayas.app), [Arbeitnow](https://www.arbeitnow.com) and
+  [Jobicy](https://jobicy.com).
+- Employers' own careers pages on Greenhouse, Lever and Ashby. Thirty employers are included, and you can add
+  others by their careers address under Sources.
+
+Each opening keeps its source, a link to the original page and the time it was last checked. An opening that its
+employer removed is marked closed. One that could not be checked is marked unverified.
+
+No search covers every job. For anything else, paste the posting.
+
+## Optional local model
+
+Everything works without one. With a model on your computer, Roundbook can propose match scores and résumé
+edits. A score without a passage found in your résumé earns no points, and each edit changes your text only when
+you accept it.
+
+1. Install [Ollama](https://ollama.com/download).
+2. Turn off its cloud features: set `"disable_ollama_cloud": true` in `~/.ollama/server.json`, then restart it.
+3. Run `ollama pull qwen3:8b`. The download is about 5.2 GB.
+
+The Workspace page then shows the model as ready. Roundbook talks to `127.0.0.1` only and never offers a model
+that Ollama would run on its hosted service. There is no cloud fallback.
+
+## Add a question to the catalog
+
+Edit a file in `catalog/source/`, run `npm run catalog` and commit the result. Write your own wording, or use text
+whose license permits redistribution and link to it. A company-specific stage needs a public source.
+
+The build accepts a fixed list of public fields and stops at anything else, so an answer or note cannot be
+published by accident. `npm run check:public` refuses databases, backups, PDFs and drawings among the files Git
+would publish.
+
+## Develop
+
+```shell
+npm run dev        # rebuild the interface as it changes; run npm start beside it
+npm run check      # types, catalog, private files and unit tests
+npm run test:e2e   # the seven steps in your installed Chrome
+```
+
+`server/` holds the local server, `ui/` the interface, `shared/` what both use. Tests use invented people and
+companies and recorded pages, and never contact a job site.
+
+## License
+
+Catalog questions marked CC0-1.0 are free to reuse without asking. The app's code has no license yet.

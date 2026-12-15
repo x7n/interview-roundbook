@@ -1,13 +1,13 @@
 // Intent: the public release carries allowlisted question fields only, and a
 // catalog update never disturbs private work.
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { nextRelease, readSources } from "../scripts/build-catalog.ts";
 import { privateReason } from "../scripts/check-public.ts";
 import { PUBLIC_CATALOG_URL } from "../server/app.ts";
-import { parseCatalog, readBundledCatalog } from "../server/catalog.ts";
+import { BUNDLED_CATALOG, parseCatalog, readBundledCatalog } from "../server/catalog.ts";
 import type { Catalog, CatalogQuestion } from "../shared/types.ts";
 import { position, recordedWeb, SCENE, startApp, tempHome } from "./support.ts";
 
@@ -24,7 +24,8 @@ test("the shipped release has no field beyond the public list", () => {
       }
     }
   };
-  walk(released, "");
+  // The file people download, not what the reader makes of it.
+  walk(JSON.parse(readFileSync(BUNDLED_CATALOG, "utf8")), "");
   const allowed = [
     "format", "version", "questions",
     ...["id", "prompt", "roles", "topics", "stages", "source", "license", "companies"].map((key) => `questions.[]${key}`),
