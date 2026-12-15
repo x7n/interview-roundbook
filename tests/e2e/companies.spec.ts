@@ -245,3 +245,20 @@ test("Today shows the three newest companies with no job and links to the rest; 
   await expect(page.getByRole("heading", { name: "Birch", level: 1 })).toBeVisible();
   expect(await app.api<unknown[]>("GET", "/api/companies")).toHaveLength(4);
 });
+
+test("culture saved on the page reaches the behavioral guide at once, with nothing else changed", async ({ page, t }) => {
+  const app = await startApp(t);
+  const { id } = await app.api<{ id: string }>("POST", "/api/companies", { name: "Northwind" });
+  await app.api("POST", `/api/companies/${id}/roles`, { name: "Backend Engineer" });
+  const detail = await app.api<CompanyDetail>("GET", `/api/companies/${id}`);
+  const round = detail.processes[0]!.rounds.find((r) => r.stage === "behavioral")!;
+  const own = await app.api<{ id: string }>("POST", "/api/questions", { prompt: "Describe a conflict.", stages: ["behavioral"], roles: [], topics: [] });
+  await app.api("PUT", `/api/process-rounds/${round.id}/questions/${encodeURIComponent(own.id)}`);
+  await page.goto(`${app.base}/#/companies/${id}`);
+  await expect(page.getByRole("heading", { name: "Northwind", level: 1 })).toBeVisible();
+  await page.getByRole("button", { name: new RegExp(`${detail.processes[0]!.rounds.indexOf(round) + 1}\\. ${round.name}`) }).click();
+  await expect(page.getByRole("heading", { name: "Describe a conflict." })).toBeVisible();
+  await page.getByLabel("Culture and core values").fill("Disagree and commit.");
+  await expect(page.getByText("Saved on this computer").first()).toBeVisible();
+  await expect(page.getByLabel("Northwind culture")).toContainText("Disagree and commit.");
+});
