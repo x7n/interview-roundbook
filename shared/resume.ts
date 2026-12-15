@@ -108,7 +108,7 @@ function within(text: string, ch: string, from: number, max: number): number {
 
 /**
  * Where the code span opened at `open` ends (after its closing run), or -1 when no run of the same length closes it
- * within SPAN characters of the opening run. One window serves the whole lookup, so a failed one costs SPAN at most.
+ * within SPAN characters after the opening run. One search window serves the whole lookup: it limits how far the search looks, not the length of the runs it reads.
  */
 function spanEnd(text: string, open: number): number {
   let end = open;
@@ -232,11 +232,9 @@ function bracketed(text: string, refs: Map<string, string>, counts: Counts, agai
       if (refEnd >= 0) {
         end = refEnd + 1;
         const url = refs.get((text.slice(close + 2, refEnd) || label).toLowerCase());
-        if (!image && url) {
-          counts.expanded += url.length;
-          if (counts.expanded > EXPANSION_LIMIT) throw new MarkdownRefused("That file reuses its link references so often that the converted text would be far larger than the file. Remove the repeats and import it again.");
-        }
         replacement = image || !url ? label : address(label, url);
+        counts.expanded += Math.max(0, replacement.length - label.length);
+        if (counts.expanded > EXPANSION_LIMIT) throw new MarkdownRefused("That file reuses its link references so often that the converted text would be far larger than the file. Remove the repeats and import it again.");
       }
     } else if (image) end = close + 1;
     if (end < 0 || (!image && !label)) continue;
@@ -310,7 +308,7 @@ function isMapping(lines: string[]): boolean {
 /** A YAML value: a quoted one ends at its real closing quote (with `\\"` or `''` inside), and a comment follows only after that or after white space. */
 function frontValue(raw: string): string {
   const double = /^"((?:[^"\\]|\\.)*)"(?:\s+#.*)?$/.exec(raw);
-  if (double) return double[1]!.replace(/\\(.)/g, "$1").trim();
+  if (double) return double[1]!.replace(/\\(?:u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|(["\\/]))/g, (_, unicode?: string, hex?: string, plain?: string) => plain ?? String.fromCharCode(parseInt((unicode ?? hex)!, 16))).trim();
   const single = /^'((?:[^']|'')*)'(?:\s+#.*)?$/.exec(raw);
   if (single) return single[1]!.replace(/''/g, "'").trim();
   return raw.replace(/(^|\s)#.*$/, "").replace(/^\[(.*)\]$/, "$1").trim();

@@ -215,12 +215,14 @@ for (const [route, name, body] of [
     Object.defineProperty(app.workspace, "db", { configurable: true, get() { started(); return read.call(this); } });
     const half = Math.floor(body.length / 2);
     const upload = request(app.base + route, { method: "POST", headers: { "x-file-name": encodeURIComponent(name), "content-length": body.length } });
+    t.after(() => upload.destroy());
     const answered = new Promise<number>((resolve, reject) => {
       upload.on("response", (response) => { response.resume(); resolve(response.statusCode ?? 0); });
       upload.on("error", reject);
     });
     upload.write(body.subarray(0, half));
-    await begun;
+    // Bounded, so a handler that captures late reaches the status and storage assertions instead of stalling here.
+    await Promise.race([begun, new Promise((resolve) => setTimeout(resolve, 1_000))]);
     assert.equal((await app.raw("POST", "/api/restore", { body: new Uint8Array(backup) })).status, 200);
     upload.end(body.subarray(half));
     assert.equal(await answered, 409);

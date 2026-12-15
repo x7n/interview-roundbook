@@ -248,3 +248,14 @@ test("references reused so often that the draft would dwarf the file are refused
   assert.throws(() => markdownToResume(`# A\n\n## S\n${definition}${"[a][r] ".repeat(5_000)}`), (error: Error) => error instanceof MarkdownRefused && /link references/.test(error.message));
   assert.equal(markdownToResume(`# A\n\n## S\n${definition}[a][r]`).text.includes("p".repeat(700)), true);
 });
+
+test("references that add no text to the draft do not count toward the expansion refusal", () => {
+  const definition = `[r]: #${"p".repeat(700)}\n`;
+  const text = markdownToResume(`# A\n\n## S\n${definition}${"[a][r] ".repeat(5_000)}`).text;
+  assert.equal(text.split("\n").at(-1)?.startsWith("a a a"), true);
+});
+
+test("a double-quoted front-matter value decodes the escapes YAML defines and keeps the rest as written", () => {
+  const { text } = markdownToResume('---\nname: "Zo\\u00eb \\"Z\\" C:\\dir"\nemail: sam@example.com\n---\n## Skills\nGo');
+  assert.equal(text.split("\n")[0], '# Zoë "Z" C:\\dir');
+});

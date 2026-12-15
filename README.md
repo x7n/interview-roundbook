@@ -60,8 +60,8 @@ also has its own note for what to adapt.
 ## Markdown résumés
 
 Roundbook converts a Markdown file on your computer into its own résumé text and shows it for you to check before
-you save a version. The file itself is stored in your workspace as soon as you choose it, so a backup includes it
-even if you never save. After you save, it opens from the version's **Original file** link. It is never recorded as
+you save a version. Once a file is converted, the file itself is stored in your workspace, so a backup includes it
+even if you never save. A file that is refused is not stored. After you save, it opens from the version's **Original file** link. It is never recorded as
 the PDF you sent.
 
 - Front matter (`name`, `email`, `phone`, `location`, `website`, `title`) fills the top of the résumé.
@@ -73,7 +73,9 @@ the PDF you sent.
 - Images become their alt text and are never fetched.
 - Characters the PDF font cannot draw, such as emoji, are named on the check step and checked again as you edit. The
   version still saves, but its PDF will not export until they are removed. A version holds at most 100,000
-  characters, so a longer conversion must be trimmed before saving.
+  characters, so a longer conversion, which is imported and stored, must be trimmed before saving. A file that
+  reuses its link references so often that the converted text would dwarf the file is refused instead, and nothing
+  is stored.
 - Empty files, files that are not UTF-8 text, and other file types are refused with a message.
 
 ## What is private and what is public
