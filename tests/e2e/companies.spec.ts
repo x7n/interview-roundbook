@@ -433,11 +433,19 @@ test("a note removed with its company link does not come back when the link is a
   const { id, rounds, question } = await northwind(app);
   await page.goto(`${app.base}/#/companies/${id}`);
   await expect(page.getByRole("heading", { name: "Walk me through a launch." })).toBeVisible();
+  // Hold the page's refresh so the remembered text is still waiting for the server when the link is removed.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(`**/api/companies/${id}`, async (route) => {
+    if (route.request().method() === "GET") await held;
+    await route.continue();
+  });
   await page.getByLabel("Note for Northwind").fill("Name the metric.");
   await expect(page.locator("article").getByText("Saved on this computer")).toBeVisible();
   await page.getByRole("button", { name: "Remove from Northwind" }).click();
   await page.getByRole("group").getByRole("button", { name: "Remove from Northwind" }).click();
   await expect(page.getByRole("heading", { name: "Walk me through a launch." })).toHaveCount(0);
+  release();
   await app.api("PUT", `/api/companies/${id}/questions/${encodeURIComponent(question)}`);
   await app.api("PUT", `/api/process-rounds/${rounds[0]!.id}/questions/${encodeURIComponent(question)}`);
   await page.goto(`${app.base}/#/questions`);
