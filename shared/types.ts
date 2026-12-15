@@ -1,0 +1,291 @@
+export const STAGES = {
+  screen: "Screen",
+  coding: "Coding",
+  "system-design": "System design",
+  "data-modeling": "Data modeling",
+  "role-depth": "Role depth",
+  behavioral: "Behavioral",
+  "take-home": "Take-home",
+  presentation: "Presentation",
+  final: "Final conversation",
+} as const;
+export type Stage = keyof typeof STAGES;
+
+export const ANY_ROLE = "Any role";
+
+export const STATUSES = [
+  "Interested",
+  "Applied",
+  "Interviewing",
+  "Offer",
+  "Rejected",
+  "Withdrawn",
+] as const;
+export type Status = (typeof STATUSES)[number];
+
+/** The only fields a published question may carry. */
+export interface CatalogQuestion {
+  id: string;
+  prompt: string;
+  roles: string[];
+  topics: string[];
+  stages: Stage[];
+  source: { kind: "original" | "licensed"; name: string; url?: string };
+  license: string;
+  companies: { name: string; stage: Stage; sourceUrl: string }[];
+}
+
+export interface Catalog {
+  format: 1;
+  version: number;
+  questions: CatalogQuestion[];
+}
+
+/** employer: named in the posting. suggested: a role template. own: added or confirmed by the person. */
+export type RoundOrigin = "employer" | "suggested" | "own";
+
+export interface QuestionSummary {
+  id: string;
+  origin: "catalog" | "private";
+  prompt: string;
+  roles: string[];
+  topics: string[];
+  stages: Stage[];
+  companies: { name: string; stage: Stage; sourceUrl: string }[];
+  source: { kind: string; name: string; url?: string } | null;
+  license: string | null;
+  retired: boolean;
+  hasAnswer: boolean;
+  hasDiagram: boolean;
+  usedIn: { positionId: string; company: string; title: string; roundId: string; round: string }[];
+}
+
+export interface QuestionDetail extends QuestionSummary {
+  answer: string;
+  answeredAt: string | null;
+  practiced: { at: string; company: string; round: string }[];
+}
+
+export interface RoundQuestion {
+  id: string;
+  prompt: string;
+  origin: "catalog" | "private";
+  stages: Stage[];
+  retired: boolean;
+  hasAnswer: boolean;
+  hasDiagram: boolean;
+  practicedAt: string | null;
+  note: string;
+}
+
+export interface Round {
+  id: string;
+  name: string;
+  stage: Stage;
+  origin: RoundOrigin;
+  questions: RoundQuestion[];
+}
+
+export type StepState = "done" | "now" | "todo" | "skipped";
+
+export interface BoardRow {
+  /** A position, or a posting still being considered at step 3. */
+  kind: "position" | "posting";
+  id: string;
+  company: string;
+  title: string;
+  role: string;
+  location: string;
+  status: Status | "Discovered";
+  stage: 3 | 4 | 5 | 6 | 7;
+  steps: Record<"3" | "4" | "5" | "6" | "7", StepState>;
+  rounds: { id: string; name: string; stage: Stage; origin: RoundOrigin; total: number; practiced: number }[];
+  score: { points: number; outOf: number; version: string } | null;
+  tailored: string | null;
+  submitted: { on: string; document: string } | null;
+  knownCompany: boolean;
+  updatedAt: string;
+}
+
+export interface Criterion {
+  id: string;
+  name: string;
+  detail: string;
+  weight: number;
+}
+
+export interface CriterionResult {
+  criterionId: string;
+  name: string;
+  weight: number;
+  points: number;
+  evidence: string[];
+  /** Quotes offered as evidence that do not occur in the résumé; they earn nothing. */
+  rejected: string[];
+  gap: string;
+}
+
+export interface MatchReview {
+  id: string;
+  resumeVersionId: string;
+  version: string;
+  method: "manual" | "local-ai";
+  model: string | null;
+  prompt: string | null;
+  results: CriterionResult[];
+  points: number;
+  outOf: number;
+  createdAt: string;
+}
+
+export interface Submission {
+  id: string;
+  submittedOn: string;
+  note: string;
+  document: string;
+  fileId: string;
+  sha256: string;
+  size: number;
+  /** null when the sent PDF was finished outside Roundbook. */
+  version: string | null;
+  createdAt: string;
+}
+
+export interface PositionDetail {
+  id: string;
+  company: string;
+  companyId: string;
+  title: string;
+  role: string;
+  location: string;
+  url: string | null;
+  description: string;
+  status: Status;
+  createdAt: string;
+  stage: BoardRow["stage"];
+  steps: BoardRow["steps"];
+  statusEvents: { status: Status; at: string }[];
+  rounds: Round[];
+  criteria: Criterion[];
+  reviews: MatchReview[];
+  submissions: Submission[];
+  tailored: ResumeVersionSummary[];
+  posting: {
+    id: string;
+    source: string;
+    availability: Availability;
+    lastCheckedAt: string;
+  } | null;
+}
+
+/** unverified: the source could not confirm either way. */
+export type Availability = "open" | "closed" | "unverified";
+export type Triage = "new" | "reviewing" | "interested" | "dismissed";
+
+export interface PostingSummary {
+  id: string;
+  source: string;
+  url: string | null;
+  company: string;
+  title: string;
+  role: string;
+  location: string;
+  remote: boolean;
+  postedAt: string | null;
+  firstSeenAt: string;
+  lastCheckedAt: string;
+  availability: Availability;
+  triage: Triage;
+  inLatestSearch: boolean;
+  positionId: string | null;
+  knownCompany: boolean;
+}
+
+export interface PostingDetail extends PostingSummary {
+  description: string;
+  employerRounds: string[];
+}
+
+export interface Source {
+  id: string;
+  kind: "index" | "greenhouse" | "lever" | "ashby";
+  name: string;
+  home: string;
+  enabled: boolean;
+  custom: boolean;
+}
+
+export interface SearchQuery {
+  role: string;
+  location: string;
+  keywords: string;
+}
+
+export interface SearchRun {
+  id: string;
+  query: SearchQuery;
+  done: boolean;
+  matched: number;
+  sources: {
+    id: string;
+    name: string;
+    state: "waiting" | "checking" | "done" | "failed" | "blocked";
+    read: number;
+    matched: number;
+    message: string;
+  }[];
+}
+
+export interface ResumeVersionSummary {
+  id: string;
+  resumeId: string;
+  number: number;
+  label: string;
+  note: string;
+  parent: string | null;
+  fileId: string | null;
+  createdAt: string;
+  submissions: number;
+}
+
+export interface Resume {
+  id: string;
+  name: string;
+  kind: "general" | "tailored";
+  positionId: string | null;
+  versions: ResumeVersionSummary[];
+}
+
+export interface Prompt {
+  id: string;
+  kind: "match" | "edit";
+  name: string;
+  body: string;
+}
+
+export interface SuggestedEdit {
+  find: string;
+  replace: string;
+  reason: string;
+  /** Names and figures in the replacement that appear nowhere in the résumé. */
+  unsupported: string[];
+}
+
+export interface AiStatus {
+  state: "ready" | "no-model" | "not-running";
+  port: number;
+  model: string | null;
+  models: { name: string; size: number }[];
+  /** Models the runtime would forward to a hosted service. Never used. */
+  hosted: string[];
+  recommended: string;
+}
+
+export interface Workspace {
+  profile: string;
+  dataDir: string;
+  catalogVersion: number;
+  catalogCount: number;
+  privateQuestions: number;
+  lastSearch: SearchQuery | null;
+}

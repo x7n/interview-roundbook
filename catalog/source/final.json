@@ -1,0 +1,30 @@
+{
+  "license": "CC0-1.0",
+  "source": {
+    "kind": "original",
+    "name": "Interview Roundbook"
+  },
+  "questions": [
+    {
+      "id": "final-first-ninety-days",
+      "prompt": "What would you want to learn and deliver in your first ninety days here?",
+      "roles": ["Any role"],
+      "topics": ["planning", "motivation"],
+      "stages": ["final"]
+    },
+    {
+      "id": "final-questions-for-us",
+      "prompt": "Which three questions would you ask this team before accepting an offer?",
+      "roles": ["Any role"],
+      "topics": ["decision making"],
+      "stages": ["final"]
+    },
+    {
+      "id": "final-best-environment",
+      "prompt": "Describe the working conditions in which you do your best work, and the ones in which you do not.",
+      "roles": ["Any role"],
+      "topics": ["self-awareness"],
+      "stages": ["final"]
+    }
+  ]
+}

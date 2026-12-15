@@ -1,0 +1,23 @@
+{
+  "license": "CC0-1.0",
+  "source": {
+    "kind": "original",
+    "name": "Interview Roundbook"
+  },
+  "questions": [
+    {
+      "id": "takehome-review-plan",
+      "prompt": "You have four hours for a take-home project. How do you decide what to build, test and leave out?",
+      "roles": ["Any role"],
+      "topics": ["scope", "planning"],
+      "stages": ["take-home"]
+    },
+    {
+      "id": "takehome-walkthrough",
+      "prompt": "Walk through a project you built alone. Which decision would you change with another week?",
+      "roles": ["Any role"],
+      "topics": ["trade-offs", "communication"],
+      "stages": ["take-home"]
+    }
+  ]
+}

@@ -1,0 +1,142 @@
+{
+  "license": "CC0-1.0",
+  "source": {
+    "kind": "original",
+    "name": "Interview Roundbook"
+  },
+  "questions": [
+    {
+      "id": "design-webhook-delivery",
+      "prompt": "Design a webhook delivery service.",
+      "roles": ["Backend Engineer", "Platform Engineer", "Software Engineer", "Full-stack Engineer"],
+      "topics": ["queues", "reliability", "retries"],
+      "stages": ["system-design"]
+    },
+    {
+      "id": "design-notification-service",
+      "prompt": "Design a service that sends email, text and push notifications and respects each person's preferences.",
+      "roles": ["Backend Engineer", "Software Engineer", "Full-stack Engineer", "Mobile Engineer"],
+      "topics": ["queues", "preferences"],
+      "stages": ["system-design"]
+    },
+    {
+      "id": "design-job-scheduler",
+      "prompt": "Design a scheduler that runs millions of delayed and recurring jobs on time.",
+      "roles": ["Backend Engineer", "Platform Engineer", "Software Engineer"],
+      "topics": ["scheduling", "reliability"],
+      "stages": ["system-design"]
+    },
+    {
+      "id": "design-file-storage",
+      "prompt": "Design a service for uploading, sharing and versioning large files.",
+      "roles": ["Backend Engineer", "Platform Engineer", "Software Engineer", "Full-stack Engineer"],
+      "topics": ["storage", "permissions"],
+      "stages": ["system-design"]
+    },
+    {
+      "id": "design-rate-limited-api",
+      "prompt": "Design the request limits for a public API used by customers of very different sizes.",
+      "roles": ["Backend Engineer", "Platform Engineer", "Software Engineer"],
+      "topics": ["rate limiting", "fairness"],
+      "stages": ["system-design"]
+    },
+    {
+      "id": "design-payment-ledger",
+      "prompt": "Design the ledger behind a payments product, where a lost or repeated entry costs money.",
+      "roles": ["Backend Engineer", "Software Engineer"],
+      "topics": ["consistency", "idempotency"],
+      "stages": ["system-design"]
+    },
+    {
+      "id": "design-activity-feed",
+      "prompt": "Design an activity feed for a product in which some accounts have millions of followers.",
+      "roles": ["Backend Engineer", "Software Engineer", "Full-stack Engineer", "Mobile Engineer"],
+      "topics": ["fan-out", "caching"],
+      "stages": ["system-design"]
+    },
+    {
+      "id": "design-collaborative-editor",
+      "prompt": "Design a document editor that several people can type in at once.",
+      "roles": ["Frontend Engineer", "Full-stack Engineer", "Backend Engineer", "Software Engineer"],
+      "topics": ["real time", "conflicts"],
+      "stages": ["system-design"]
+    },
+    {
+      "id": "design-search-catalog",
+      "prompt": "Design search for an online shop with frequent price and stock changes.",
+      "roles": ["Backend Engineer", "Software Engineer", "Data Engineer", "Machine Learning Engineer"],
+      "topics": ["indexing", "freshness"],
+      "stages": ["system-design"]
+    },
+    {
+      "id": "design-deploy-pipeline",
+      "prompt": "Design a deployment pipeline that can release a change to a small share of traffic and roll it back.",
+      "roles": ["Platform Engineer", "Backend Engineer"],
+      "topics": ["deployment", "observability"],
+      "stages": ["system-design"]
+    },
+    {
+      "id": "design-metrics-platform",
+      "prompt": "Design a platform that collects metrics from thousands of services and raises alerts.",
+      "roles": ["Platform Engineer", "Data Engineer"],
+      "topics": ["observability", "time series"],
+      "stages": ["system-design"]
+    },
+    {
+      "id": "design-multi-region",
+      "prompt": "A service runs in one region. Plan how it would keep working if that region failed.",
+      "roles": ["Platform Engineer", "Backend Engineer"],
+      "topics": ["availability", "replication"],
+      "stages": ["system-design"]
+    },
+    {
+      "id": "design-secrets-management",
+      "prompt": "Design how services receive, rotate and lose access to secrets.",
+      "roles": ["Platform Engineer"],
+      "topics": ["security", "rotation"],
+      "stages": ["system-design"]
+    },
+    {
+      "id": "design-recommendation-service",
+      "prompt": "Design a recommendation service from training data to the request that shows a result.",
+      "roles": ["Machine Learning Engineer", "Data Scientist", "Backend Engineer"],
+      "topics": ["ranking", "serving"],
+      "stages": ["system-design"]
+    },
+    {
+      "id": "design-model-rollout",
+      "prompt": "Design the process for replacing a model in production without making results worse for anyone.",
+      "roles": ["Machine Learning Engineer", "Platform Engineer"],
+      "topics": ["evaluation", "deployment"],
+      "stages": ["system-design"]
+    },
+    {
+      "id": "design-retrieval-assistant",
+      "prompt": "Design an assistant that answers questions from a company's documents and shows its sources.",
+      "roles": ["Machine Learning Engineer", "Backend Engineer", "Software Engineer"],
+      "topics": ["retrieval", "evaluation"],
+      "stages": ["system-design"]
+    },
+    {
+      "id": "design-component-library",
+      "prompt": "Design a component library shared by five product teams.",
+      "roles": ["Frontend Engineer", "Full-stack Engineer", "Product Designer"],
+      "topics": ["interfaces", "versioning"],
+      "stages": ["system-design"]
+    },
+    {
+      "id": "design-image-feed-mobile",
+      "prompt": "Design an image feed for a phone on a slow and unreliable connection.",
+      "roles": ["Mobile Engineer", "Frontend Engineer"],
+      "topics": ["caching", "networking"],
+      "stages": ["system-design"]
+    },
+    {
+      "id": "design-team-migration",
+      "prompt": "Plan the move from one large application to services while the team keeps shipping.",
+      "roles": ["Engineering Manager", "Backend Engineer", "Platform Engineer"],
+      "topics": ["migration", "planning"],
+      "stages": ["system-design"]
+    }
+  ]
+}

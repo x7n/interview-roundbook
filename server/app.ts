@@ -1,0 +1,366 @@
+import { createWriteStream, rmSync } from "node:fs";
+import { open } from "node:fs/promises";
+import { createServer, type Server } from "node:http";
+import { join } from "node:path";
+import { Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { fileURLToPath } from "node:url";
+import type { Prompt, SearchQuery, Triage } from "../shared/types.ts";
+import { DEFAULT_PORT, LocalModel } from "./ai.ts";
+import { catalogVersion, parseCatalog, syncCatalog } from "./catalog.ts";
+import { all, get, getMeta, newId, run, setMeta } from "./db.ts";
+import { PublicClient } from "./discovery/client.ts";
+import {
+  addBoard, addPastedPosting, addPostingByUrl, checkPosting, listPostings, listSources, postingDetail, postingRow, removeSource, Searches,
+  setSourceEnabled, setTriage,
+} from "./discovery/search.ts";
+import { AppError, notFound } from "./errors.ts";
+import { commonHeaders, refusal, Router, send, sendFile, sendStatic } from "./http.ts";
+import { draftCriteria, saveCriteria, saveReview, type Assessment } from "./match.ts";
+import { readResumePdf } from "./pdf.ts";
+import {
+  addRound, board, checkStage, linkQuestion, markInterested, orderRounds, positionDetail, positionRow, readCriteria, removePosition, removeRound,
+  saveAsCompanyProcess, saveNote, setPracticed, unlinkQuestion, updatePosition, updateRound,
+} from "./positions.ts";
+import {
+  addQuestion, listQuestions, questionDetail, readDiagram, removeQuestion, saveAnswer, saveDiagram, updateQuestion, type QuestionInput,
+} from "./questions.ts";
+import {
+  addVersion, createResume, listResumes, readFile, recordSubmission, renameResume, saveTailored, storePdf, versionLabel, versionPdf, versionRow,
+} from "./resumes.ts";
+import type { Workspace } from "./workspace.ts";
+
+export const PUBLIC_CATALOG_URL = "https://raw.githubusercontent.com/x7n/interview-roundbook/main/catalog/catalog.json";
+const UI_DIR = fileURLToPath(new URL("../dist/ui", import.meta.url));
+const MB = 1024 * 1024;
+
+const str = (value: unknown, max = 100_000): string => {
+  if (value === undefined || value === null) return "";
+  if (typeof value !== "string" || value.length > max) throw new AppError(400, "The request could not be read.");
+  return value;
+};
+const line = (value: unknown): string => str(value, 2_000).replace(/\s+/g, " ").trim();
+const strings = (value: unknown): string[] => {
+  if (!Array.isArray(value)) throw new AppError(400, "The request could not be read.");
+  return value.map(line).filter(Boolean);
+};
+
+export function createApp(workspace: Workspace, client = new PublicClient()): Server {
+  const router = new Router();
+  const searches = new Searches(client);
+  // Read through the workspace each time: a restore replaces the open database.
+  const database = () => workspace.db;
+  const model = () => new LocalModel(Number(getMeta(workspace.db, "ai_port") ?? DEFAULT_PORT), getMeta(workspace.db, "ai_model") ?? null);
+
+  router.on("GET /api/workspace", () => workspace.info());
+
+  // Board and positions
+  router.on("GET /api/board", () => board(workspace.db));
+  router.on("GET /api/positions/:id", ({ params }) => positionDetail(workspace.db, params.id!));
+  router.on("PATCH /api/positions/:id", async ({ params, json }) => {
+    const body = await json();
+    updatePosition(workspace.db, params.id!, {
+      ...(body.title !== undefined && { title: line(body.title) }),
+      ...(body.role !== undefined && { role: line(body.role) }),
+      ...(body.location !== undefined && { location: line(body.location) }),
+      ...(body.status !== undefined && { status: line(body.status) }),
+      ...(body.description !== undefined && { description: str(body.description).trim() }),
+    });
+    return positionDetail(workspace.db, params.id!);
+  });
+  router.on("DELETE /api/positions/:id", ({ params }) => removePosition(workspace.db, params.id!));
+
+  // Rounds
+  const positionOfRound = (roundId: string) => {
+    const row = get<{ position_id: string }>(workspace.db, "SELECT position_id FROM rounds WHERE id = ?", roundId);
+    if (!row) throw notFound("This round");
+    return row.position_id;
+  };
+  router.on("POST /api/positions/:id/rounds", async ({ params, json }) => {
+    const body = await json();
+    addRound(workspace.db, params.id!, line(body.name), checkStage(line(body.stage)));
+    return positionDetail(workspace.db, params.id!);
+  });
+  router.on("PUT /api/positions/:id/rounds/order", async ({ params, json }) => {
+    orderRounds(workspace.db, params.id!, strings((await json()).ids));
+    return positionDetail(workspace.db, params.id!);
+  });
+  router.on("POST /api/positions/:id/process", ({ params }) => saveAsCompanyProcess(workspace.db, params.id!));
+  router.on("PATCH /api/rounds/:id", async ({ params, json }) => {
+    const body = await json();
+    updateRound(workspace.db, params.id!, {
+      ...(body.name !== undefined && { name: line(body.name) }),
+      ...(body.stage !== undefined && { stage: checkStage(line(body.stage)) }),
+    });
+    return positionDetail(workspace.db, positionOfRound(params.id!));
+  });
+  router.on("DELETE /api/rounds/:id", ({ params }) => {
+    const positionId = positionOfRound(params.id!);
+    removeRound(workspace.db, params.id!);
+    return positionDetail(workspace.db, positionId);
+  });
+  router.on("PUT /api/rounds/:id/questions/:question", ({ params }) => {
+    linkQuestion(workspace.db, params.id!, params.question!);
+    return positionDetail(workspace.db, positionOfRound(params.id!));
+  });
+  router.on("DELETE /api/rounds/:id/questions/:question", ({ params }) => {
+    unlinkQuestion(workspace.db, params.id!, params.question!);
+    return positionDetail(workspace.db, positionOfRound(params.id!));
+  });
+  router.on("PUT /api/rounds/:id/questions/:question/practiced", async ({ params, json }) => {
+    setPracticed(workspace.db, params.id!, params.question!, (await json()).practiced === true);
+    return positionDetail(workspace.db, positionOfRound(params.id!));
+  });
+  router.on("PUT /api/positions/:id/notes/:question", async ({ params, json }) => {
+    saveNote(workspace.db, params.id!, params.question!, str((await json()).body));
+  });
+
+  // Questions
+  const questionInput = async (json: () => Promise<Record<string, unknown>>): Promise<QuestionInput> => {
+    const body = await json();
+    return { prompt: str(body.prompt, 4_000), roles: strings(body.roles ?? []), topics: strings(body.topics ?? []), stages: strings(body.stages ?? []) };
+  };
+  router.on("GET /api/questions", () => listQuestions(workspace.db));
+  router.on("POST /api/questions", async ({ json }) => questionDetail(workspace.db, addQuestion(workspace.db, await questionInput(json))));
+  router.on("GET /api/questions/:id", ({ params }) => questionDetail(workspace.db, params.id!));
+  router.on("PUT /api/questions/:id", async ({ params, json }) => {
+    updateQuestion(workspace.db, params.id!, await questionInput(json));
+    return questionDetail(workspace.db, params.id!);
+  });
+  router.on("DELETE /api/questions/:id", ({ params }) => removeQuestion(workspace.db, params.id!));
+  router.on("PUT /api/questions/:id/answer", async ({ params, json }) => saveAnswer(workspace.db, params.id!, str((await json()).body)));
+  router.on("GET /api/questions/:id/diagram", ({ params, res }) => {
+    const scene = readDiagram(workspace.db, params.id!);
+    res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
+    res.end(scene ?? "null");
+  });
+  router.on("PUT /api/questions/:id/diagram", async ({ params, json }) => saveDiagram(workspace.db, params.id!, await json(40 * MB)));
+
+  // Public catalog: one download, nothing sent
+  router.on("POST /api/catalog/refresh", async () => {
+    let catalog;
+    try {
+      catalog = parseCatalog(await client.json(PUBLIC_CATALOG_URL, { fresh: true }));
+    } catch {
+      throw new AppError(502, "The published catalog could not be read. The questions already on this computer still work.");
+    }
+    return { ...syncCatalog(workspace.db, catalog), version: catalogVersion(workspace.db) };
+  });
+
+  // Openings
+  router.on("GET /api/sources", () => listSources(workspace.db).map(({ token: _, ...source }) => source));
+  router.on("POST /api/sources", async ({ json }) => addBoard(workspace.db, client, line((await json()).url)));
+  router.on("PUT /api/sources/:id", async ({ params, json }) => setSourceEnabled(workspace.db, params.id!, (await json()).enabled === true));
+  router.on("DELETE /api/sources/:id", ({ params }) => removeSource(workspace.db, params.id!));
+  router.on("POST /api/search", async ({ json }) => {
+    const body = await json();
+    const query: SearchQuery = { role: line(body.role), location: line(body.location), keywords: line(body.keywords) };
+    return searches.start(database, query);
+  });
+  router.on("GET /api/search/:id", ({ params }) => searches.get(params.id!));
+  router.on("GET /api/postings", () => listPostings(workspace.db));
+  router.on("GET /api/postings/:id", ({ params }) => postingDetail(workspace.db, params.id!));
+  router.on("POST /api/postings/:id/check", ({ params }) => checkPosting(database, client, params.id!));
+  router.on("POST /api/postings/url", async ({ json }) => addPostingByUrl(database, client, line((await json()).url)));
+  router.on("POST /api/postings/paste", async ({ json }) => {
+    const body = await json();
+    const id = addPastedPosting(workspace.db, {
+      company: line(body.company), title: line(body.title), location: line(body.location), url: line(body.url), description: str(body.description),
+    });
+    return postingDetail(workspace.db, id);
+  });
+  router.on("POST /api/postings/triage", async ({ json }) => {
+    const body = await json();
+    const ids = strings(body.ids);
+    const triage = line(body.triage) as Triage;
+    if (!["new", "reviewing", "interested", "dismissed"].includes(triage)) throw new AppError(400, "The request could not be read.");
+    if (triage !== "interested") {
+      setTriage(workspace.db, ids, triage);
+      return { positions: [] };
+    }
+    const positions: string[] = [];
+    for (const id of ids) {
+      const posting = postingRow(workspace.db, id);
+      // The position keeps its own copy of the description, so fetch one that a search left out.
+      if (posting.description === "" && posting.url) await checkPosting(database, client, id);
+      positions.push(markInterested(workspace.db, id));
+    }
+    return { positions };
+  });
+
+  // Résumés
+  router.on("GET /api/resumes", () => listResumes(workspace.db));
+  router.on("POST /api/resumes", async ({ json }) => {
+    const body = await json();
+    const id = createResume(workspace.db, { name: line(body.name), body: str(body.body), fileId: line(body.fileId) || null, note: line(body.note) });
+    return { versionId: id };
+  });
+  router.on("POST /api/resumes/import", async ({ req, bytes }) => {
+    const pdf = await bytes(25 * MB);
+    const { text, pages } = await readResumePdf(pdf);
+    const name = decodeURIComponent(String(req.headers["x-file-name"] ?? "Imported résumé.pdf"));
+    return { text, pages, name, fileId: storePdf(workspace.db, name, pdf) };
+  });
+  router.on("PATCH /api/resumes/:id", async ({ params, json }) => renameResume(workspace.db, params.id!, line((await json()).name)));
+  router.on("POST /api/resumes/:id/versions", async ({ params, json }) => {
+    const body = await json();
+    return { versionId: addVersion(workspace.db, params.id!, { body: str(body.body), parentId: line(body.parentId) || null, note: line(body.note) }) };
+  });
+  router.on("GET /api/versions/:id", ({ params }) => {
+    const row = versionRow(workspace.db, params.id!);
+    return { id: row.id, label: versionLabel(workspace.db, row.id), body: row.body, createdAt: row.created_at };
+  });
+  router.on("GET /api/versions/:id/pdf", async ({ params, req, res }) => {
+    const pdf = await versionPdf(versionRow(workspace.db, params.id!));
+    sendFile(res, { ...pdf, mime: "application/pdf" }, !req.url!.endsWith("?view"));
+  });
+  router.on("POST /api/positions/:id/tailored", async ({ params, json }) => {
+    const body = await json();
+    const versionId = saveTailored(workspace.db, positionRow(workspace.db, params.id!), {
+      body: str(body.body), parentId: line(body.parentId), note: line(body.note),
+    });
+    return { versionId };
+  });
+  router.on("GET /api/files/:id", ({ params, req, res }) => sendFile(res, readFile(workspace.db, params.id!), !req.url!.endsWith("?view")));
+  router.on("POST /api/files", async ({ req, bytes }) => {
+    const name = decodeURIComponent(String(req.headers["x-file-name"] ?? "document.pdf"));
+    return { fileId: storePdf(workspace.db, name, await bytes(25 * MB)), name };
+  });
+  router.on("POST /api/positions/:id/submissions", async ({ params, json }) => {
+    const body = await json();
+    await recordSubmission(database, params.id!, {
+      resumeVersionId: line(body.resumeVersionId) || null, fileId: line(body.fileId) || null, submittedOn: line(body.submittedOn), note: line(body.note),
+    });
+    return positionDetail(workspace.db, params.id!);
+  });
+
+  // Match
+  router.on("GET /api/positions/:id/criteria/draft", ({ params }) => draftCriteria(positionRow(workspace.db, params.id!).description));
+  router.on("PUT /api/positions/:id/criteria", async ({ params, json }) => {
+    const body = await json<{ criteria: { name: unknown; detail: unknown; weight: unknown }[] }>();
+    saveCriteria(workspace.db, params.id!, body.criteria.map((c) => ({ name: line(c.name), detail: line(c.detail), weight: Number(c.weight) })));
+    return positionDetail(workspace.db, params.id!);
+  });
+  router.on("POST /api/positions/:id/reviews", async ({ params, json }) => {
+    const body = await json<{ resumeVersionId: unknown; assessments: Record<string, unknown>[] }>();
+    const assessments: Assessment[] = body.assessments.map((a) => ({
+      criterionId: line(a.criterionId), points: Number(a.points), evidence: strings(a.evidence), gap: line(a.gap),
+    }));
+    saveReview(workspace.db, params.id!, { resumeVersionId: line(body.resumeVersionId), assessments, method: "manual", model: null, prompt: null });
+    return positionDetail(workspace.db, params.id!);
+  });
+  router.on("POST /api/positions/:id/reviews/local", async ({ params, json }) => {
+    const body = await json();
+    const position = positionRow(workspace.db, params.id!);
+    const version = versionRow(workspace.db, line(body.resumeVersionId));
+    const instruction = str(body.instruction, 4_000).trim();
+    const criteria = readCriteria(workspace.db, position.id);
+    if (criteria.length === 0) throw new AppError(400, "Add at least one criterion before scoring.");
+    const { model: name, assessments } = await model().assess({
+      resume: version.body, title: `${position.title}, ${position.company}`, description: position.description, criteria, instruction,
+    });
+    saveReview(workspace.db, position.id, { resumeVersionId: version.id, assessments, method: "local-ai", model: name, prompt: instruction });
+    return positionDetail(workspace.db, position.id);
+  });
+
+  // Local model
+  router.on("GET /api/ai", () => model().status());
+  router.on("PUT /api/ai", async ({ json }) => {
+    const body = await json();
+    const port = Number(body.port);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new AppError(400, "Enter a port between 1 and 65535.");
+    setMeta(workspace.db, "ai_port", String(port));
+    if (line(body.model)) setMeta(workspace.db, "ai_model", line(body.model));
+    return model().status();
+  });
+  router.on("POST /api/ai/edits", async ({ json }) => {
+    const body = await json();
+    const position = line(body.positionId) ? positionRow(workspace.db, line(body.positionId)) : null;
+    const instruction = str(body.instruction, 4_000).trim();
+    if (!instruction) throw new AppError(400, "Say what the edits should do.");
+    return model().suggestEdits({
+      resume: str(body.resume), instruction,
+      title: position ? `${position.title}, ${position.company}` : "", description: position?.description ?? "",
+    });
+  });
+  router.on("GET /api/prompts", () => all<Prompt>(workspace.db, "SELECT * FROM prompts ORDER BY rowid"));
+  router.on("POST /api/prompts", async ({ json }) => {
+    const body = await json();
+    const kind = line(body.kind);
+    if ((kind !== "match" && kind !== "edit") || !line(body.name) || !str(body.body, 4_000).trim()) {
+      throw new AppError(400, "Give the prompt a name and say what it should do.");
+    }
+    const id = newId();
+    run(workspace.db, "INSERT INTO prompts (id, kind, name, body) VALUES (?, ?, ?, ?)", id, kind, line(body.name), str(body.body).trim());
+    return { id };
+  });
+  router.on("DELETE /api/prompts/:id", ({ params }) => {
+    if (run(workspace.db, "DELETE FROM prompts WHERE id = ?", params.id!) === 0) throw notFound("This prompt");
+  });
+
+  // Backup and restore
+  router.on("GET /api/backup", async ({ res }) => {
+    const path = workspace.backup();
+    const copy = await open(path);
+    // The open handle still reads it, so an interrupted download cannot leave a private copy behind.
+    rmSync(path);
+    const day = new Date().toLocaleDateString("sv-SE");
+    res.writeHead(200, {
+      "content-type": "application/octet-stream",
+      "content-length": (await copy.stat()).size,
+      "content-disposition": `attachment; filename="roundbook-${workspace.profile}-${day}.roundbook-backup"`,
+    });
+    await pipeline(copy.createReadStream(), res);
+  });
+  router.on("POST /api/restore", async ({ req }) => {
+    const upload = join(workspace.dir, `.restore-${newId()}`);
+    try {
+      let size = 0;
+      const limit = new Transform({
+        transform(chunk: Buffer, _encoding, done) {
+          size += chunk.length;
+          done(size > 2048 * MB ? new AppError(413, "That backup is larger than the 2 GB limit.") : null, chunk);
+        },
+      });
+      await pipeline(req, limit, createWriteStream(upload, { mode: 0o600 }));
+      return workspace.restore(upload);
+    } finally {
+      rmSync(upload, { force: true });
+    }
+  });
+
+  const server = createServer((req, res) => {
+    commonHeaders(res);
+    const { port } = server.address() as { port: number };
+    const refused = refusal(req, port);
+    if (refused) {
+      send(res, 403, { error: refused });
+      return;
+    }
+    const answer = async () => {
+      if (req.url!.startsWith("/api/")) await router.handle(req, res);
+      else if (req.method === "GET" || req.method === "HEAD") sendStatic(res, UI_DIR, req.url!);
+      else throw new AppError(405, "There is nothing at this address.");
+    };
+    answer().catch((error: unknown) => {
+      const left = (error as NodeJS.ErrnoException).code === "ERR_STREAM_PREMATURE_CLOSE";
+      if (!(error instanceof AppError) && !left) console.error(error);
+      if (res.headersSent) res.destroy();
+      else send(res, error instanceof AppError ? error.status : 500, {
+        error: error instanceof AppError ? error.message : "Roundbook could not finish that. Your saved work is unchanged.",
+      });
+    });
+  });
+  return server;
+}
+
+/** Listens on the loopback address only; other computers cannot connect. */
+export function listen(server: Server, port: number): Promise<number> {
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, "127.0.0.1", () => {
+      server.off("error", reject);
+      resolve((server.address() as { port: number }).port);
+    });
+  });
+}

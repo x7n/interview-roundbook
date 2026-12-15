@@ -1,0 +1,1571 @@
+{
+  "format": 1,
+  "version": 1,
+  "questions": [
+    {
+      "id": "behavioral-disagreement",
+      "prompt": "Describe a disagreement with a colleague about the right approach. How was it settled?",
+      "roles": [
+        "Any role"
+      ],
+      "topics": [
+        "conflict",
+        "collaboration"
+      ],
+      "stages": [
+        "behavioral"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "behavioral-mistake",
+      "prompt": "Tell me about a mistake that affected other people. What did you do next?",
+      "roles": [
+        "Any role"
+      ],
+      "topics": [
+        "accountability"
+      ],
+      "stages": [
+        "behavioral"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "behavioral-unclear-goal",
+      "prompt": "Describe a time the goal was unclear. How did you decide what to do first?",
+      "roles": [
+        "Any role"
+      ],
+      "topics": [
+        "ambiguity"
+      ],
+      "stages": [
+        "behavioral"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "behavioral-hard-feedback",
+      "prompt": "What is the hardest feedback you have received, and what did you change?",
+      "roles": [
+        "Any role"
+      ],
+      "topics": [
+        "growth"
+      ],
+      "stages": [
+        "behavioral"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "behavioral-said-no",
+      "prompt": "Describe a time you said no to a request from someone senior.",
+      "roles": [
+        "Any role"
+      ],
+      "topics": [
+        "judgment",
+        "communication"
+      ],
+      "stages": [
+        "behavioral"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "behavioral-helped-teammate",
+      "prompt": "Describe how you helped a teammate do work they could not do before.",
+      "roles": [
+        "Any role"
+      ],
+      "topics": [
+        "mentoring"
+      ],
+      "stages": [
+        "behavioral"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "behavioral-missed-deadline",
+      "prompt": "Tell me about a deadline you knew you would miss. When did you say so, and to whom?",
+      "roles": [
+        "Any role"
+      ],
+      "topics": [
+        "planning",
+        "communication"
+      ],
+      "stages": [
+        "behavioral"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "behavioral-changed-mind",
+      "prompt": "What is a strongly held opinion about your work that you changed, and what changed it?",
+      "roles": [
+        "Any role"
+      ],
+      "topics": [
+        "learning"
+      ],
+      "stages": [
+        "behavioral"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "behavioral-without-authority",
+      "prompt": "Describe a result you achieved through people who did not report to you.",
+      "roles": [
+        "Any role"
+      ],
+      "topics": [
+        "influence"
+      ],
+      "stages": [
+        "behavioral"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "coding-retry-queue",
+      "prompt": "Implement a retry queue that runs each job at most a set number of times and waits longer after each failure.",
+      "roles": [
+        "Backend Engineer",
+        "Platform Engineer",
+        "Software Engineer",
+        "Full-stack Engineer"
+      ],
+      "topics": [
+        "queues",
+        "error handling"
+      ],
+      "stages": [
+        "coding"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "coding-rate-limiter",
+      "prompt": "Write a rate limiter that allows each caller a fixed number of requests in any rolling minute.",
+      "roles": [
+        "Backend Engineer",
+        "Platform Engineer",
+        "Software Engineer",
+        "Full-stack Engineer"
+      ],
+      "topics": [
+        "rate limiting",
+        "data structures"
+      ],
+      "stages": [
+        "coding"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "coding-merge-intervals",
+      "prompt": "Given a list of meetings with start and end times, return the gaps when everyone is free.",
+      "roles": [
+        "Software Engineer",
+        "Backend Engineer",
+        "Frontend Engineer",
+        "Full-stack Engineer",
+        "Mobile Engineer",
+        "Machine Learning Engineer"
+      ],
+      "topics": [
+        "intervals",
+        "sorting"
+      ],
+      "stages": [
+        "coding"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "coding-expiring-cache",
+      "prompt": "Build an in-memory cache whose entries expire after a time limit and whose size never exceeds a maximum.",
+      "roles": [
+        "Backend Engineer",
+        "Platform Engineer",
+        "Software Engineer",
+        "Full-stack Engineer",
+        "Mobile Engineer"
+      ],
+      "topics": [
+        "caching",
+        "data structures"
+      ],
+      "stages": [
+        "coding"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "coding-log-top-errors",
+      "prompt": "Read a log too large for memory and report the ten most frequent error messages.",
+      "roles": [
+        "Backend Engineer",
+        "Data Engineer",
+        "Platform Engineer",
+        "Software Engineer"
+      ],
+      "topics": [
+        "streaming",
+        "counting"
+      ],
+      "stages": [
+        "coding"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "coding-dependency-order",
+      "prompt": "Given tasks and the tasks each one depends on, return an order in which they can run, or report the cycle that prevents it.",
+      "roles": [
+        "Backend Engineer",
+        "Data Engineer",
+        "Platform Engineer",
+        "Software Engineer",
+        "Full-stack Engineer"
+      ],
+      "topics": [
+        "graphs"
+      ],
+      "stages": [
+        "coding"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "coding-typeahead",
+      "prompt": "Build a search box that suggests results as someone types and never shows an answer to an older query.",
+      "roles": [
+        "Frontend Engineer",
+        "Full-stack Engineer",
+        "Mobile Engineer"
+      ],
+      "topics": [
+        "async",
+        "user interface"
+      ],
+      "stages": [
+        "coding"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "coding-undo-redo",
+      "prompt": "Add undo and redo to a small text or drawing editor.",
+      "roles": [
+        "Frontend Engineer",
+        "Full-stack Engineer",
+        "Mobile Engineer",
+        "Software Engineer"
+      ],
+      "topics": [
+        "state",
+        "data structures"
+      ],
+      "stages": [
+        "coding"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "coding-virtual-list",
+      "prompt": "Render a list of fifty thousand rows that stays smooth while scrolling.",
+      "roles": [
+        "Frontend Engineer",
+        "Full-stack Engineer",
+        "Mobile Engineer"
+      ],
+      "topics": [
+        "performance",
+        "user interface"
+      ],
+      "stages": [
+        "coding"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "coding-sessionize-events",
+      "prompt": "Group a stream of user events into sessions that end after thirty minutes without activity.",
+      "roles": [
+        "Data Engineer",
+        "Machine Learning Engineer",
+        "Data Scientist",
+        "Backend Engineer"
+      ],
+      "topics": [
+        "streaming",
+        "time windows"
+      ],
+      "stages": [
+        "coding"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "coding-dedupe-records",
+      "prompt": "Two data sources describe the same customers with small differences. Match the records and explain which matches you are unsure of.",
+      "roles": [
+        "Data Engineer",
+        "Data Scientist",
+        "Machine Learning Engineer"
+      ],
+      "topics": [
+        "data quality",
+        "matching"
+      ],
+      "stages": [
+        "coding"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "coding-offline-sync",
+      "prompt": "Write the logic that queues changes while a phone is offline and applies them when it reconnects.",
+      "roles": [
+        "Mobile Engineer"
+      ],
+      "topics": [
+        "offline",
+        "conflicts"
+      ],
+      "stages": [
+        "coding"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "data-event-stream-model",
+      "prompt": "Design the model for an event stream that analysts and product features both read.",
+      "roles": [
+        "Data Engineer",
+        "Machine Learning Engineer",
+        "Data Scientist"
+      ],
+      "topics": [
+        "events",
+        "schemas"
+      ],
+      "stages": [
+        "data-modeling"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "data-late-arrivals",
+      "prompt": "Daily totals change when records arrive late. Design tables and jobs that keep reports correct.",
+      "roles": [
+        "Data Engineer",
+        "Data Scientist"
+      ],
+      "topics": [
+        "pipelines",
+        "corrections"
+      ],
+      "stages": [
+        "data-modeling"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "data-slowly-changing",
+      "prompt": "Customers change plans and addresses. Model the history so any past report can be reproduced.",
+      "roles": [
+        "Data Engineer",
+        "Data Scientist",
+        "Backend Engineer"
+      ],
+      "topics": [
+        "history",
+        "warehousing"
+      ],
+      "stages": [
+        "data-modeling"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "data-metric-definition",
+      "prompt": "Two teams report different numbers of active users. Design one definition and the model behind it.",
+      "roles": [
+        "Data Engineer",
+        "Data Scientist",
+        "Product Manager"
+      ],
+      "topics": [
+        "metrics",
+        "governance"
+      ],
+      "stages": [
+        "data-modeling"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "data-booking-schema",
+      "prompt": "Design the database for a booking product in which two people must never hold the same slot.",
+      "roles": [
+        "Backend Engineer",
+        "Data Engineer",
+        "Software Engineer",
+        "Full-stack Engineer"
+      ],
+      "topics": [
+        "constraints",
+        "transactions"
+      ],
+      "stages": [
+        "data-modeling"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "data-pipeline-quality",
+      "prompt": "Design the checks that stop bad data from reaching a finance report.",
+      "roles": [
+        "Data Engineer"
+      ],
+      "topics": [
+        "data quality",
+        "monitoring"
+      ],
+      "stages": [
+        "data-modeling"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "final-first-ninety-days",
+      "prompt": "What would you want to learn and deliver in your first ninety days here?",
+      "roles": [
+        "Any role"
+      ],
+      "topics": [
+        "planning",
+        "motivation"
+      ],
+      "stages": [
+        "final"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "final-questions-for-us",
+      "prompt": "Which three questions would you ask this team before accepting an offer?",
+      "roles": [
+        "Any role"
+      ],
+      "topics": [
+        "decision making"
+      ],
+      "stages": [
+        "final"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "final-best-environment",
+      "prompt": "Describe the working conditions in which you do your best work, and the ones in which you do not.",
+      "roles": [
+        "Any role"
+      ],
+      "topics": [
+        "self-awareness"
+      ],
+      "stages": [
+        "final"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "presentation-past-work",
+      "prompt": "Present one piece of work in fifteen minutes: the problem, your part in it, the result and what you learned.",
+      "roles": [
+        "Any role"
+      ],
+      "topics": [
+        "communication",
+        "storytelling"
+      ],
+      "stages": [
+        "presentation"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "presentation-portfolio-choice",
+      "prompt": "Which project in your portfolio shows how you make decisions, and why that one?",
+      "roles": [
+        "Product Designer"
+      ],
+      "topics": [
+        "portfolio"
+      ],
+      "stages": [
+        "presentation"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "depth-data-quality-issue",
+      "prompt": "Describe a data-quality issue you found, how you traced it, and what prevents it now.",
+      "roles": [
+        "Data Engineer",
+        "Data Scientist",
+        "Machine Learning Engineer"
+      ],
+      "topics": [
+        "data quality",
+        "debugging"
+      ],
+      "stages": [
+        "role-depth"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "depth-production-incident",
+      "prompt": "Walk through a production incident you handled, from the first signal to the lasting fix.",
+      "roles": [
+        "Backend Engineer",
+        "Platform Engineer",
+        "Software Engineer",
+        "Full-stack Engineer",
+        "Data Engineer"
+      ],
+      "topics": [
+        "incidents",
+        "debugging"
+      ],
+      "stages": [
+        "role-depth"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "depth-slow-endpoint",
+      "prompt": "An endpoint became three times slower last week. How do you find out why?",
+      "roles": [
+        "Backend Engineer",
+        "Platform Engineer",
+        "Software Engineer",
+        "Full-stack Engineer"
+      ],
+      "topics": [
+        "performance",
+        "debugging"
+      ],
+      "stages": [
+        "role-depth"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "depth-accessibility",
+      "prompt": "How do you make sure a new interface works with a keyboard and a screen reader?",
+      "roles": [
+        "Frontend Engineer",
+        "Full-stack Engineer",
+        "Mobile Engineer",
+        "Product Designer"
+      ],
+      "topics": [
+        "accessibility"
+      ],
+      "stages": [
+        "role-depth"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "depth-page-performance",
+      "prompt": "A page feels slow to customers but looks fast in your tests. What do you measure first?",
+      "roles": [
+        "Frontend Engineer",
+        "Full-stack Engineer"
+      ],
+      "topics": [
+        "performance",
+        "measurement"
+      ],
+      "stages": [
+        "role-depth"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "depth-app-crash",
+      "prompt": "Crash reports rise after a release and you cannot reproduce the crash. What do you do?",
+      "roles": [
+        "Mobile Engineer"
+      ],
+      "topics": [
+        "debugging",
+        "releases"
+      ],
+      "stages": [
+        "role-depth"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "depth-experiment-reading",
+      "prompt": "An experiment shows a gain in clicks and a loss in repeat visits. What do you recommend?",
+      "roles": [
+        "Data Scientist",
+        "Product Manager",
+        "Machine Learning Engineer"
+      ],
+      "topics": [
+        "experiments",
+        "judgment"
+      ],
+      "stages": [
+        "role-depth"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "depth-offline-online-gap",
+      "prompt": "A model scores better offline and worse in production. List the causes you would check, in order.",
+      "roles": [
+        "Machine Learning Engineer",
+        "Data Scientist"
+      ],
+      "topics": [
+        "evaluation",
+        "debugging"
+      ],
+      "stages": [
+        "role-depth"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "depth-cost-reduction",
+      "prompt": "Infrastructure cost doubled while traffic grew by a fifth. Where do you look?",
+      "roles": [
+        "Platform Engineer",
+        "Data Engineer",
+        "Engineering Manager"
+      ],
+      "topics": [
+        "cost",
+        "capacity"
+      ],
+      "stages": [
+        "role-depth"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "depth-prioritize-requests",
+      "prompt": "Five customers ask for five different features. How do you decide what to build next?",
+      "roles": [
+        "Product Manager",
+        "Product Designer"
+      ],
+      "topics": [
+        "prioritization",
+        "discovery"
+      ],
+      "stages": [
+        "role-depth"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "depth-product-you-would-change",
+      "prompt": "Pick a product you use every week. What would you change first, and how would you know it worked?",
+      "roles": [
+        "Product Manager",
+        "Product Designer"
+      ],
+      "topics": [
+        "product sense",
+        "metrics"
+      ],
+      "stages": [
+        "role-depth"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "depth-underperformance",
+      "prompt": "Someone on your team has missed expectations for two months. What do you do, and in what order?",
+      "roles": [
+        "Engineering Manager"
+      ],
+      "topics": [
+        "coaching",
+        "feedback"
+      ],
+      "stages": [
+        "role-depth"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "depth-team-planning",
+      "prompt": "Your team has three commitments and capacity for two. How do you handle the next planning meeting?",
+      "roles": [
+        "Engineering Manager",
+        "Product Manager"
+      ],
+      "topics": [
+        "planning",
+        "trade-offs"
+      ],
+      "stages": [
+        "role-depth"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "depth-hiring-bar",
+      "prompt": "How do you decide whether to hire a candidate the interviewers disagree about?",
+      "roles": [
+        "Engineering Manager"
+      ],
+      "topics": [
+        "hiring",
+        "judgment"
+      ],
+      "stages": [
+        "role-depth"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "depth-design-critique",
+      "prompt": "Show a design you changed after feedback. What did the first version get wrong?",
+      "roles": [
+        "Product Designer"
+      ],
+      "topics": [
+        "critique",
+        "iteration"
+      ],
+      "stages": [
+        "role-depth"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "screen-owned-project",
+      "prompt": "Describe a project you owned from the first decision to the result.",
+      "roles": [
+        "Any role"
+      ],
+      "topics": [
+        "ownership"
+      ],
+      "stages": [
+        "screen"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "screen-why-this-role",
+      "prompt": "Which part of this role matches work you have already done, and which part would be new to you?",
+      "roles": [
+        "Any role"
+      ],
+      "topics": [
+        "motivation"
+      ],
+      "stages": [
+        "screen"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "screen-recent-impact",
+      "prompt": "What changed for users or for your team because of your most recent piece of work?",
+      "roles": [
+        "Any role"
+      ],
+      "topics": [
+        "impact"
+      ],
+      "stages": [
+        "screen"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "screen-reason-for-moving",
+      "prompt": "What are you looking for in your next role that your current one does not offer?",
+      "roles": [
+        "Any role"
+      ],
+      "topics": [
+        "motivation"
+      ],
+      "stages": [
+        "screen"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "screen-explain-simply",
+      "prompt": "Explain the most technical thing you worked on this year to someone outside your field.",
+      "roles": [
+        "Any role"
+      ],
+      "topics": [
+        "communication"
+      ],
+      "stages": [
+        "screen"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "screen-team-shape",
+      "prompt": "Describe the size and shape of your last team and the part you were responsible for.",
+      "roles": [
+        "Any role"
+      ],
+      "topics": [
+        "collaboration"
+      ],
+      "stages": [
+        "screen"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "design-webhook-delivery",
+      "prompt": "Design a webhook delivery service.",
+      "roles": [
+        "Backend Engineer",
+        "Platform Engineer",
+        "Software Engineer",
+        "Full-stack Engineer"
+      ],
+      "topics": [
+        "queues",
+        "reliability",
+        "retries"
+      ],
+      "stages": [
+        "system-design"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "design-notification-service",
+      "prompt": "Design a service that sends email, text and push notifications and respects each person's preferences.",
+      "roles": [
+        "Backend Engineer",
+        "Software Engineer",
+        "Full-stack Engineer",
+        "Mobile Engineer"
+      ],
+      "topics": [
+        "queues",
+        "preferences"
+      ],
+      "stages": [
+        "system-design"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "design-job-scheduler",
+      "prompt": "Design a scheduler that runs millions of delayed and recurring jobs on time.",
+      "roles": [
+        "Backend Engineer",
+        "Platform Engineer",
+        "Software Engineer"
+      ],
+      "topics": [
+        "scheduling",
+        "reliability"
+      ],
+      "stages": [
+        "system-design"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "design-file-storage",
+      "prompt": "Design a service for uploading, sharing and versioning large files.",
+      "roles": [
+        "Backend Engineer",
+        "Platform Engineer",
+        "Software Engineer",
+        "Full-stack Engineer"
+      ],
+      "topics": [
+        "storage",
+        "permissions"
+      ],
+      "stages": [
+        "system-design"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "design-rate-limited-api",
+      "prompt": "Design the request limits for a public API used by customers of very different sizes.",
+      "roles": [
+        "Backend Engineer",
+        "Platform Engineer",
+        "Software Engineer"
+      ],
+      "topics": [
+        "rate limiting",
+        "fairness"
+      ],
+      "stages": [
+        "system-design"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "design-payment-ledger",
+      "prompt": "Design the ledger behind a payments product, where a lost or repeated entry costs money.",
+      "roles": [
+        "Backend Engineer",
+        "Software Engineer"
+      ],
+      "topics": [
+        "consistency",
+        "idempotency"
+      ],
+      "stages": [
+        "system-design"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "design-activity-feed",
+      "prompt": "Design an activity feed for a product in which some accounts have millions of followers.",
+      "roles": [
+        "Backend Engineer",
+        "Software Engineer",
+        "Full-stack Engineer",
+        "Mobile Engineer"
+      ],
+      "topics": [
+        "fan-out",
+        "caching"
+      ],
+      "stages": [
+        "system-design"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "design-collaborative-editor",
+      "prompt": "Design a document editor that several people can type in at once.",
+      "roles": [
+        "Frontend Engineer",
+        "Full-stack Engineer",
+        "Backend Engineer",
+        "Software Engineer"
+      ],
+      "topics": [
+        "real time",
+        "conflicts"
+      ],
+      "stages": [
+        "system-design"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "design-search-catalog",
+      "prompt": "Design search for an online shop with frequent price and stock changes.",
+      "roles": [
+        "Backend Engineer",
+        "Software Engineer",
+        "Data Engineer",
+        "Machine Learning Engineer"
+      ],
+      "topics": [
+        "indexing",
+        "freshness"
+      ],
+      "stages": [
+        "system-design"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "design-deploy-pipeline",
+      "prompt": "Design a deployment pipeline that can release a change to a small share of traffic and roll it back.",
+      "roles": [
+        "Platform Engineer",
+        "Backend Engineer"
+      ],
+      "topics": [
+        "deployment",
+        "observability"
+      ],
+      "stages": [
+        "system-design"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "design-metrics-platform",
+      "prompt": "Design a platform that collects metrics from thousands of services and raises alerts.",
+      "roles": [
+        "Platform Engineer",
+        "Data Engineer"
+      ],
+      "topics": [
+        "observability",
+        "time series"
+      ],
+      "stages": [
+        "system-design"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "design-multi-region",
+      "prompt": "A service runs in one region. Plan how it would keep working if that region failed.",
+      "roles": [
+        "Platform Engineer",
+        "Backend Engineer"
+      ],
+      "topics": [
+        "availability",
+        "replication"
+      ],
+      "stages": [
+        "system-design"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "design-secrets-management",
+      "prompt": "Design how services receive, rotate and lose access to secrets.",
+      "roles": [
+        "Platform Engineer"
+      ],
+      "topics": [
+        "security",
+        "rotation"
+      ],
+      "stages": [
+        "system-design"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "design-recommendation-service",
+      "prompt": "Design a recommendation service from training data to the request that shows a result.",
+      "roles": [
+        "Machine Learning Engineer",
+        "Data Scientist",
+        "Backend Engineer"
+      ],
+      "topics": [
+        "ranking",
+        "serving"
+      ],
+      "stages": [
+        "system-design"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "design-model-rollout",
+      "prompt": "Design the process for replacing a model in production without making results worse for anyone.",
+      "roles": [
+        "Machine Learning Engineer",
+        "Platform Engineer"
+      ],
+      "topics": [
+        "evaluation",
+        "deployment"
+      ],
+      "stages": [
+        "system-design"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "design-retrieval-assistant",
+      "prompt": "Design an assistant that answers questions from a company's documents and shows its sources.",
+      "roles": [
+        "Machine Learning Engineer",
+        "Backend Engineer",
+        "Software Engineer"
+      ],
+      "topics": [
+        "retrieval",
+        "evaluation"
+      ],
+      "stages": [
+        "system-design"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "design-component-library",
+      "prompt": "Design a component library shared by five product teams.",
+      "roles": [
+        "Frontend Engineer",
+        "Full-stack Engineer",
+        "Product Designer"
+      ],
+      "topics": [
+        "interfaces",
+        "versioning"
+      ],
+      "stages": [
+        "system-design"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "design-image-feed-mobile",
+      "prompt": "Design an image feed for a phone on a slow and unreliable connection.",
+      "roles": [
+        "Mobile Engineer",
+        "Frontend Engineer"
+      ],
+      "topics": [
+        "caching",
+        "networking"
+      ],
+      "stages": [
+        "system-design"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "design-team-migration",
+      "prompt": "Plan the move from one large application to services while the team keeps shipping.",
+      "roles": [
+        "Engineering Manager",
+        "Backend Engineer",
+        "Platform Engineer"
+      ],
+      "topics": [
+        "migration",
+        "planning"
+      ],
+      "stages": [
+        "system-design"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "takehome-review-plan",
+      "prompt": "You have four hours for a take-home project. How do you decide what to build, test and leave out?",
+      "roles": [
+        "Any role"
+      ],
+      "topics": [
+        "scope",
+        "planning"
+      ],
+      "stages": [
+        "take-home"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    },
+    {
+      "id": "takehome-walkthrough",
+      "prompt": "Walk through a project you built alone. Which decision would you change with another week?",
+      "roles": [
+        "Any role"
+      ],
+      "topics": [
+        "trade-offs",
+        "communication"
+      ],
+      "stages": [
+        "take-home"
+      ],
+      "source": {
+        "kind": "original",
+        "name": "Interview Roundbook"
+      },
+      "license": "CC0-1.0",
+      "companies": []
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+node_modules/
+dist/
+test-results/
+playwright-report/
+
+# Private work never belongs in this repository. scripts/check-public.ts
+# enforces the same rule on what is already tracked.
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.roundbook-backup
+*.pdf
+*.excalidraw
+profiles/
+.env*
+.DS_Store

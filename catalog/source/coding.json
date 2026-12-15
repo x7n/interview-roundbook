@@ -1,0 +1,93 @@
+{
+  "license": "CC0-1.0",
+  "source": {
+    "kind": "original",
+    "name": "Interview Roundbook"
+  },
+  "questions": [
+    {
+      "id": "coding-retry-queue",
+      "prompt": "Implement a retry queue that runs each job at most a set number of times and waits longer after each failure.",
+      "roles": ["Backend Engineer", "Platform Engineer", "Software Engineer", "Full-stack Engineer"],
+      "topics": ["queues", "error handling"],
+      "stages": ["coding"]
+    },
+    {
+      "id": "coding-rate-limiter",
+      "prompt": "Write a rate limiter that allows each caller a fixed number of requests in any rolling minute.",
+      "roles": ["Backend Engineer", "Platform Engineer", "Software Engineer", "Full-stack Engineer"],
+      "topics": ["rate limiting", "data structures"],
+      "stages": ["coding"]
+    },
+    {
+      "id": "coding-merge-intervals",
+      "prompt": "Given a list of meetings with start and end times, return the gaps when everyone is free.",
+      "roles": ["Software Engineer", "Backend Engineer", "Frontend Engineer", "Full-stack Engineer", "Mobile Engineer", "Machine Learning Engineer"],
+      "topics": ["intervals", "sorting"],
+      "stages": ["coding"]
+    },
+    {
+      "id": "coding-expiring-cache",
+      "prompt": "Build an in-memory cache whose entries expire after a time limit and whose size never exceeds a maximum.",
+      "roles": ["Backend Engineer", "Platform Engineer", "Software Engineer", "Full-stack Engineer", "Mobile Engineer"],
+      "topics": ["caching", "data structures"],
+      "stages": ["coding"]
+    },
+    {
+      "id": "coding-log-top-errors",
+      "prompt": "Read a log too large for memory and report the ten most frequent error messages.",
+      "roles": ["Backend Engineer", "Data Engineer", "Platform Engineer", "Software Engineer"],
+      "topics": ["streaming", "counting"],
+      "stages": ["coding"]
+    },
+    {
+      "id": "coding-dependency-order",
+      "prompt": "Given tasks and the tasks each one depends on, return an order in which they can run, or report the cycle that prevents it.",
+      "roles": ["Backend Engineer", "Data Engineer", "Platform Engineer", "Software Engineer", "Full-stack Engineer"],
+      "topics": ["graphs"],
+      "stages": ["coding"]
+    },
+    {
+      "id": "coding-typeahead",
+      "prompt": "Build a search box that suggests results as someone types and never shows an answer to an older query.",
+      "roles": ["Frontend Engineer", "Full-stack Engineer", "Mobile Engineer"],
+      "topics": ["async", "user interface"],
+      "stages": ["coding"]
+    },
+    {
+      "id": "coding-undo-redo",
+      "prompt": "Add undo and redo to a small text or drawing editor.",
+      "roles": ["Frontend Engineer", "Full-stack Engineer", "Mobile Engineer", "Software Engineer"],
+      "topics": ["state", "data structures"],
+      "stages": ["coding"]
+    },
+    {
+      "id": "coding-virtual-list",
+      "prompt": "Render a list of fifty thousand rows that stays smooth while scrolling.",
+      "roles": ["Frontend Engineer", "Full-stack Engineer", "Mobile Engineer"],
+      "topics": ["performance", "user interface"],
+      "stages": ["coding"]
+    },
+    {
+      "id": "coding-sessionize-events",
+      "prompt": "Group a stream of user events into sessions that end after thirty minutes without activity.",
+      "roles": ["Data Engineer", "Machine Learning Engineer", "Data Scientist", "Backend Engineer"],
+      "topics": ["streaming", "time windows"],
+      "stages": ["coding"]
+    },
+    {
+      "id": "coding-dedupe-records",
+      "prompt": "Two data sources describe the same customers with small differences. Match the records and explain which matches you are unsure of.",
+      "roles": ["Data Engineer", "Data Scientist", "Machine Learning Engineer"],
+      "topics": ["data quality", "matching"],
+      "stages": ["coding"]
+    },
+    {
+      "id": "coding-offline-sync",
+      "prompt": "Write the logic that queues changes while a phone is offline and applies them when it reconnects.",
+      "roles": ["Mobile Engineer"],
+      "topics": ["offline", "conflicts"],
+      "stages": ["coding"]
+    }
+  ]
+}

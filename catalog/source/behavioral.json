@@ -1,0 +1,72 @@
+{
+  "license": "CC0-1.0",
+  "source": {
+    "kind": "original",
+    "name": "Interview Roundbook"
+  },
+  "questions": [
+    {
+      "id": "behavioral-disagreement",
+      "prompt": "Describe a disagreement with a colleague about the right approach. How was it settled?",
+      "roles": ["Any role"],
+      "topics": ["conflict", "collaboration"],
+      "stages": ["behavioral"]
+    },
+    {
+      "id": "behavioral-mistake",
+      "prompt": "Tell me about a mistake that affected other people. What did you do next?",
+      "roles": ["Any role"],
+      "topics": ["accountability"],
+      "stages": ["behavioral"]
+    },
+    {
+      "id": "behavioral-unclear-goal",
+      "prompt": "Describe a time the goal was unclear. How did you decide what to do first?",
+      "roles": ["Any role"],
+      "topics": ["ambiguity"],
+      "stages": ["behavioral"]
+    },
+    {
+      "id": "behavioral-hard-feedback",
+      "prompt": "What is the hardest feedback you have received, and what did you change?",
+      "roles": ["Any role"],
+      "topics": ["growth"],
+      "stages": ["behavioral"]
+    },
+    {
+      "id": "behavioral-said-no",
+      "prompt": "Describe a time you said no to a request from someone senior.",
+      "roles": ["Any role"],
+      "topics": ["judgment", "communication"],
+      "stages": ["behavioral"]
+    },
+    {
+      "id": "behavioral-helped-teammate",
+      "prompt": "Describe how you helped a teammate do work they could not do before.",
+      "roles": ["Any role"],
+      "topics": ["mentoring"],
+      "stages": ["behavioral"]
+    },
+    {
+      "id": "behavioral-missed-deadline",
+      "prompt": "Tell me about a deadline you knew you would miss. When did you say so, and to whom?",
+      "roles": ["Any role"],
+      "topics": ["planning", "communication"],
+      "stages": ["behavioral"]
+    },
+    {
+      "id": "behavioral-changed-mind",
+      "prompt": "What is a strongly held opinion about your work that you changed, and what changed it?",
+      "roles": ["Any role"],
+      "topics": ["learning"],
+      "stages": ["behavioral"]
+    },
+    {
+      "id": "behavioral-without-authority",
+      "prompt": "Describe a result you achieved through people who did not report to you.",
+      "roles": ["Any role"],
+      "topics": ["influence"],
+      "stages": ["behavioral"]
+    }
+  ]
+}
