@@ -5,7 +5,7 @@ import { api, sendPdf, useApi } from "./api.ts";
 import { ResumeEditor } from "./ResumeEditor.tsx";
 import { Button, day, Dialog, Failed, Field, useAction, useNotify } from "./ui.tsx";
 
-interface Imported { text: string; pages: number; name: string; fileId: string }
+interface Imported { kind: "pdf" | "markdown"; text: string; pages: number; name: string; fileId: string; notes: string[]; missing: string[] }
 
 export function Resumes({ versionId, go }: { versionId: string | undefined; go: (path: string) => void }) {
   const resumes = useApi<Resume[]>("/api/resumes");
@@ -95,7 +95,7 @@ function ResumeHeader({ resume, versionId, fileId, label, reload }: { resume: Re
         </form>
       )}
       <div className="row">
-        {fileId && <a className="btn btn-small" href={`/api/files/${fileId}`}>Original PDF</a>}
+        {fileId && <a className="btn btn-small" href={`/api/files/${fileId}`}>Original file</a>}
         <a className="btn btn-small" href={`/api/versions/${versionId}/pdf`}>Download PDF</a>
       </div>
     </div>
@@ -107,7 +107,8 @@ function NewResume({ onCreated }: { onCreated: (versionId: string) => Promise<vo
   const [body, setBody] = useState("");
   const [imported, setImported] = useState<Imported | null>(null);
   const { busy, act } = useAction();
-  const importPdf = (file: File) =>
+  const lacking = (imported?.missing ?? []).filter((char) => body.includes(char));
+  const importFile = (file: File) =>
     act("import", async () => {
       const result = await sendPdf<Imported>("/api/resumes/import", file);
       setImported(result);
@@ -126,14 +127,27 @@ function NewResume({ onCreated }: { onCreated: (versionId: string) => Promise<vo
     >
       <div className="row">
         <label className="btn btn-primary file-button">
-          {busy === "import" ? "Reading the PDF…" : "Import a PDF"}
-          <input type="file" accept="application/pdf" disabled={!!busy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void importPdf(file); }} />
+          {busy === "import" ? "Reading the file…" : "Import a PDF or Markdown file"}
+          <input type="file" accept=".pdf,.md,.markdown,application/pdf,text/markdown" disabled={!!busy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void importFile(file); }} />
         </label>
         <Button onClick={() => { setBody(BLANK_RESUME); setImported(null); }}>Start from a blank outline</Button>
       </div>
-      {imported && <p className="note">Read {imported.pages} {imported.pages === 1 ? "page" : "pages"} of {imported.name} on this computer. Check the text below. The original PDF is kept with this version.</p>}
+      {imported && (
+        <p className="note">
+          {imported.kind === "markdown"
+            ? `Converted ${imported.name} on this computer.`
+            : `Read ${imported.pages} ${imported.pages === 1 ? "page" : "pages"} of ${imported.name} on this computer.`}{" "}
+          Check the text below. The original file is kept with this version.
+        </p>
+      )}
+      {imported?.notes.map((note) => <p className="note" key={note}>{note}</p>)}
+      {lacking.length > 0 && (
+        <p className="warning" role="alert">
+          The PDF font cannot draw {lacking.join(" ")}. The version will save, but its PDF will not export until you remove {lacking.length === 1 ? "it" : "them"}.
+        </p>
+      )}
       <Field label="Name">{(id) => <input id={id} value={name} required onChange={(event) => setName(event.target.value)} />}</Field>
-      <Field label="Résumé text" hint="Or paste your résumé. Use # name, ## section, ### title | dates, - bullet and **bold**.">{(id) => <textarea id={id} className="mono" rows={14} required value={body} onChange={(event) => setBody(event.target.value)} />}</Field>
+      <Field label="Résumé text" hint="Or paste your résumé. Imported Markdown is converted to this form. Use # name, ## section, ### title | dates, - bullet and **bold**.">{(id) => <textarea id={id} className="mono" rows={14} required value={body} onChange={(event) => setBody(event.target.value)} />}</Field>
       <div><Button tone="primary" type="submit" disabled={!!busy || !body.trim()}>Save as version 1</Button></div>
     </form>
   );

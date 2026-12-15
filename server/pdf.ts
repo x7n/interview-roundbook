@@ -16,7 +16,8 @@ const INK = "#1c2024";
 const MUTED = "#5b636b";
 const MARGIN = 54;
 
-function undrawable(text: string): string[] {
+/** Characters of the text that the PDF font has no drawing for, such as emoji. */
+export function undrawable(text: string): string[] {
   glyphs ??= readFont(REGULAR) as Font;
   const missing = new Set<string>();
   for (const char of text) {

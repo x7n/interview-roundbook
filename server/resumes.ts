@@ -118,10 +118,41 @@ export function storePdf(db: DatabaseSync, name: string, bytes: Uint8Array): str
   return id;
 }
 
+const MARKDOWN_MIME = "text/markdown; charset=utf-8";
+export const isMarkdownName = (name: string): boolean => /\.(md|markdown)$/i.test(name);
+
+/** Keeps the Markdown file as it was chosen, so the original can be opened later. Refuses empty files and anything that is not UTF-8 text. */
+export function readMarkdown(bytes: Uint8Array): string {
+  if (bytes.length === 0) throw new AppError(422, "That file is empty. Choose a Markdown file that has your résumé in it.");
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new AppError(415, "That file is not text. Choose a Markdown file saved as UTF-8, or import a PDF instead.");
+  }
+  if (text.includes("\0")) throw new AppError(415, "That file is not text. Choose a Markdown file saved as UTF-8, or import a PDF instead.");
+  if (!text.trim()) throw new AppError(422, "That file has only blank space in it. Choose a Markdown file that has your résumé in it.");
+  return text;
+}
+
+export function storeMarkdown(db: DatabaseSync, name: string, bytes: Uint8Array): string {
+  const id = newId();
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  run(db, "INSERT INTO files (id, name, mime, sha256, bytes, created_at) VALUES (?, ?, ?, ?, ?, ?)", id, name, MARKDOWN_MIME, sha256, bytes, now());
+  return id;
+}
+
 export function readFile(db: DatabaseSync, id: string): FileRow {
   const row = get<FileRow>(db, "SELECT * FROM files WHERE id = ?", id);
   if (!row) throw notFound("This document");
   return row;
+}
+
+/** The document recorded as sent is always a PDF; an imported Markdown original is never one. */
+function sentFile(db: DatabaseSync, id: string): string {
+  const file = readFile(db, id);
+  if (file.mime !== "application/pdf") throw new AppError(415, "Only a PDF can be recorded as the résumé you sent. Export this version as a PDF and attach that.");
+  return file.id;
 }
 
 export const pdfName = (label: string): string => `${label.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "")}.pdf`;
@@ -149,7 +180,7 @@ export async function recordSubmission(
   return tx(db, () => {
     const position = get<{ status: string }>(db, "SELECT status FROM positions WHERE id = ?", positionId);
     if (!position) throw notFound("This position");
-    const fileId = drawn ? storePdf(db, drawn.name, drawn.bytes) : readFile(db, input.fileId!).id;
+    const fileId = drawn ? storePdf(db, drawn.name, drawn.bytes) : sentFile(db, input.fileId!);
     const id = newId();
     run(
       db,

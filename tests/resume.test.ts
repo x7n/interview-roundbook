@@ -2,9 +2,14 @@
 // that was sent no matter what is edited later.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { PositionDetail, Resume } from "../shared/types.ts";
 import { generalResume, position, RESUME, startApp, type App } from "./support.ts";
+
+const MAYA_MD = readFileSync(new URL("./fixtures/resume.md", import.meta.url));
+const importFile = (app: App, name: string, body: Uint8Array | string) =>
+  app.raw("POST", "/api/resumes/import", { body: typeof body === "string" ? body : new Uint8Array(body), headers: { "x-file-name": encodeURIComponent(name) } });
 
 const pdf = async (app: App, path: string) => Buffer.from(await (await app.raw("GET", path)).arrayBuffer());
 
@@ -72,4 +77,75 @@ test("a character the PDF font cannot draw is reported instead of dropped", asyn
   const response = await app.raw("GET", `/api/versions/${version}/pdf`);
   assert.equal(response.status, 422);
   assert.match((await response.json()).error, /no drawing for 张 伟/);
+});
+
+test("a Markdown résumé imports, keeps its original, exports to PDF and survives a restore", async (t) => {
+  const app = await startApp(t);
+  const imported = await (await importFile(app, "maya.md", MAYA_MD)).json();
+  assert.deepEqual([imported.kind, imported.name, imported.missing], ["markdown", "maya.md", []]);
+  assert.match(imported.text, /^# Maya Okafor\nSenior Backend Engineer\n/);
+  const { versionId } = await app.api("POST", "/api/resumes", { name: "General", body: imported.text, fileId: imported.fileId, note: "Imported from maya.md" });
+
+  const original = await app.raw("GET", `/api/files/${imported.fileId}`);
+  assert.match(original.headers.get("content-type")!, /^text\/markdown/);
+  assert.ok(Buffer.from(await original.arrayBuffer()).equals(MAYA_MD));
+  const exported = await pdf(app, `/api/versions/${versionId}/pdf`);
+  assert.equal(exported.subarray(0, 5).toString(), "%PDF-");
+
+  const saved = Buffer.from(await (await app.raw("GET", "/api/backup")).arrayBuffer());
+  const target = await startApp(t);
+  assert.equal((await target.raw("POST", "/api/restore", { body: new Uint8Array(saved) })).status, 200);
+  const [resume] = await target.api<Resume[]>("GET", "/api/resumes");
+  assert.equal(resume!.versions[0]!.fileId, imported.fileId);
+  assert.equal((await target.api("GET", `/api/versions/${versionId}`)).body, imported.text);
+  assert.ok(Buffer.from(await (await target.raw("GET", `/api/files/${imported.fileId}`)).arrayBuffer()).equals(MAYA_MD));
+  assert.ok((await pdf(target, `/api/versions/${versionId}/pdf`)).equals(exported));
+});
+
+test("a Markdown file is chosen by its extension, whatever type the browser reports", async (t) => {
+  const app = await startApp(t);
+  for (const name of ["resume.MD", "resume.markdown", "My résumé.Markdown"]) {
+    const response = await app.raw("POST", "/api/resumes/import", { body: "# Sam Lee\n\n## Skills\nGo", headers: { "x-file-name": encodeURIComponent(name), "content-type": "application/octet-stream" } });
+    assert.equal(response.status, 200, name);
+    assert.equal((await response.json()).text, "# Sam Lee\n\n## Skills\nGo");
+  }
+});
+
+test("characters the PDF font lacks are named when a Markdown file is imported", async (t) => {
+  const app = await startApp(t);
+  const imported = await (await importFile(app, "sam.md", "# Sam Lee\n\n## Skills\nShipped it 🚀 and 张")).json();
+  assert.deepEqual(imported.missing, ["🚀", "张"]);
+});
+
+test("files that cannot be a résumé are refused plainly and nothing is stored", async (t) => {
+  const app = await startApp(t);
+  const pdfBytes = await pdf(app, `/api/versions/${await generalResume(app)}/pdf`);
+  const stored = () => (app.workspace.db.prepare("SELECT count(*) AS n FROM files").get() as { n: number }).n;
+  const cases: [string, Uint8Array | string, number, RegExp][] = [
+    ["empty.md", "", 422, /That file is empty/],
+    ["blank.md", " \n\t\n", 422, /only blank space/],
+    ["notes.md", "<!-- nothing yet -->\n---\n", 422, /no résumé text/],
+    ["binary.md", new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0xff, 0xfe, 0x00]), 415, /not text/],
+    ["pdf-in-disguise.md", pdfBytes, 415, /not text/],
+    ["resume.txt", "# Sam Lee", 415, /not a PDF or a Markdown file/],
+    ["resume.docx", new Uint8Array([0x50, 0x4b, 0x03, 0x04]), 415, /not a PDF or a Markdown file/],
+  ];
+  for (const [name, body, status, message] of cases) {
+    const response = await importFile(app, name, body);
+    assert.equal(response.status, status, name);
+    assert.match((await response.json()).error, message, name);
+  }
+  assert.equal(stored(), 0);
+});
+
+test("an imported Markdown original can never be recorded as the PDF that was sent", async (t) => {
+  const app = await startApp(t);
+  const imported = await (await importFile(app, "maya.md", MAYA_MD)).json();
+  const general = await generalResume(app);
+  const job = await position(app, { company: "Alder Labs", title: "Backend Engineer" });
+  const attempt = await app.raw("POST", `/api/positions/${job.id}/submissions`, { body: JSON.stringify({ fileId: imported.fileId, resumeVersionId: general, submittedOn: "2026-12-11", note: "" }) });
+  assert.equal(attempt.status, 415);
+  assert.match((await attempt.json()).error, /Only a PDF can be recorded/);
+  assert.deepEqual((await app.api<PositionDetail>("GET", `/api/positions/${job.id}`)).submissions, []);
+  assert.equal((await app.raw("POST", "/api/files", { body: MAYA_MD, headers: { "x-file-name": "maya.md" } })).status, 415);
 });

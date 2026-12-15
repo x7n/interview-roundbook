@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
+import { markdownToResume } from "../shared/resume.ts";
 import type { Prompt, SearchQuery, Triage } from "../shared/types.ts";
 import { DEFAULT_PORT, LocalModel } from "./ai.ts";
 import { catalogVersion, parseCatalog, syncCatalog } from "./catalog.ts";
@@ -22,7 +23,7 @@ import {
 import { AppError, notFound } from "./errors.ts";
 import { commonHeaders, refusal, Router, send, sendFile, sendStatic } from "./http.ts";
 import { draftCriteria, saveCriteria, saveReview, type Assessment } from "./match.ts";
-import { readResumePdf } from "./pdf.ts";
+import { readResumePdf, undrawable } from "./pdf.ts";
 import { checkStage } from "./rounds.ts";
 import {
   addRound, board, linkQuestion, markInterested, orderRounds, positionDetail, positionRow, readCriteria, removePosition, removeRound,
@@ -32,7 +33,8 @@ import {
   addQuestion, listQuestions, questionDetail, readDiagram, removeQuestion, saveAnswer, saveDiagram, updateQuestion, type QuestionInput,
 } from "./questions.ts";
 import {
-  addVersion, createResume, listResumes, readFile, recordSubmission, renameResume, saveTailored, storePdf, versionLabel, versionPdf, versionRow,
+  addVersion, createResume, isMarkdownName, listResumes, readFile, readMarkdown, recordSubmission, renameResume, saveTailored, storeMarkdown, storePdf,
+  versionLabel, versionPdf, versionRow,
 } from "./resumes.ts";
 import type { Workspace } from "./workspace.ts";
 
@@ -335,10 +337,19 @@ export function createApp(workspace: Workspace, client = new PublicClient()): Se
     return { versionId: id };
   });
   router.on("POST /api/resumes/import", async ({ req, bytes }) => {
-    const pdf = await bytes(25 * MB);
-    const { text, pages } = await readResumePdf(pdf);
-    const name = decodeURIComponent(String(req.headers["x-file-name"] ?? "Imported résumé.pdf"));
-    return { text, pages, name, fileId: storePdf(workspace.db, name, pdf) };
+    const file = await bytes(25 * MB);
+    const name = decodeURIComponent(String(req.headers["x-file-name"] ?? ""));
+    if (isMarkdownName(name)) {
+      const { text, notes } = markdownToResume(readMarkdown(file));
+      if (!text) throw new AppError(422, "That file has no résumé text in it once comments and images are set aside.");
+      return { kind: "markdown", text, notes, missing: undrawable(text), pages: 0, name, fileId: storeMarkdown(workspace.db, name, file) };
+    }
+    if (Buffer.from(file.subarray(0, 1024)).indexOf("%PDF-") < 0) {
+      throw new AppError(415, "That file is not a PDF or a Markdown file. Choose a .pdf, .md or .markdown file.");
+    }
+    const { text, pages } = await readResumePdf(file);
+    const pdfName = name || "Imported résumé.pdf";
+    return { kind: "pdf", text, notes: [], missing: [], pages, name: pdfName, fileId: storePdf(workspace.db, pdfName, file) };
   });
   router.on("PATCH /api/resumes/:id", async ({ params, json }) => renameResume(workspace.db, params.id!, line((await json()).name)));
   router.on("POST /api/resumes/:id/versions", async ({ params, json }) => {
