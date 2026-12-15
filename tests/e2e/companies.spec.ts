@@ -275,9 +275,13 @@ test("companies whose names differ only by a non-ASCII capital stay separate and
   await page.getByRole("button", { name: "Add a question" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Question", { exact: true }).fill("How do you plan a quarter?");
-  await dialog.getByLabel("Find a company").fill("lan");
-  await dialog.getByRole("button", { name: "Élan", exact: true }).click();
-  await dialog.getByRole("button", { name: "élan", exact: true }).click();
+  // Typing a whole name picks the company the server would match, not its look-alike.
+  await dialog.getByLabel("Find a company").fill("élan");
+  await dialog.getByLabel("Find a company").press("Enter");
+  await dialog.getByLabel("Find a company").fill("Élan");
+  await dialog.getByLabel("Find a company").press("Enter");
+  await expect(dialog.getByRole("button", { name: "Remove Élan", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Remove élan", exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "Add question" }).click();
   await expect(dialog).toHaveCount(0);
   const held = (await app.api<{ prompt: string; heldBy: { companyId: string }[] }[]>("GET", "/api/questions")).find((q) => q.prompt === "How do you plan a quarter?")!;
@@ -325,6 +329,7 @@ test("a company note reopened while its refresh is still pending shows the saved
   await expect(page.locator("article").getByText("Saved on this computer")).toBeVisible();
   await page.getByRole("button", { name: `2. ${rounds[1]!.name}` }).click();
   await page.getByRole("button", { name: `1. ${rounds[0]!.name}` }).click();
+  await expect(page.getByLabel("Note for Northwind")).toHaveValue("");
   release();
   await expect(page.getByLabel("Note for Northwind")).toHaveValue("Name the metric.");
 });
