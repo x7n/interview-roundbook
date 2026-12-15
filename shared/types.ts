@@ -58,6 +58,8 @@ export interface QuestionSummary {
   hasAnswer: boolean;
   hasDiagram: boolean;
   usedIn: { positionId: string; company: string; title: string; roundId: string; round: string }[];
+  /** Companies that hold this question, with or without a job. */
+  heldBy: { companyId: string; company: string }[];
 }
 
 export interface QuestionDetail extends QuestionSummary {
@@ -78,12 +80,67 @@ export interface RoundQuestion {
   note: string;
 }
 
+/** passed: the person moved on from this round. ended: the process stopped here. */
+export type RoundResult = "passed" | "ended";
+
 export interface Round {
   id: string;
   name: string;
   stage: Stage;
   origin: RoundOrigin;
+  result: RoundResult | null;
+  /** The day the result was recorded for, as YYYY-MM-DD. */
+  resultOn: string | null;
   questions: RoundQuestion[];
+}
+
+export interface CompanyRound {
+  id: string;
+  name: string;
+  stage: Stage;
+  origin: RoundOrigin;
+  questions: RoundQuestion[];
+}
+
+export interface CompanyProcess {
+  id: string;
+  /** false while the rounds are only a starting guess. */
+  prepared: boolean;
+  /** The roles that share this process. */
+  roleIds: string[];
+  rounds: CompanyRound[];
+}
+
+export interface CompanyRole {
+  id: string;
+  name: string;
+  processId: string;
+  /** Other roles with the same rounds in the same order but a process of their own. They could share one. */
+  sameRoundsAs: string[];
+}
+
+export interface CompanySummary {
+  id: string;
+  name: string;
+  hasCulture: boolean;
+  roles: string[];
+  jobs: number;
+  questions: number;
+  practiced: number;
+}
+
+export interface CompanyDetail {
+  id: string;
+  name: string;
+  culture: string;
+  createdAt: string;
+  roles: CompanyRole[];
+  processes: CompanyProcess[];
+  /** Every question the company holds, in a round or not. */
+  questions: RoundQuestion[];
+  /** The ones no round holds yet. */
+  notInRound: RoundQuestion[];
+  positions: { id: string; title: string; role: string; status: Status }[];
 }
 
 export type StepState = "done" | "now" | "todo" | "skipped";
@@ -166,6 +223,8 @@ export interface PositionDetail {
   steps: BoardRow["steps"];
   statusEvents: { status: Status; at: string }[];
   rounds: Round[];
+  /** What the person is asked next: set Offer after the last round passed, or Rejected or Withdrawn after one ended. */
+  statusAsk: "offer" | "ended" | null;
   criteria: Criterion[];
   reviews: MatchReview[];
   submissions: Submission[];

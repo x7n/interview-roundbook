@@ -1,0 +1,61 @@
+// Intent: each round of a job records passed or ended with its date, and that
+// moves the job's status the way the company-data plan says it should.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { PositionDetail } from "../shared/types.ts";
+import { position, startApp, type App } from "./support.ts";
+
+const detail = (app: App, id: string) => app.api<PositionDetail>("GET", `/api/positions/${id}`);
+const result = (app: App, roundId: string, body: object) => app.api<PositionDetail>("PUT", `/api/rounds/${roundId}/result`, body);
+
+test("a result passes the earlier rounds, moves the job to Interviewing and can be undone", async (t) => {
+  const app = await startApp(t);
+  const job = await position(app, { company: "Alder Labs", title: "Backend Engineer" });
+  const [screen, design, team] = job.rounds.map((r) => r.id) as [string, string, string];
+  assert.equal(job.status, "Interested");
+
+  const second = await result(app, design, { result: "passed", on: "2026-12-10" });
+  assert.deepEqual(second.rounds.map((r) => [r.result, r.resultOn]), [["passed", "2026-12-10"], ["passed", "2026-12-10"], [null, null]]);
+  assert.equal(second.status, "Interviewing");
+  assert.deepEqual(second.statusEvents.map((e) => e.status), ["Interviewing", "Interested"]);
+  assert.equal(second.statusAsk, null);
+
+  const last = await result(app, team, { result: "passed", on: "2026-12-12" });
+  assert.equal(last.statusAsk, "offer");
+  assert.equal(last.status, "Interviewing");
+  const offer = await result(app, team, { result: "passed", on: "2026-12-12", status: "Offer" });
+  assert.deepEqual([offer.status, offer.statusAsk], ["Offer", null]);
+
+  await result(app, team, { result: null });
+  assert.deepEqual((await detail(app, job.id)).rounds.map((r) => r.result), ["passed", "passed", null]);
+  assert.equal((await detail(app, job.id)).status, "Offer");
+  assert.equal((await result(app, screen, { result: null })).rounds[0]!.resultOn, null);
+});
+
+test("an ended round asks Rejected or Withdrawn and a job past that keeps its status", async (t) => {
+  const app = await startApp(t);
+  const job = await position(app, { company: "Alder Labs", title: "Backend Engineer" });
+  await app.api("PATCH", `/api/positions/${job.id}`, { status: "Applied" });
+  const ended = await result(app, job.rounds[1]!.id, { result: "ended", on: "2026-12-11" });
+  assert.deepEqual([ended.status, ended.statusAsk, ended.rounds[0]!.result, ended.rounds[1]!.result], ["Interviewing", "ended", "passed", "ended"]);
+  await assert.rejects(result(app, job.rounds[1]!.id, { result: "ended", status: "Offer" }), { status: 400 });
+  await assert.rejects(result(app, job.rounds[1]!.id, { result: "passed", status: "Rejected" }), { status: 400 });
+  const rejected = await result(app, job.rounds[1]!.id, { result: "ended", on: "2026-12-11", status: "Withdrawn" });
+  assert.deepEqual([rejected.status, rejected.statusAsk], ["Withdrawn", null]);
+
+  const other = await position(app, { company: "Finch Works", title: "Backend Engineer" });
+  await app.api("PATCH", `/api/positions/${other.id}`, { status: "Rejected" });
+  assert.equal((await result(app, other.rounds[0]!.id, { result: "passed", on: "2026-12-01" })).status, "Rejected");
+});
+
+test("a result needs a real date, and today by default", async (t) => {
+  const app = await startApp(t);
+  const job = await position(app, { company: "Alder Labs", title: "Backend Engineer" });
+  for (const on of ["2026-13-01", "2026-02-30", "12/10/2026", "yesterday"]) {
+    await assert.rejects(result(app, job.rounds[0]!.id, { result: "passed", on }), { status: 400 }, on);
+  }
+  await assert.rejects(result(app, job.rounds[0]!.id, { result: "won" }), { status: 400 });
+  await assert.rejects(result(app, "missing", { result: "passed" }), { status: 404 });
+  const today = new Date().toLocaleDateString("sv-SE");
+  assert.equal((await result(app, job.rounds[0]!.id, { result: "passed" })).rounds[0]!.resultOn, today);
+});

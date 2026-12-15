@@ -58,7 +58,9 @@ also has its own note for what to adapt.
   shows where. Set `ROUNDBOOK_HOME` to choose another place.
 - `npm start -- --profile <name>` opens a separate workspace. Profiles share the public questions and nothing else.
 - **Back up** from the Workspace page. The backup is one file with everything in it. It is not encrypted, so keep
-  it somewhere private. Restoring keeps a copy of the work it replaces.
+  it somewhere private. Restoring keeps a copy of the work it replaces. When a new Roundbook has to change how
+  the workspace is saved, it first writes a `before-upgrade-…` copy of the file beside it, and a backup made by an
+  older Roundbook is upgraded the same way when you restore it.
 
 Roundbook uses the network only when you ask it to:
 

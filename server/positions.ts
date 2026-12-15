@@ -1,12 +1,14 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
-  ANY_ROLE, STAGES, STATUSES,
-  type BoardRow, type Criterion, type MatchReview, type PositionDetail, type Round, type RoundOrigin, type RoundQuestion,
+  STATUSES,
+  type BoardRow, type Criterion, type MatchReview, type PositionDetail, type Round, type RoundQuestion, type RoundResult,
   type Stage, type Status, type StepState, type Submission,
 } from "../shared/types.ts";
-import { roleFromTitle, templateFor } from "../shared/roles.ts";
+import { roleFromTitle } from "../shared/roles.ts";
 import { all, get, newId, now, run, tx } from "./db.ts";
+import { companyNotes, preparedFor, replaceRoleRounds, roundsForRole } from "./companies.ts";
 import { AppError, notFound } from "./errors.ts";
+import { suggestQuestions, type NewRound } from "./rounds.ts";
 import { postingRow } from "./discovery/search.ts";
 import { employerRounds, stageForRound } from "./discovery/text.ts";
 import { versionLabel, versionSummaries } from "./resumes.ts";
@@ -26,13 +28,6 @@ interface PositionRow {
   updated_at: string;
 }
 
-interface NewRound {
-  name: string;
-  stage: Stage;
-  origin: RoundOrigin;
-  questions: string[];
-}
-
 const POSITIONS = "SELECT p.*, c.name AS company FROM positions p JOIN companies c ON c.id = p.company_id";
 
 export function positionRow(db: DatabaseSync, id: string): PositionRow {
@@ -45,67 +40,17 @@ export function touch(db: DatabaseSync, positionId: string): void {
   run(db, "UPDATE positions SET updated_at = ? WHERE id = ?", now(), positionId);
 }
 
-export function checkStage(value: string): Stage {
-  if (!Object.hasOwn(STAGES, value)) throw new AppError(400, "Choose one of the listed interview stages.");
-  return value as Stage;
-}
-
 /**
- * Questions for a new round: ones this person has already prepared come first,
- * then ones written for the role, then ones that suit any role.
+ * Rounds an employer lists for this job. Each gets the questions the company
+ * already prepared for that kind of round, then the usual suggestions.
  */
-function suggestQuestions(db: DatabaseSync, stage: Stage, role: string, taken: Set<string>): string[] {
-  const rows = all<{ id: string; roles: string; prepared: number }>(
-    db,
-    `SELECT q.id, q.roles, EXISTS (SELECT 1 FROM answers a WHERE a.question_id = q.id AND a.body != '')
-         OR EXISTS (SELECT 1 FROM diagrams d WHERE d.question_id = q.id)
-         OR EXISTS (SELECT 1 FROM round_questions r WHERE r.question_id = q.id) AS prepared
-     FROM questions q, json_each(q.stages) s WHERE s.value = ? AND q.retired = 0 ORDER BY q.rowid`,
-    stage,
-  );
-  const ranked = rows
-    .map(({ id, roles, prepared }) => {
-      const fits = (JSON.parse(roles) as string[]).includes(role) ? 2 : (JSON.parse(roles) as string[]).includes(ANY_ROLE) ? 1 : 0;
-      return { id, fits, rank: prepared * 4 + fits };
-    })
-    .filter((q) => q.fits > 0 && !taken.has(q.id))
-    .sort((a, b) => b.rank - a.rank);
-  const chosen = ranked.slice(0, 3).map((q) => q.id);
-  for (const id of chosen) taken.add(id);
-  return chosen;
-}
-
-function plannedRounds(db: DatabaseSync, role: string, description: string): NewRound[] {
-  const named = employerRounds(description);
-  const rounds = named.length > 0
-    ? named.map((name) => ({ name, stage: stageForRound(name), origin: "employer" as const }))
-    : templateFor(role).map((round) => ({ ...round, origin: "suggested" as const }));
+function employerPlan(db: DatabaseSync, companyId: string, role: string, names: string[]): NewRound[] {
   const taken = new Set<string>();
-  return rounds.map((round) => ({ ...round, questions: suggestQuestions(db, round.stage, role, taken) }));
-}
-
-function savedProcess(db: DatabaseSync, companyId: string, role: string): { id: string; rounds: NewRound[] } | null {
-  const process = get<{ id: string }>(db, "SELECT id FROM processes WHERE company_id = ? AND role = ?", companyId, role);
-  if (!process) return null;
-  const rounds = all<{ id: string; name: string; stage: Stage; origin: RoundOrigin }>(
-    db, "SELECT id, name, stage, origin FROM process_rounds WHERE process_id = ? ORDER BY ord", process.id,
-  ).map(({ id, ...round }) => ({
-    ...round,
-    questions: all<{ question_id: string }>(db, "SELECT question_id FROM process_round_questions WHERE process_round_id = ? ORDER BY ord", id).map((q) => q.question_id),
-  }));
-  return { id: process.id, rounds };
-}
-
-function writeProcess(db: DatabaseSync, companyId: string, role: string, rounds: NewRound[]): void {
-  run(db, "DELETE FROM processes WHERE company_id = ? AND role = ?", companyId, role);
-  const processId = newId();
-  run(db, "INSERT INTO processes (id, company_id, role) VALUES (?, ?, ?)", processId, companyId, role);
-  rounds.forEach((round, ord) => {
-    const id = newId();
-    run(db, "INSERT INTO process_rounds (id, process_id, ord, name, stage, origin) VALUES (?, ?, ?, ?, ?, ?)", id, processId, ord, round.name, round.stage, round.origin);
-    round.questions.forEach((questionId, index) => {
-      run(db, "INSERT INTO process_round_questions (process_round_id, question_id, ord) VALUES (?, ?, ?)", id, questionId, index);
-    });
+  return names.map((name) => {
+    const stage = stageForRound(name);
+    const prepared = preparedFor(db, companyId, role, stage).filter((id) => !taken.has(id)).slice(0, 6);
+    prepared.forEach((id) => taken.add(id));
+    return { name, stage, origin: "employer" as const, questions: prepared.length > 0 ? prepared : suggestQuestions(db, stage, role, taken) };
   });
 }
 
@@ -122,12 +67,10 @@ export function markInterested(db: DatabaseSync, postingId: string): string {
       run(db, "INSERT INTO companies (id, name, created_at) VALUES (?, ?, ?)", company.id, posting.company, now());
     }
     const role = roleFromTitle(posting.title);
-    const saved = savedProcess(db, company.id, role);
-    const onlyGuesses = saved?.rounds.every((round) => round.origin === "suggested") ?? true;
-    // Rounds the employer names replace a template guess, never a list that was confirmed or edited.
-    const reuse = saved && !(onlyGuesses && employerRounds(posting.description).length > 0);
-    const rounds = reuse ? saved.rounds : plannedRounds(db, role, posting.description);
-    if (!reuse) writeProcess(db, company.id, role, rounds);
+    // The company's own rounds are only copied. Rounds the employer lists belong to this job alone.
+    const fromCompany = roundsForRole(db, company.id, role);
+    const listed = employerRounds(posting.description);
+    const rounds = listed.length > 0 ? employerPlan(db, company.id, role, listed) : fromCompany;
 
     const id = newId();
     const at = now();
@@ -139,16 +82,24 @@ export function markInterested(db: DatabaseSync, postingId: string): string {
     );
     run(db, "INSERT INTO status_events (position_id, status, at) VALUES (?, 'Interested', ?)", id, at);
     run(db, "UPDATE postings SET triage = 'interested' WHERE id = ?", postingId);
-    rounds.forEach((round, ord) => insertRound(db, id, ord, round));
+    const notes = companyNotes(db, company.id);
+    rounds.forEach((round, ord) => insertRound(db, id, ord, round, notes));
+    for (const [questionId, { note }] of notes) {
+      if (note && rounds.some((round) => round.questions.includes(questionId))) {
+        run(db, "INSERT OR IGNORE INTO position_notes (position_id, question_id, body, updated_at) VALUES (?, ?, ?, ?)", id, questionId, note, at);
+      }
+    }
     return id;
   });
 }
 
-function insertRound(db: DatabaseSync, positionId: string, ord: number, round: NewRound): string {
+function insertRound(
+  db: DatabaseSync, positionId: string, ord: number, round: NewRound, marks: Map<string, { practicedAt: string | null }> = new Map(),
+): string {
   const id = newId();
   run(db, "INSERT INTO rounds (id, position_id, ord, name, stage, origin) VALUES (?, ?, ?, ?, ?, ?)", id, positionId, ord, round.name, round.stage, round.origin);
   round.questions.forEach((questionId, index) => {
-    run(db, "INSERT INTO round_questions (round_id, question_id, ord) VALUES (?, ?, ?)", id, questionId, index);
+    run(db, "INSERT INTO round_questions (round_id, question_id, ord, practiced_at) VALUES (?, ?, ?, ?)", id, questionId, index, marks.get(questionId)?.practicedAt ?? null);
   });
   return id;
 }
@@ -237,13 +188,70 @@ export function orderRounds(db: DatabaseSync, positionId: string, ids: string[])
   });
 }
 
-/** Makes this position's rounds the starting point for the next opening with the same company and role. */
-export function saveAsCompanyProcess(db: DatabaseSync, positionId: string): void {
+/**
+ * Makes this position's rounds the company's rounds for its role, the starting
+ * point for the next opening there. Prepared rounds that differ are replaced
+ * only when asked.
+ */
+export function saveAsCompanyProcess(db: DatabaseSync, positionId: string, replace = false): void {
   tx(db, () => {
     const position = positionRow(db, positionId);
     const rounds = readRounds(db, positionId).map(({ name, stage, origin, questions }) => ({ name, stage, origin, questions: questions.map((q) => q.id) }));
-    writeProcess(db, position.company_id, position.role, rounds);
+    replaceRoleRounds(db, position.company_id, position.role, rounds, replace);
   });
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+export function checkDay(value: string): string {
+  const date = new Date(`${value}T00:00:00Z`);
+  if (!DAY.test(value) || Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
+    throw new AppError(400, "Enter the date as year-month-day, for example 2026-12-10.");
+  }
+  return value;
+}
+
+function setStatus(db: DatabaseSync, positionId: string, status: Status): void {
+  run(db, "INSERT INTO status_events (position_id, status, at) VALUES (?, ?, ?)", positionId, status, now());
+  run(db, "UPDATE positions SET status = ? WHERE id = ?", status, positionId);
+}
+
+/**
+ * Records how a round went. Recording a later round marks the earlier ones
+ * without a result passed on the same day. The first result moves a job that
+ * was Interested or Applied to Interviewing; every other status stays unless
+ * the person picks one with it. Clearing a result changes no status.
+ */
+export function setResult(
+  db: DatabaseSync, roundId: string,
+  change: { result: RoundResult | null; on?: string; status?: "Offer" | "Rejected" | "Withdrawn" },
+): void {
+  tx(db, () => {
+    const round = get<{ position_id: string; ord: number }>(db, "SELECT position_id, ord FROM rounds WHERE id = ?", roundId);
+    if (!round) throw notFound("This round");
+    if (change.result === null) {
+      run(db, "UPDATE rounds SET result = NULL, result_on = NULL WHERE id = ?", roundId);
+      touch(db, round.position_id);
+      return;
+    }
+    const on = change.on ? checkDay(change.on) : new Date().toLocaleDateString("sv-SE");
+    if (change.status === "Offer" && change.result !== "passed") throw new AppError(400, "Offer follows a passed round.");
+    if ((change.status === "Rejected" || change.status === "Withdrawn") && change.result !== "ended") {
+      throw new AppError(400, `${change.status} follows a round that ended.`);
+    }
+    run(db, "UPDATE rounds SET result = 'passed', result_on = ? WHERE position_id = ? AND ord < ? AND result IS NULL", on, round.position_id, round.ord);
+    run(db, "UPDATE rounds SET result = ?, result_on = ? WHERE id = ?", change.result, on, roundId);
+    const { status } = positionRow(db, round.position_id);
+    if (status === "Interested" || status === "Applied") setStatus(db, round.position_id, "Interviewing");
+    if (change.status && change.status !== positionRow(db, round.position_id).status) setStatus(db, round.position_id, change.status);
+    touch(db, round.position_id);
+  });
+}
+
+function statusAsk(status: Status, rounds: Round[]): PositionDetail["statusAsk"] {
+  if (status === "Interviewing" && rounds.length > 0 && rounds.at(-1)!.result === "passed") return "offer";
+  if (status === "Interviewing" && rounds.some((round) => round.result === "ended")) return "ended";
+  return null;
 }
 
 export function linkQuestion(db: DatabaseSync, roundId: string, questionId: string): void {
@@ -301,8 +309,11 @@ export function readRounds(db: DatabaseSync, positionId: string): Round[] {
      WHERE r.position_id = ? ORDER BY rq.ord`,
     positionId,
   );
-  return all<Omit<Round, "questions">>(db, "SELECT id, name, stage, origin FROM rounds WHERE position_id = ? ORDER BY ord", positionId).map((round) => ({
+  return all<Omit<Round, "questions" | "resultOn"> & { result_on: string | null }>(
+    db, "SELECT id, name, stage, origin, result, result_on FROM rounds WHERE position_id = ? ORDER BY ord", positionId,
+  ).map(({ result_on, ...round }) => ({
     ...round,
+    resultOn: result_on,
     questions: questions.filter((q) => q.roundId === round.id).map(({ roundId: _, ...q }) => ({
       ...q, stages: JSON.parse(q.stages) as Stage[], retired: q.retired === 1, hasAnswer: q.hasAnswer === 1, hasDiagram: q.hasDiagram === 1,
     })),
@@ -390,12 +401,13 @@ export function positionDetail(db: DatabaseSync, id: string): PositionDetail {
   const submissions = readSubmissions(db, id);
   const tailored = tailoredVersions(db, id);
   const posting = position.posting_id ? postingRow(db, position.posting_id) : null;
+  const rounds = readRounds(db, id);
   return {
     id, company: position.company, companyId: position.company_id, title: position.title, role: position.role, location: position.location,
     url: position.url, description: position.description, status: position.status, createdAt: position.created_at,
     ...workflow({ match: reviews.length > 0, tailor: tailored.length > 0, submit: submissions.length > 0 }),
     statusEvents: all<{ status: Status; at: string }>(db, "SELECT status, at FROM status_events WHERE position_id = ? ORDER BY id DESC", id),
-    rounds: readRounds(db, id),
+    rounds, statusAsk: statusAsk(position.status, rounds),
     criteria: readCriteria(db, id),
     reviews, submissions, tailored,
     posting: posting && { id: posting.id, source: posting.source, availability: posting.availability, lastCheckedAt: posting.last_checked_at },

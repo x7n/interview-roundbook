@@ -8,6 +8,11 @@ import { fileURLToPath } from "node:url";
 import type { Prompt, SearchQuery, Triage } from "../shared/types.ts";
 import { DEFAULT_PORT, LocalModel } from "./ai.ts";
 import { catalogVersion, parseCatalog, syncCatalog } from "./catalog.ts";
+import {
+  addCompany, addCompanyQuestion, addProcessRound, addRole, companyDetail, linkProcessQuestion, listCompanies, orderProcessRounds, removeCompany,
+  removeCompanyQuestion, removeProcessRound, removeRole, renameRole, saveCompanyNote, separateRole, setCompanyPracticed, setPrepared, shareRole,
+  unlinkProcessQuestion, updateCompany, updateProcessRound,
+} from "./companies.ts";
 import { all, get, getMeta, newId, run, setMeta } from "./db.ts";
 import { PublicClient } from "./discovery/client.ts";
 import {
@@ -18,9 +23,10 @@ import { AppError, notFound } from "./errors.ts";
 import { commonHeaders, refusal, Router, send, sendFile, sendStatic } from "./http.ts";
 import { draftCriteria, saveCriteria, saveReview, type Assessment } from "./match.ts";
 import { readResumePdf } from "./pdf.ts";
+import { checkStage } from "./rounds.ts";
 import {
-  addRound, board, checkStage, linkQuestion, markInterested, orderRounds, positionDetail, positionRow, readCriteria, removePosition, removeRound,
-  saveAsCompanyProcess, saveNote, setPracticed, unlinkQuestion, updatePosition, updateRound,
+  addRound, board, linkQuestion, markInterested, orderRounds, positionDetail, positionRow, readCriteria, removePosition, removeRound,
+  saveAsCompanyProcess, saveNote, setPracticed, setResult, unlinkQuestion, updatePosition, updateRound,
 } from "./positions.ts";
 import {
   addQuestion, listQuestions, questionDetail, readDiagram, removeQuestion, saveAnswer, saveDiagram, updateQuestion, type QuestionInput,
@@ -40,6 +46,13 @@ const str = (value: unknown, max = 100_000): string => {
   return value;
 };
 const line = (value: unknown): string => str(value, 2_000).replace(/\s+/g, " ").trim();
+const flag = (text: string, name: string): boolean => {
+  try {
+    return (JSON.parse(text) as Record<string, unknown>)[name] === true;
+  } catch {
+    throw new AppError(400, "The request could not be read.");
+  }
+};
 const strings = (value: unknown): string[] => {
   if (!Array.isArray(value)) throw new AppError(400, "The request could not be read.");
   return value.map(line).filter(Boolean);
@@ -85,7 +98,19 @@ export function createApp(workspace: Workspace, client = new PublicClient()): Se
     orderRounds(workspace.db, params.id!, strings((await json()).ids));
     return positionDetail(workspace.db, params.id!);
   });
-  router.on("POST /api/positions/:id/process", ({ params }) => saveAsCompanyProcess(workspace.db, params.id!));
+  router.on("POST /api/positions/:id/process", async ({ params, bytes }) => {
+    const text = (await bytes(1024)).toString("utf8");
+    saveAsCompanyProcess(workspace.db, params.id!, text !== "" && flag(text, "replace"));
+  });
+  router.on("PUT /api/rounds/:id/result", async ({ params, json }) => {
+    const body = await json();
+    const result = body.result === null ? null : line(body.result);
+    if (result !== null && result !== "passed" && result !== "ended") throw new AppError(400, "Record the round as passed or ended.");
+    const status = body.status === undefined ? undefined : line(body.status);
+    if (status !== undefined && status !== "Offer" && status !== "Rejected" && status !== "Withdrawn") throw new AppError(400, "Choose Offer, Rejected or Withdrawn.");
+    setResult(workspace.db, params.id!, { result, ...(body.on !== undefined && { on: line(body.on) }), ...(status && { status }) });
+    return positionDetail(workspace.db, positionOfRound(params.id!));
+  });
   router.on("PATCH /api/rounds/:id", async ({ params, json }) => {
     const body = await json();
     updateRound(workspace.db, params.id!, {
@@ -113,6 +138,116 @@ export function createApp(workspace: Workspace, client = new PublicClient()): Se
   });
   router.on("PUT /api/positions/:id/notes/:question", async ({ params, json }) => {
     saveNote(workspace.db, params.id!, params.question!, str((await json()).body));
+  });
+
+  // Companies: culture, roles, interview processes and prepared questions, with or without a job
+  const company = (id: string) => companyDetail(workspace.db, id);
+  const processOf = (roundId: string) => {
+    const row = get<{ company_id: string }>(
+      workspace.db, "SELECT p.company_id FROM process_rounds r JOIN processes p ON p.id = r.process_id WHERE r.id = ?", roundId,
+    );
+    if (!row) throw notFound("This round");
+    return row.company_id;
+  };
+  const roleCompany = (roleId: string) => {
+    const row = get<{ company_id: string }>(workspace.db, "SELECT company_id FROM company_roles WHERE id = ?", roleId);
+    if (!row) throw notFound("This role");
+    return row.company_id;
+  };
+  const processCompany = (processId: string) => {
+    const row = get<{ company_id: string }>(workspace.db, "SELECT company_id FROM processes WHERE id = ?", processId);
+    if (!row) throw notFound("This process");
+    return row.company_id;
+  };
+  router.on("GET /api/companies", () => listCompanies(workspace.db));
+  router.on("POST /api/companies", async ({ json }) => {
+    const body = await json();
+    return company(addCompany(workspace.db, line(body.name), str(body.culture).trim()));
+  });
+  router.on("GET /api/companies/:id", ({ params }) => company(params.id!));
+  router.on("PATCH /api/companies/:id", async ({ params, json }) => {
+    const body = await json();
+    updateCompany(workspace.db, params.id!, {
+      ...(body.name !== undefined && { name: line(body.name) }),
+      ...(body.culture !== undefined && { culture: str(body.culture).trim() }),
+    });
+    return company(params.id!);
+  });
+  router.on("DELETE /api/companies/:id", ({ params }) => removeCompany(workspace.db, params.id!));
+  router.on("POST /api/companies/:id/roles", async ({ params, json }) => {
+    addRole(workspace.db, params.id!, line((await json()).name));
+    return company(params.id!);
+  });
+  router.on("PATCH /api/roles/:id", async ({ params, json }) => {
+    renameRole(workspace.db, params.id!, line((await json()).name));
+    return company(roleCompany(params.id!));
+  });
+  router.on("DELETE /api/roles/:id", ({ params }) => {
+    const id = roleCompany(params.id!);
+    removeRole(workspace.db, params.id!);
+    return company(id);
+  });
+  router.on("POST /api/roles/:id/share", async ({ params, json }) => {
+    const body = await json();
+    const keep = body.keep === undefined ? undefined : line(body.keep);
+    if (keep !== undefined && keep !== "this" && keep !== "with") throw new AppError(400, "Choose which role's rounds to keep.");
+    shareRole(workspace.db, params.id!, line(body.with), keep);
+    return company(roleCompany(params.id!));
+  });
+  router.on("POST /api/roles/:id/separate", ({ params }) => {
+    separateRole(workspace.db, params.id!);
+    return company(roleCompany(params.id!));
+  });
+  router.on("PUT /api/processes/:id/prepared", async ({ params, json }) => {
+    setPrepared(workspace.db, params.id!, (await json()).prepared === true);
+    return company(processCompany(params.id!));
+  });
+  router.on("POST /api/processes/:id/rounds", async ({ params, json }) => {
+    const body = await json();
+    addProcessRound(workspace.db, params.id!, line(body.name), checkStage(line(body.stage)));
+    return company(processCompany(params.id!));
+  });
+  router.on("PUT /api/processes/:id/rounds/order", async ({ params, json }) => {
+    orderProcessRounds(workspace.db, params.id!, strings((await json()).ids));
+    return company(processCompany(params.id!));
+  });
+  router.on("PATCH /api/process-rounds/:id", async ({ params, json }) => {
+    const body = await json();
+    updateProcessRound(workspace.db, params.id!, {
+      ...(body.name !== undefined && { name: line(body.name) }),
+      ...(body.stage !== undefined && { stage: checkStage(line(body.stage)) }),
+      ...(body.confirm === true && { confirm: true }),
+    });
+    return company(processOf(params.id!));
+  });
+  router.on("DELETE /api/process-rounds/:id", ({ params }) => {
+    const id = processOf(params.id!);
+    removeProcessRound(workspace.db, params.id!);
+    return company(id);
+  });
+  router.on("PUT /api/process-rounds/:id/questions/:question", ({ params }) => {
+    linkProcessQuestion(workspace.db, params.id!, params.question!);
+    return company(processOf(params.id!));
+  });
+  router.on("DELETE /api/process-rounds/:id/questions/:question", ({ params }) => {
+    unlinkProcessQuestion(workspace.db, params.id!, params.question!);
+    return company(processOf(params.id!));
+  });
+  router.on("PUT /api/companies/:id/questions/:question", ({ params }) => {
+    addCompanyQuestion(workspace.db, params.id!, params.question!);
+    return company(params.id!);
+  });
+  router.on("DELETE /api/companies/:id/questions/:question", ({ params }) => {
+    removeCompanyQuestion(workspace.db, params.id!, params.question!);
+    return company(params.id!);
+  });
+  router.on("PUT /api/companies/:id/questions/:question/practiced", async ({ params, json }) => {
+    setCompanyPracticed(workspace.db, params.id!, params.question!, (await json()).practiced === true);
+    return company(params.id!);
+  });
+  router.on("PUT /api/companies/:id/questions/:question/note", async ({ params, json }) => {
+    saveCompanyNote(workspace.db, params.id!, params.question!, str((await json()).body));
+    return company(params.id!);
   });
 
   // Questions

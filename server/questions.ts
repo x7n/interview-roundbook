@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { ANY_ROLE, type QuestionDetail, type QuestionSummary, type Stage } from "../shared/types.ts";
 import { all, get, newId, now, run } from "./db.ts";
 import { AppError, notFound } from "./errors.ts";
-import { checkStage } from "./positions.ts";
+import { checkStage } from "./rounds.ts";
 
 interface QuestionRow {
   id: string;
@@ -24,6 +24,7 @@ const QUESTIONS = `
     EXISTS (SELECT 1 FROM diagrams d WHERE d.question_id = q.id) AS has_diagram
   FROM questions q`;
 
+type Held = QuestionSummary["heldBy"][number] & { question_id: string };
 type Use = QuestionSummary["usedIn"][number] & { question_id: string };
 
 const USES = `
@@ -31,19 +32,25 @@ const USES = `
   FROM round_questions rq JOIN rounds r ON r.id = rq.round_id JOIN positions p ON p.id = r.position_id
   JOIN companies c ON c.id = p.company_id`;
 
-function summary(row: QuestionRow, uses: Use[]): QuestionSummary {
+const HELD_BY = `
+  SELECT cq.question_id, c.id AS companyId, c.name AS company
+  FROM company_questions cq JOIN companies c ON c.id = cq.company_id`;
+
+function summary(row: QuestionRow, uses: Use[], held: (QuestionSummary["heldBy"][number] & { question_id: string })[]): QuestionSummary {
   return {
     id: row.id, origin: row.origin, prompt: row.prompt,
     roles: JSON.parse(row.roles), topics: JSON.parse(row.topics), stages: JSON.parse(row.stages), companies: JSON.parse(row.companies),
     source: row.source ? JSON.parse(row.source) : null, license: row.license, retired: row.retired === 1,
     hasAnswer: row.has_answer === 1, hasDiagram: row.has_diagram === 1,
     usedIn: uses.map(({ question_id: _, ...use }) => use),
+    heldBy: held.map(({ question_id: _, ...company }) => company),
   };
 }
 
 export function listQuestions(db: DatabaseSync): QuestionSummary[] {
   const uses = Map.groupBy(all<Use>(db, USES), (use) => use.question_id);
-  return all<QuestionRow>(db, `${QUESTIONS} ORDER BY q.origin DESC, q.rowid`).map((row) => summary(row, uses.get(row.id) ?? []));
+  const held = Map.groupBy(all<Held>(db, HELD_BY), (h) => h.question_id);
+  return all<QuestionRow>(db, `${QUESTIONS} ORDER BY q.origin DESC, q.rowid`).map((row) => summary(row, uses.get(row.id) ?? [], held.get(row.id) ?? []));
 }
 
 export function questionDetail(db: DatabaseSync, id: string): QuestionDetail {
@@ -51,7 +58,7 @@ export function questionDetail(db: DatabaseSync, id: string): QuestionDetail {
   if (!row) throw notFound("This question");
   const answer = get<{ body: string; updated_at: string }>(db, "SELECT body, updated_at FROM answers WHERE question_id = ?", id);
   return {
-    ...summary(row, all<Use>(db, `${USES} WHERE rq.question_id = ?`, id)),
+    ...summary(row, all<Use>(db, `${USES} WHERE rq.question_id = ?`, id), all<Held>(db, `${HELD_BY} WHERE cq.question_id = ?`, id)),
     answer: answer?.body ?? "",
     answeredAt: answer?.updated_at ?? null,
     practiced: all<{ at: string; company: string; round: string }>(db, "SELECT at, company, round FROM practice_log WHERE question_id = ? ORDER BY id DESC", id),
