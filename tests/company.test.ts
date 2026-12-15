@@ -298,8 +298,10 @@ test("sharing identical rounds keeps the Prepared mark, and waiting company ques
   const shared = await app.api<CompanyDetail>("POST", `/api/roles/${roles[0]!.id}/share`, { with: roles[1]!.id });
   assert.deepEqual(shared.processes.map((p) => p.prepared), [false].map(() => true));
 
-  // A coding question waits under Not in a round yet; the Data Engineer posting lists no coding round until a new one is added.
+  // With no coding round in the company's own rounds, the coding question waits under Not in a round.
+  for (const round of shared.processes[0]!.rounds.filter((r) => r.stage === "coding")) await app.api("DELETE", `/api/process-rounds/${round.id}`);
   await app.api("PUT", `/api/companies/${id}/questions/${RETRY}`);
+  assert.deepEqual((await company(app, id)).notInRound.map((q) => q.id), [RETRY]);
   await app.api("PUT", `/api/companies/${id}/questions/${RETRY}/practiced`, { practiced: true });
   await app.api("PUT", `/api/companies/${id}/questions/${RETRY}/note`, { body: "Ask about budgets." });
   const description = "Interview process\n\n1. Recruiter call (30m)\n2. Live coding round (1h)\n3. Team interview (45m)";
