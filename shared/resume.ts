@@ -72,7 +72,15 @@ interface Counts {
   images: number;
   tables: number;
   deepHeadings: number;
+  /** Characters that reference definitions have added to the draft, which the file itself does not contain. */
+  expanded: number;
 }
+
+/** A file the converter refuses, with a message fit to show. */
+export class MarkdownRefused extends Error {}
+
+// A reference can be used again and again, so the draft it expands to is capped well above any real résumé.
+const EXPANSION_LIMIT = 1_000_000;
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ndash: "–", mdash: "—", hellip: "…", middot: "·", bull: "•" };
 
@@ -98,17 +106,21 @@ function within(text: string, ch: string, from: number, max: number): number {
   return found < 0 ? -1 : from + found;
 }
 
-/** Where the code span opened at `open` ends (after its closing run), or -1 when no run of the same length closes it within SPAN. */
+/**
+ * Where the code span opened at `open` ends (after its closing run), or -1 when no run of the same length closes it
+ * within SPAN characters of the opening run. One window serves the whole lookup, so a failed one costs SPAN at most.
+ */
 function spanEnd(text: string, open: number): number {
   let end = open;
   while (text[end] === "`") end += 1;
   const length = end - open;
-  let close = within(text, "`", end, SPAN + 1);
+  const limit = end + SPAN;
+  let close = within(text, "`", end, limit - end + 1);
   while (close >= 0) {
     let stop = close;
     while (text[stop] === "`") stop += 1;
     if (stop - close === length) return close + length;
-    close = within(text, "`", stop, SPAN + 1);
+    close = stop > limit ? -1 : within(text, "`", stop, limit - stop + 1);
   }
   return -1;
 }
@@ -199,8 +211,8 @@ function bracketed(text: string, refs: Map<string, string>, counts: Counts, agai
     const close = within(text, "]", from, SPAN);
     if (close < 0) continue;
     const image = open > at && text[open - 1] === "!";
-    // A linked image: leave the outer bracket for the second pass, so the inner image becomes its alt text first.
-    if (!image && again && text[from] === "!" && text[from + 1] === "[") {
+    // A link label holding an image: leave the outer bracket for the second pass, so the inner image becomes its alt text first.
+    if (!image && again && text.slice(from, close).includes("![")) {
       nested = true;
       continue;
     }
@@ -220,6 +232,10 @@ function bracketed(text: string, refs: Map<string, string>, counts: Counts, agai
       if (refEnd >= 0) {
         end = refEnd + 1;
         const url = refs.get((text.slice(close + 2, refEnd) || label).toLowerCase());
+        if (!image && url) {
+          counts.expanded += url.length;
+          if (counts.expanded > EXPANSION_LIMIT) throw new MarkdownRefused("That file reuses its link references so often that the converted text would be far larger than the file. Remove the repeats and import it again.");
+        }
         replacement = image || !url ? label : address(label, url);
       }
     } else if (image) end = close + 1;
@@ -291,6 +307,15 @@ function isMapping(lines: string[]): boolean {
   return keys > 0;
 }
 
+/** A YAML value: a quoted one ends at its real closing quote (with `\\"` or `''` inside), and a comment follows only after that or after white space. */
+function frontValue(raw: string): string {
+  const double = /^"((?:[^"\\]|\\.)*)"(?:\s+#.*)?$/.exec(raw);
+  if (double) return double[1]!.replace(/\\(.)/g, "$1").trim();
+  const single = /^'((?:[^']|'')*)'(?:\s+#.*)?$/.exec(raw);
+  if (single) return single[1]!.replace(/''/g, "'").trim();
+  return raw.replace(/(^|\s)#.*$/, "").replace(/^\[(.*)\]$/, "$1").trim();
+}
+
 function frontMatter(lines: string[]): { name: string; headline: string; contact: string[]; rest: string[] } {
   const none = { name: "", headline: "", contact: [], rest: lines };
   if (lines[0]?.trim() !== "---") return none;
@@ -302,8 +327,7 @@ function frontMatter(lines: string[]): { name: string; headline: string; contact
   for (const line of lines.slice(1, close)) {
     const pair = line.length > 400 ? null : /^([A-Za-z][\w -]{0,40}?)\s*:\s*(.+?)\s*$/.exec(line);
     if (!pair) continue;
-    const quoted = /^(["'])(.*?)\1(?:\s+#.*)?$/.exec(pair[2]!);
-    const value = (quoted ? quoted[2]! : pair[2]!.replace(/(^|\s)#.*$/, "")).replace(/^\[(.*)\]$/, "$1").trim();
+    const value = frontValue(pair[2]!);
     if (!value) continue;
     if (FRONT_NAME.test(pair[1]!)) name = value;
     else if (FRONT_LINE.test(pair[1]!)) headline = value;
@@ -426,7 +450,7 @@ function cells(row: string): string[] {
  * shapes of a résumé, not all of Markdown, and never fetches an image.
  */
 export function markdownToResume(markdown: string): MarkdownResume {
-  const counts: Counts = { images: 0, tables: 0, deepHeadings: 0 };
+  const counts: Counts = { images: 0, tables: 0, deepHeadings: 0, expanded: 0 };
   const source = markdown.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
   const front = frontMatter(source.split("\n"));
   const lines = cleanLines(front.rest);

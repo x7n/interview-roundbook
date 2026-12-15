@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
-import { markdownToResume } from "../shared/resume.ts";
+import { MarkdownRefused, markdownToResume } from "../shared/resume.ts";
 import type { Prompt, SearchQuery, Triage } from "../shared/types.ts";
 import { DEFAULT_PORT, LocalModel } from "./ai.ts";
 import { catalogVersion, parseCatalog, syncCatalog } from "./catalog.ts";
@@ -347,7 +347,13 @@ export function createApp(workspace: Workspace, client = new PublicClient()): Se
     const file = await bytes(25 * MB);
     const name = decodeURIComponent(String(req.headers["x-file-name"] ?? ""));
     if (isMarkdownName(name)) {
-      const { text, notes } = markdownToResume(readMarkdown(file));
+      let converted: ReturnType<typeof markdownToResume>;
+      try {
+        converted = markdownToResume(readMarkdown(file));
+      } catch (error) {
+        throw error instanceof MarkdownRefused ? new AppError(422, error.message) : error;
+      }
+      const { text, notes } = converted;
       if (!text) throw new AppError(422, "That file has no résumé text in it once comments and images are set aside.");
       return { kind: "markdown", text, notes, missing: undrawable(text), pages: 0, name, fileId: storeMarkdown(sameWorkspace(checked), name, file) };
     }

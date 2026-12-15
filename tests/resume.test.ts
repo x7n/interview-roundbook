@@ -198,14 +198,21 @@ test("a submission checked against one workspace is not recorded into the worksp
 });
 
 // A restore that lands while an upload is still arriving must not receive that upload.
+const LATE_PDF = await renderResume(RESUME, "late", "2026-01-01T00:00:00.000Z");
 for (const [route, name, body] of [
   ["/api/resumes/import", "late.md", Buffer.from("# Sam Lee\n\n## Skills\nGo")],
-  ["/api/files", "late.pdf", await renderResume(RESUME, "late", "2026-01-01T00:00:00.000Z")],
+  ["/api/resumes/import", "late.pdf", LATE_PDF],
+  ["/api/files", "late.pdf", LATE_PDF],
 ] as const) {
-  test(`${route} refuses a file whose upload straddles a restore and stores nothing`, async (t) => {
+  test(`${route} refuses a ${name} whose upload straddles a restore and stores nothing`, async (t) => {
     const app = await startApp(t);
     const backup = Buffer.from(await (await app.raw("GET", "/api/backup")).arrayBuffer());
     const stored = () => (app.workspace.db.prepare("SELECT count(*) AS n FROM files").get() as { n: number }).n;
+    // The handler reads the workspace when it starts, so this read is the server-side sign that it has begun on the upload.
+    const read = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(app.workspace), "db")!.get!;
+    let started!: () => void;
+    const begun = new Promise<void>((resolve) => (started = resolve));
+    Object.defineProperty(app.workspace, "db", { configurable: true, get() { started(); return read.call(this); } });
     const half = Math.floor(body.length / 2);
     const upload = request(app.base + route, { method: "POST", headers: { "x-file-name": encodeURIComponent(name), "content-length": body.length } });
     const answered = new Promise<number>((resolve, reject) => {
@@ -213,10 +220,18 @@ for (const [route, name, body] of [
       upload.on("error", reject);
     });
     upload.write(body.subarray(0, half));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await begun;
     assert.equal((await app.raw("POST", "/api/restore", { body: new Uint8Array(backup) })).status, 200);
     upload.end(body.subarray(half));
     assert.equal(await answered, 409);
     assert.equal(stored(), 0);
   });
 }
+
+test("a Markdown file that reuses its references until the draft would dwarf it is refused with a plain message", async (t) => {
+  const app = await startApp(t);
+  const file = `# Sam Lee\n\n## Links\n[r]: https://example.com/${"p".repeat(700)}\n${"[a][r] ".repeat(5_000)}`;
+  const response = await importFile(app, "reuse.md", file);
+  assert.equal(response.status, 422);
+  assert.match((await response.json()).error, /reuses its link references/);
+});

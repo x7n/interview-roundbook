@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { markdownToResume, parseResume } from "../shared/resume.ts";
+import { MarkdownRefused, markdownToResume, parseResume } from "../shared/resume.ts";
 
 const MAYA = readFileSync(new URL("./fixtures/resume.md", import.meta.url), "utf8");
 
@@ -224,4 +224,27 @@ test("unclosed delimiters repeated across a long line stay fast and keep their t
   assert.equal(line("[".repeat(1_500_000) + "]"), "[".repeat(1_500_000) + "]");
   assert.equal(line("[a](<".repeat(80_000)), "[a](<".repeat(80_000));
   assert.ok(Date.now() - started < 5_000);
+});
+
+test("a link label with words before an image keeps the alt text and the outer address", () => {
+  const { text } = markdownToResume("# A\n\n## S\n[Build: ![passing](https://img.example/b.svg) status](https://example.com/ci) ok");
+  assert.equal(text, "# A\n\n## S\nBuild: passing status (https://example.com/ci) ok");
+});
+
+test("a code span closes within one window of its opening run, however many other runs lie between", () => {
+  const filler = ("```" + "a".repeat(100)).repeat(5);
+  const { text } = markdownToResume(`# A\n\n## S\n\`\` x${filler} y \`\``);
+  const last = text.split("\n").at(-1) ?? "";
+  assert.equal(last.startsWith("`` x") && last.endsWith(" y ``"), true);
+});
+
+test("quoted front-matter values keep their escaped quotes and a hash that follows them", () => {
+  const { text } = markdownToResume(`---\nname: "Sam \\"Sammy\\" Lee" # nickname\ntitle: 'O''Brien # Co' # note\nemail: sam@example.com\n---\n## Skills\nGo`);
+  assert.equal(text, `# Sam "Sammy" Lee\nO'Brien # Co\nsam@example.com\n\n## Skills\nGo`);
+});
+
+test("references reused so often that the draft would dwarf the file are refused plainly", () => {
+  const definition = `[r]: https://example.com/${"p".repeat(700)}\n`;
+  assert.throws(() => markdownToResume(`# A\n\n## S\n${definition}${"[a][r] ".repeat(5_000)}`), (error: Error) => error instanceof MarkdownRefused && /link references/.test(error.message));
+  assert.equal(markdownToResume(`# A\n\n## S\n${definition}[a][r]`).text.includes("p".repeat(700)), true);
 });
