@@ -1,0 +1,23 @@
+{
+  "license": "CC0-1.0",
+  "source": {
+    "kind": "original",
+    "name": "Interview Roundbook"
+  },
+  "questions": [
+    {
+      "id": "presentation-past-work",
+      "prompt": "Present one piece of work in fifteen minutes: the problem, your part in it, the result and what you learned.",
+      "roles": ["Any role"],
+      "topics": ["communication", "storytelling"],
+      "stages": ["presentation"]
+    },
+    {
+      "id": "presentation-portfolio-choice",
+      "prompt": "Which project in your portfolio shows how you make decisions, and why that one?",
+      "roles": ["Product Designer"],
+      "topics": ["portfolio"],
+      "stages": ["presentation"]
+    }
+  ]
+}

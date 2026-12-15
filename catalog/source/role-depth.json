@@ -1,0 +1,114 @@
+{
+  "license": "CC0-1.0",
+  "source": {
+    "kind": "original",
+    "name": "Interview Roundbook"
+  },
+  "questions": [
+    {
+      "id": "depth-data-quality-issue",
+      "prompt": "Describe a data-quality issue you found, how you traced it, and what prevents it now.",
+      "roles": ["Data Engineer", "Data Scientist", "Machine Learning Engineer"],
+      "topics": ["data quality", "debugging"],
+      "stages": ["role-depth"]
+    },
+    {
+      "id": "depth-production-incident",
+      "prompt": "Walk through a production incident you handled, from the first signal to the lasting fix.",
+      "roles": ["Backend Engineer", "Platform Engineer", "Software Engineer", "Full-stack Engineer", "Data Engineer"],
+      "topics": ["incidents", "debugging"],
+      "stages": ["role-depth"]
+    },
+    {
+      "id": "depth-slow-endpoint",
+      "prompt": "An endpoint became three times slower last week. How do you find out why?",
+      "roles": ["Backend Engineer", "Platform Engineer", "Software Engineer", "Full-stack Engineer"],
+      "topics": ["performance", "debugging"],
+      "stages": ["role-depth"]
+    },
+    {
+      "id": "depth-accessibility",
+      "prompt": "How do you make sure a new interface works with a keyboard and a screen reader?",
+      "roles": ["Frontend Engineer", "Full-stack Engineer", "Mobile Engineer", "Product Designer"],
+      "topics": ["accessibility"],
+      "stages": ["role-depth"]
+    },
+    {
+      "id": "depth-page-performance",
+      "prompt": "A page feels slow to customers but looks fast in your tests. What do you measure first?",
+      "roles": ["Frontend Engineer", "Full-stack Engineer"],
+      "topics": ["performance", "measurement"],
+      "stages": ["role-depth"]
+    },
+    {
+      "id": "depth-app-crash",
+      "prompt": "Crash reports rise after a release and you cannot reproduce the crash. What do you do?",
+      "roles": ["Mobile Engineer"],
+      "topics": ["debugging", "releases"],
+      "stages": ["role-depth"]
+    },
+    {
+      "id": "depth-experiment-reading",
+      "prompt": "An experiment shows a gain in clicks and a loss in repeat visits. What do you recommend?",
+      "roles": ["Data Scientist", "Product Manager", "Machine Learning Engineer"],
+      "topics": ["experiments", "judgment"],
+      "stages": ["role-depth"]
+    },
+    {
+      "id": "depth-offline-online-gap",
+      "prompt": "A model scores better offline and worse in production. List the causes you would check, in order.",
+      "roles": ["Machine Learning Engineer", "Data Scientist"],
+      "topics": ["evaluation", "debugging"],
+      "stages": ["role-depth"]
+    },
+    {
+      "id": "depth-cost-reduction",
+      "prompt": "Infrastructure cost doubled while traffic grew by a fifth. Where do you look?",
+      "roles": ["Platform Engineer", "Data Engineer", "Engineering Manager"],
+      "topics": ["cost", "capacity"],
+      "stages": ["role-depth"]
+    },
+    {
+      "id": "depth-prioritize-requests",
+      "prompt": "Five customers ask for five different features. How do you decide what to build next?",
+      "roles": ["Product Manager", "Product Designer"],
+      "topics": ["prioritization", "discovery"],
+      "stages": ["role-depth"]
+    },
+    {
+      "id": "depth-product-you-would-change",
+      "prompt": "Pick a product you use every week. What would you change first, and how would you know it worked?",
+      "roles": ["Product Manager", "Product Designer"],
+      "topics": ["product sense", "metrics"],
+      "stages": ["role-depth"]
+    },
+    {
+      "id": "depth-underperformance",
+      "prompt": "Someone on your team has missed expectations for two months. What do you do, and in what order?",
+      "roles": ["Engineering Manager"],
+      "topics": ["coaching", "feedback"],
+      "stages": ["role-depth"]
+    },
+    {
+      "id": "depth-team-planning",
+      "prompt": "Your team has three commitments and capacity for two. How do you handle the next planning meeting?",
+      "roles": ["Engineering Manager", "Product Manager"],
+      "topics": ["planning", "trade-offs"],
+      "stages": ["role-depth"]
+    },
+    {
+      "id": "depth-hiring-bar",
+      "prompt": "How do you decide whether to hire a candidate the interviewers disagree about?",
+      "roles": ["Engineering Manager"],
+      "topics": ["hiring", "judgment"],
+      "stages": ["role-depth"]
+    },
+    {
+      "id": "depth-design-critique",
+      "prompt": "Show a design you changed after feedback. What did the first version get wrong?",
+      "roles": ["Product Designer"],
+      "topics": ["critique", "iteration"],
+      "stages": ["role-depth"]
+    }
+  ]
+}

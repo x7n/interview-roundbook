@@ -1,0 +1,51 @@
+{
+  "license": "CC0-1.0",
+  "source": {
+    "kind": "original",
+    "name": "Interview Roundbook"
+  },
+  "questions": [
+    {
+      "id": "screen-owned-project",
+      "prompt": "Describe a project you owned from the first decision to the result.",
+      "roles": ["Any role"],
+      "topics": ["ownership"],
+      "stages": ["screen"]
+    },
+    {
+      "id": "screen-why-this-role",
+      "prompt": "Which part of this role matches work you have already done, and which part would be new to you?",
+      "roles": ["Any role"],
+      "topics": ["motivation"],
+      "stages": ["screen"]
+    },
+    {
+      "id": "screen-recent-impact",
+      "prompt": "What changed for users or for your team because of your most recent piece of work?",
+      "roles": ["Any role"],
+      "topics": ["impact"],
+      "stages": ["screen"]
+    },
+    {
+      "id": "screen-reason-for-moving",
+      "prompt": "What are you looking for in your next role that your current one does not offer?",
+      "roles": ["Any role"],
+      "topics": ["motivation"],
+      "stages": ["screen"]
+    },
+    {
+      "id": "screen-explain-simply",
+      "prompt": "Explain the most technical thing you worked on this year to someone outside your field.",
+      "roles": ["Any role"],
+      "topics": ["communication"],
+      "stages": ["screen"]
+    },
+    {
+      "id": "screen-team-shape",
+      "prompt": "Describe the size and shape of your last team and the part you were responsible for.",
+      "roles": ["Any role"],
+      "topics": ["collaboration"],
+      "stages": ["screen"]
+    }
+  ]
+}

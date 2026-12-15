@@ -1,0 +1,119 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+
+/** Autosaves still on their way. A screen that opens meanwhile waits for them, so it never loads text older than what was typed. */
+const saving = new Set<Promise<unknown>>();
+
+export async function api<T = any>(method: string, path: string, body?: unknown): Promise<T> {
+  if (method === "GET") await Promise.allSettled(saving);
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      method,
+      headers: body === undefined || body instanceof Blob ? undefined : { "content-type": "application/json" },
+      body: body === undefined ? undefined : body instanceof Blob ? body : JSON.stringify(body),
+    });
+  } catch {
+    throw new Error("Roundbook is not running. Start it again with npm start, then retry.");
+  }
+  const answer = await response.json();
+  if (!response.ok) throw new Error(answer.error);
+  return answer as T;
+}
+
+export async function sendPdf<T>(path: string, file: File): Promise<T> {
+  const response = await fetch(path, { method: "POST", headers: { "x-file-name": encodeURIComponent(file.name) }, body: file });
+  const answer = await response.json();
+  if (!response.ok) throw new Error(answer.error);
+  return answer as T;
+}
+
+export interface Loaded<T> {
+  data: T | null;
+  error: string;
+  /** True once the server has answered, also when the answer is empty. */
+  ready: boolean;
+  reload: () => Promise<void>;
+  set: (data: T) => void;
+}
+
+/** Loads a path now and again whenever it changes; a null path loads nothing. */
+export function useApi<T>(path: string | null): Loaded<T> {
+  const [state, setState] = useState<{ path: string | null; data: T | null; error: string; ready: boolean }>({ path, data: null, error: "", ready: false });
+  const current = useRef(path);
+  current.current = path;
+  const reload = useCallback(async () => {
+    if (path === null) return;
+    try {
+      const data = await api<T>("GET", path);
+      // An answer for a screen that has since changed is dropped.
+      if (current.current === path) setState({ path, data, error: "", ready: true });
+    } catch (error) {
+      if (current.current === path) setState({ path, data: null, error: (error as Error).message, ready: false });
+    }
+  }, [path]);
+  useEffect(() => void reload(), [reload]);
+  const set = useCallback((data: T) => setState({ path, data, error: "", ready: true }), [path]);
+  const fresh = state.path === path;
+  return { data: fresh ? state.data : null, error: fresh ? state.error : "", ready: fresh && state.ready, reload, set };
+}
+
+export function useRoute(): [string[], (path: string) => void] {
+  const read = () => window.location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
+  const [route, setRoute] = useState(read);
+  useEffect(() => {
+    const changed = () => setRoute(read());
+    window.addEventListener("hashchange", changed);
+    return () => window.removeEventListener("hashchange", changed);
+  }, []);
+  return [route, (path) => (window.location.hash = path)];
+}
+
+export type SaveState = "idle" | "waiting" | "saving" | "saved" | "failed";
+
+/**
+ * Saves text a moment after typing stops, and at once when its screen closes.
+ * Saves run one after another so an older one can never land last.
+ */
+export function useAutosave<T>(save: (value: T) => Promise<unknown>, delay = 600) {
+  const [state, setState] = useState<SaveState>("idle");
+  const pending = useRef<{ value: T; save: (value: T) => Promise<unknown> } | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const chain = useRef<Promise<unknown>>(Promise.resolve());
+  const flush = useCallback(() => {
+    window.clearTimeout(timer.current);
+    const next = pending.current;
+    if (!next) return chain.current;
+    pending.current = null;
+    setState("saving");
+    const saved = chain.current.then(() => next.save(next.value)).then(
+      () => setState(pending.current ? "waiting" : "saved"),
+      () => {
+        pending.current ??= next;
+        setState("failed");
+      },
+    );
+    chain.current = saved;
+    saving.add(saved);
+    void saved.then(() => saving.delete(saved));
+    return saved;
+  }, []);
+  const change = (value: T) => {
+    pending.current = { value, save };
+    setState("waiting");
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(flush, delay);
+  };
+  useEffect(() => {
+    const leaving = (event: BeforeUnloadEvent) => {
+      if (!pending.current) return;
+      void flush();
+      event.preventDefault();
+    };
+    window.addEventListener("beforeunload", leaving);
+    return () => {
+      window.removeEventListener("beforeunload", leaving);
+      void flush();
+    };
+  }, [flush]);
+  return { state, change, flush };
+}

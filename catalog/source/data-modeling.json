@@ -1,0 +1,51 @@
+{
+  "license": "CC0-1.0",
+  "source": {
+    "kind": "original",
+    "name": "Interview Roundbook"
+  },
+  "questions": [
+    {
+      "id": "data-event-stream-model",
+      "prompt": "Design the model for an event stream that analysts and product features both read.",
+      "roles": ["Data Engineer", "Machine Learning Engineer", "Data Scientist"],
+      "topics": ["events", "schemas"],
+      "stages": ["data-modeling"]
+    },
+    {
+      "id": "data-late-arrivals",
+      "prompt": "Daily totals change when records arrive late. Design tables and jobs that keep reports correct.",
+      "roles": ["Data Engineer", "Data Scientist"],
+      "topics": ["pipelines", "corrections"],
+      "stages": ["data-modeling"]
+    },
+    {
+      "id": "data-slowly-changing",
+      "prompt": "Customers change plans and addresses. Model the history so any past report can be reproduced.",
+      "roles": ["Data Engineer", "Data Scientist", "Backend Engineer"],
+      "topics": ["history", "warehousing"],
+      "stages": ["data-modeling"]
+    },
+    {
+      "id": "data-metric-definition",
+      "prompt": "Two teams report different numbers of active users. Design one definition and the model behind it.",
+      "roles": ["Data Engineer", "Data Scientist", "Product Manager"],
+      "topics": ["metrics", "governance"],
+      "stages": ["data-modeling"]
+    },
+    {
+      "id": "data-booking-schema",
+      "prompt": "Design the database for a booking product in which two people must never hold the same slot.",
+      "roles": ["Backend Engineer", "Data Engineer", "Software Engineer", "Full-stack Engineer"],
+      "topics": ["constraints", "transactions"],
+      "stages": ["data-modeling"]
+    },
+    {
+      "id": "data-pipeline-quality",
+      "prompt": "Design the checks that stop bad data from reaching a finance report.",
+      "roles": ["Data Engineer"],
+      "topics": ["data quality", "monitoring"],
+      "stages": ["data-modeling"]
+    }
+  ]
+}
