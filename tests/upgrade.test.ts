@@ -142,3 +142,17 @@ test("an upgrade that cannot finish leaves the file exactly as it was", (t) => {
   assert.equal((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 1);
   db.close();
 });
+
+test("opening a workspace saved at version 3 is refused and leaves the file and its folder as they were", (t) => {
+  const home = tempHome(t);
+  const first = new Workspace(home, "default");
+  const file = first.path;
+  first.db.exec("PRAGMA user_version = 3");
+  first.close();
+  const bytes = readFileSync(file);
+  const before = readdirSync(first.dir).sort();
+
+  assert.throws(() => new Workspace(home, "default"), /newer version of Roundbook/);
+  assert.deepEqual(readFileSync(file), bytes);
+  assert.deepEqual(readdirSync(first.dir).sort(), before);
+});
