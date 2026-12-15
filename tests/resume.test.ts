@@ -208,11 +208,7 @@ for (const [route, name, body] of [
     const app = await startApp(t);
     const backup = Buffer.from(await (await app.raw("GET", "/api/backup")).arrayBuffer());
     const stored = () => (app.workspace.db.prepare("SELECT count(*) AS n FROM files").get() as { n: number }).n;
-    // The handler reads the workspace when it starts, so this read is the server-side sign that it has begun on the upload.
-    const read = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(app.workspace), "db")!.get!;
-    let started!: () => void;
-    const begun = new Promise<void>((resolve) => (started = resolve));
-    Object.defineProperty(app.workspace, "db", { configurable: true, get() { started(); return read.call(this); } });
+    const arrived = new Promise<void>((resolve) => app.server.once("request", () => resolve()));
     const half = Math.floor(body.length / 2);
     const upload = request(app.base + route, { method: "POST", headers: { "x-file-name": encodeURIComponent(name), "content-length": body.length } });
     t.after(() => upload.destroy());
@@ -221,8 +217,9 @@ for (const [route, name, body] of [
       upload.on("error", reject);
     });
     upload.write(body.subarray(0, half));
-    // Bounded, so a handler that captures late reaches the status and storage assertions instead of stalling here.
-    await Promise.race([begun, new Promise((resolve) => setTimeout(resolve, 1_000))]);
+    // The server's own request event does not depend on the workspace capture under test. A timeout means the upload never arrived: a setup failure.
+    await Promise.race([arrived, new Promise((_, reject) => setTimeout(() => reject(new Error("the upload never reached the server")), 10_000))]);
+    await new Promise((resolve) => setImmediate(resolve));
     assert.equal((await app.raw("POST", "/api/restore", { body: new Uint8Array(backup) })).status, 200);
     upload.end(body.subarray(half));
     assert.equal(await answered, 409);
