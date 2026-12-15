@@ -363,6 +363,47 @@ test("culture saved on the page reaches the behavioral guide at once, with nothi
   await page.getByLabel("Culture and core values").fill("Disagree and commit.");
   await expect(page.getByText("Saved on this computer").first()).toBeVisible();
   await expect(page.getByLabel("Northwind culture")).toContainText("Disagree and commit.");
+  const guide = (await page.getByLabel("Northwind culture").boundingBox())!;
+  const answer = (await page.getByLabel("Your answer").boundingBox())!;
+  expect(guide.y + guide.height, "the culture text sits above the answer on the company page").toBeLessThanOrEqual(answer.y);
+});
+
+test("an older page refresh that arrives after a newer one does not replace the saved note", async ({ page, t }) => {
+  const app = await startApp(t);
+  const { id } = await northwind(app);
+  await page.goto(`${app.base}/#/companies/${id}`);
+  await expect(page.getByRole("heading", { name: "Walk me through a launch." })).toBeVisible();
+  // The first refresh reads the server, then waits; the second one finishes before it is let go.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let reads = 0;
+  let done = () => {};
+  const fulfilled = new Promise<void>((resolve) => { done = resolve; });
+  let older = () => {};
+  const olderRead = new Promise<void>((resolve) => { older = resolve; });
+  await page.route(`**/api/companies/${id}`, async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    reads += 1;
+    if (reads !== 1) return route.continue();
+    const response = await route.fetch();
+    older();
+    await held;
+    await route.fulfill({ response });
+    done();
+  });
+  const note = page.getByLabel("Note for Northwind");
+  await note.fill("first draft");
+  await olderRead;
+  await note.fill("second draft");
+  await expect(page.locator("article").getByText("Saved on this computer")).toBeVisible();
+  await expect.poll(() => reads).toBeGreaterThanOrEqual(2);
+  release();
+  await fulfilled;
+  // Give the late answer time to be read and drawn, then check what the editor shows.
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 500)));
+  await expect(note).toHaveValue("second draft");
+  await page.reload();
+  await expect(note).toHaveValue("second draft");
 });
 
 test("a long company name and the removal prompt fit a 320 px bank page", async ({ page, t }) => {
