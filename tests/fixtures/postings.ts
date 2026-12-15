@@ -4,7 +4,7 @@
 
 const BACKEND_HTML =
   "&lt;div class=&quot;content-intro&quot;&gt;&lt;p&gt;Alder Labs runs order systems for small shops.&lt;/p&gt;&lt;/div&gt;" +
-  "&lt;h3&gt;What you&amp;rsquo;ll do&lt;/h3&gt;&lt;ul&gt;&lt;li&gt;Own the delivery pipeline end to end&lt;/li&gt;&lt;/ul&gt;" +
+  "&lt;h3&gt;What you&amp;rsquo;ll do&lt;/h3&gt;&lt;ul&gt;&lt;li&gt;Own the delivery pipeline end to end&lt;/li&gt;&lt;li&gt;Share your on-call experience with newer engineers&lt;/li&gt;&lt;/ul&gt;" +
   "&lt;h3&gt;What you&amp;rsquo;ll bring&lt;/h3&gt;&lt;ul&gt;" +
   "&lt;li&gt;Experience building reliable delivery between services, including retries&lt;/li&gt;" +
   "&lt;li&gt;Experience with monitoring and alerts&lt;/li&gt;" +

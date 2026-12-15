@@ -29,11 +29,10 @@ for (const [net, bits] of [
 for (const [net, bits] of [["::", 127], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8]] as const) PRIVATE.addSubnet(net, bits, "ipv6");
 
 export function isPublicAddress(address: string): boolean {
-  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address)?.[1];
-  const ip = mapped ?? address;
-  const family = isIP(ip);
+  const family = isIP(address);
   if (family === 0) return false;
-  return !PRIVATE.check(ip, family === 4 ? "ipv4" : "ipv6");
+  // BlockList also applies its IPv4 ranges to IPv4-mapped IPv6 addresses.
+  return !PRIVATE.check(address, family === 4 ? "ipv4" : "ipv6");
 }
 
 /**
