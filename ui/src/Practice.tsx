@@ -11,12 +11,27 @@ export function Practice({ position, set, reload, roundId, questionId, go }: {
   position: PositionDetail; set: SetPosition; reload: () => Promise<void>; roundId: string | undefined; questionId: string | undefined; go: (path: string) => void;
 }) {
   const [dialog, setDialog] = useState<"add-round" | "edit-round" | "add-question" | null>(null);
+  const [replaceAsk, setReplaceAsk] = useState<string | null>(null);
   const { busy, act } = useAction();
   const notify = useNotify();
   const round = position.rounds.find((r) => r.id === roundId) ?? position.rounds[0];
   const question = round?.questions.find((q) => q.id === questionId) ?? round?.questions[0];
   const at = `/position/${position.id}/practice`;
   const index = round ? position.rounds.indexOf(round) : -1;
+
+  const reuse = (replace: boolean) =>
+    act("process", async () => {
+      try {
+        await api("POST", `/api/positions/${position.id}/process`, replace ? { replace: true } : undefined);
+      } catch (error) {
+        // The company already has prepared rounds here; the person decides whether this job's replace them.
+        if ((error as { status?: number }).status !== 409) throw error;
+        setReplaceAsk((error as Error).message);
+        return;
+      }
+      setReplaceAsk(null);
+      notify(`New ${position.role} openings at ${position.company} will start from these rounds.`);
+    });
 
   const move = (by: -1 | 1) =>
     act("move", async () => {
@@ -60,13 +75,18 @@ export function Practice({ position, set, reload, roundId, questionId, go }: {
                 ask="Your answers stay in the question bank." disabled={!!busy}
                 onConfirm={() => act("remove", async () => { set(await api("DELETE", `/api/rounds/${round.id}`)); go(at); })}
               >Delete round</ConfirmButton>
-              <Button
-                tone="quiet" small disabled={!!busy}
-                onClick={() => act("process", async () => {
-                  await api("POST", `/api/positions/${position.id}/process`);
-                  notify(`New ${position.role} openings at ${position.company} will start from these rounds.`);
-                })}
-              >Reuse for {position.company}</Button>
+              {replaceAsk === null ? (
+                <Button
+                  tone="quiet" small disabled={!!busy}
+                  onClick={() => reuse(false)}
+                >Reuse for {position.company}</Button>
+              ) : (
+                <span className="confirm" role="group" aria-label={replaceAsk}>
+                  <span>{replaceAsk}</span>
+                  <Button tone="danger" small autoFocus disabled={!!busy} onClick={() => reuse(true)}>Replace</Button>
+                  <Button tone="quiet" small onClick={() => setReplaceAsk(null)}>Keep</Button>
+                </span>
+              )}
             </div>
           </div>
           <div className="practice">

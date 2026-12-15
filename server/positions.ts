@@ -42,13 +42,14 @@ export function touch(db: DatabaseSync, positionId: string): void {
 
 /**
  * Rounds an employer lists for this job. Each gets the questions the company
- * already prepared for that kind of round, then the usual suggestions.
+ * already prepared for that kind of round; suggestions are only a fallback
+ * for a round the company has nothing for.
  */
 function employerPlan(db: DatabaseSync, companyId: string, role: string, names: string[]): NewRound[] {
   const taken = new Set<string>();
   return names.map((name) => {
     const stage = stageForRound(name);
-    const prepared = preparedFor(db, companyId, role, stage).filter((id) => !taken.has(id)).slice(0, 6);
+    const prepared = preparedFor(db, companyId, role, stage).filter((id) => !taken.has(id));
     prepared.forEach((id) => taken.add(id));
     return { name, stage, origin: "employer" as const, questions: prepared.length > 0 ? prepared : suggestQuestions(db, stage, role, taken) };
   });
@@ -218,9 +219,11 @@ function setStatus(db: DatabaseSync, positionId: string, status: Status): void {
 
 /**
  * Records how a round went. Recording a later round marks the earlier ones
- * without a result passed on the same day. The first result moves a job that
- * was Interested or Applied to Interviewing; every other status stays unless
- * the person picks one with it. Clearing a result changes no status.
+ * without a result passed on the same day, remembering which result implied
+ * them. The first result moves a job that was Interested or Applied to
+ * Interviewing; every other status stays unless the person picks one with it.
+ * Clearing a result undoes the passes it implied, never a result recorded on
+ * its own, and changes no status.
  */
 export function setResult(
   db: DatabaseSync, roundId: string,
@@ -230,17 +233,24 @@ export function setResult(
     const round = get<{ position_id: string; ord: number }>(db, "SELECT position_id, ord FROM rounds WHERE id = ?", roundId);
     if (!round) throw notFound("This round");
     if (change.result === null) {
-      run(db, "UPDATE rounds SET result = NULL, result_on = NULL WHERE id = ?", roundId);
+      run(db, "UPDATE rounds SET result = NULL, result_on = NULL, inferred_by = NULL WHERE id = ? OR inferred_by = ?", roundId, roundId);
       touch(db, round.position_id);
       return;
     }
     const on = change.on ? checkDay(change.on) : new Date().toLocaleDateString("sv-SE");
-    if (change.status === "Offer" && change.result !== "passed") throw new AppError(400, "Offer follows a passed round.");
+    const { last } = get<{ last: number }>(db, "SELECT max(ord) AS last FROM rounds WHERE position_id = ?", round.position_id)!;
+    if (change.status === "Offer" && (change.result !== "passed" || round.ord !== last)) throw new AppError(400, "Offer follows the last round once it has passed.");
     if ((change.status === "Rejected" || change.status === "Withdrawn") && change.result !== "ended") {
       throw new AppError(400, `${change.status} follows a round that ended.`);
     }
-    run(db, "UPDATE rounds SET result = 'passed', result_on = ? WHERE position_id = ? AND ord < ? AND result IS NULL", on, round.position_id, round.ord);
-    run(db, "UPDATE rounds SET result = ?, result_on = ? WHERE id = ?", change.result, on, roundId);
+    // An ended round is where the process stopped, so nothing after it can have a result.
+    const ended = get<{ name: string }>(db, "SELECT name FROM rounds WHERE position_id = ? AND result = 'ended' AND ord < ? AND id != ?", round.position_id, round.ord, roundId);
+    if (ended) throw new AppError(409, `${ended.name} is recorded as ended. Clear that result before recording a later round.`);
+    if (change.result === "ended" && get(db, "SELECT 1 FROM rounds WHERE position_id = ? AND ord > ? AND result IS NOT NULL", round.position_id, round.ord)) {
+      throw new AppError(409, "A later round already has a result. Clear it before recording that the process ended here.");
+    }
+    run(db, "UPDATE rounds SET result = 'passed', result_on = ?, inferred_by = ? WHERE position_id = ? AND ord < ? AND result IS NULL", on, roundId, round.position_id, round.ord);
+    run(db, "UPDATE rounds SET result = ?, result_on = ?, inferred_by = NULL WHERE id = ?", change.result, on, roundId);
     const { status } = positionRow(db, round.position_id);
     if (status === "Interested" || status === "Applied") setStatus(db, round.position_id, "Interviewing");
     if (change.status && change.status !== positionRow(db, round.position_id).status) setStatus(db, round.position_id, change.status);

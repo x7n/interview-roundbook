@@ -45,3 +45,9 @@ export function sameRounds(a: Pick<NewRound, "name" | "stage">[], b: Pick<NewRou
   const key = (round: Pick<NewRound, "name" | "stage">) => `${round.stage}:${round.name.trim().toLowerCase()}`;
   return a.length === b.length && a.every((round, index) => key(round) === key(b[index]!));
 }
+
+/** The same outline is not the same prep: rounds must also hold the same questions in the same order and share their origin. */
+export function sameContent(a: NewRound[], b: NewRound[]): boolean {
+  return sameRounds(a, b) && a.every((round, index) => round.origin === b[index]!.origin
+    && round.questions.length === b[index]!.questions.length && round.questions.every((id, i) => id === b[index]!.questions[i]));
+}

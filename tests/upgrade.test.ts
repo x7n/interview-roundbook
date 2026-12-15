@@ -14,11 +14,22 @@ import { startApp, tempHome } from "./support.ts";
 // companies, answers, a diagram, notes, a practiced question, a submission and a PDF.
 const V1_SQL = fileURLToPath(new URL("./fixtures/workspace-v1.sql", import.meta.url));
 const COUNTED = [
-  "companies", "questions", "answers", "diagrams", "positions", "status_events", "rounds", "round_questions", "position_notes", "practice_log",
+  "companies", "answers", "diagrams", "positions", "status_events", "rounds", "round_questions", "position_notes", "practice_log",
   "process_rounds", "process_round_questions", "submissions", "files", "resumes", "resume_versions", "match_reviews", "criteria", "postings",
 ];
 
-const counts = (db: DatabaseSync) => Object.fromEntries(COUNTED.map((table) => [table, (db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n]));
+/** Public questions are left out: they may change when the bundled catalog does. */
+const SOURCES: [name: string, from: string][] = [
+  ["private_questions", "questions WHERE origin = 'private'"], ...COUNTED.map((table): [string, string] => [table, table]),
+];
+const counts = (db: DatabaseSync) => Object.fromEntries(SOURCES.map(([name, from]) => [name, (db.prepare(`SELECT count(*) AS n FROM ${from}`).get() as { n: number }).n]));
+
+/** Every saved process with its rounds and the questions placed in them, as rows. */
+const processRows = (db: DatabaseSync) => ({
+  rounds: db.prepare("SELECT id, process_id, ord, name, stage, origin FROM process_rounds ORDER BY id").all(),
+  placed: db.prepare("SELECT process_round_id, question_id, ord FROM process_round_questions ORDER BY process_round_id, question_id").all(),
+  processes: db.prepare("SELECT id, company_id FROM processes ORDER BY id").all(),
+});
 
 /** Builds the version 1 workspace file the dump describes. */
 function writeV1(path: string): void {
@@ -39,7 +50,8 @@ test("a version 1 workspace is copied, then upgraded with every count unchanged"
   writeV1(reference);
   const old = new DatabaseSync(reference, { readOnly: true });
   const before = counts(old);
-  const processes = old.prepare("SELECT company_id, role FROM processes ORDER BY rowid").all() as { company_id: string; role: string }[];
+  const processes = old.prepare("SELECT id, company_id, role FROM processes ORDER BY rowid").all() as { id: string; company_id: string; role: string }[];
+  const oldRows = processRows(old);
   const held = (old.prepare(
     `SELECT count(*) AS n FROM (SELECT DISTINCT p.company_id, q.question_id FROM process_round_questions q
        JOIN process_rounds r ON r.id = q.process_round_id JOIN processes p ON p.id = r.process_id)`,
@@ -56,8 +68,9 @@ test("a version 1 workspace is copied, then upgraded with every count unchanged"
   const db = workspace.db;
   assert.equal((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 2);
   assert.deepEqual(counts(db), before);
-  const roles = db.prepare("SELECT company_id, name FROM company_roles ORDER BY rowid").all() as { company_id: string; name: string }[];
-  assert.deepEqual(roles.map((r) => [r.company_id, r.name]), processes.map((p) => [p.company_id, p.role]));
+  const roles = db.prepare("SELECT company_id, name, process_id FROM company_roles ORDER BY rowid").all() as { company_id: string; name: string; process_id: string }[];
+  assert.deepEqual(roles.map((r) => [r.company_id, r.name, r.process_id]), processes.map((p) => [p.company_id, p.role, p.id]));
+  assert.deepEqual(processRows(db), oldRows);
   assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
   assert.equal((db.prepare("SELECT min(prepared) AS p FROM processes").get() as { p: number }).p, 1);
   assert.equal((db.prepare("SELECT count(*) AS n FROM company_questions").get() as { n: number }).n, held);
@@ -68,7 +81,7 @@ test("a version 1 workspace is copied, then upgraded with every count unchanged"
   const copy = new DatabaseSync(join(dir, kept[0]!), { readOnly: true });
   assert.equal((copy.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 1);
   assert.deepEqual(counts(copy), before);
-  assert.deepEqual(copy.prepare("SELECT company_id, role FROM processes ORDER BY rowid").all(), processes);
+  assert.deepEqual(copy.prepare("SELECT id, company_id, role FROM processes ORDER BY rowid").all(), processes);
   copy.close();
 });
 
@@ -94,8 +107,17 @@ test("restoring a version 1 backup upgrades it and keeps a copy of the file as i
   const app = await startApp(t);
   const file = join(tempHome(t), "v1.db");
   writeV1(file);
+  const old = new DatabaseSync(file, { readOnly: true });
+  const oldRows = processRows(old);
+  const roleRows = old.prepare("SELECT company_id, role, id FROM processes ORDER BY rowid").all() as { company_id: string; role: string; id: string }[];
+  old.close();
   const response = await app.raw("POST", "/api/restore", { body: new Uint8Array(readFileSync(file)) });
   assert.equal(response.status, 200);
+  assert.deepEqual(processRows(app.workspace.db), oldRows);
+  assert.deepEqual(
+    app.workspace.db.prepare("SELECT company_id, name, process_id FROM company_roles ORDER BY rowid").all().map((r) => Object.values(r)),
+    roleRows.map((r) => [r.company_id, r.role, r.id]),
+  );
   assert.equal((await app.api<BoardRow[]>("GET", "/api/board")).length, 3);
   assert.equal((await app.api<unknown[]>("GET", "/api/companies")).length, 2);
   const names = readdirSync(app.workspace.dir);

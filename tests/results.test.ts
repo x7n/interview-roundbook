@@ -59,3 +59,34 @@ test("a result needs a real date, and today by default", async (t) => {
   const today = new Date().toLocaleDateString("sv-SE");
   assert.equal((await result(app, job.rounds[0]!.id, { result: "passed" })).rounds[0]!.resultOn, today);
 });
+
+test("Offer follows the last round only, and an ended round is the last result a job can hold", async (t) => {
+  const app = await startApp(t);
+  const job = await position(app, { company: "Alder Labs", title: "Backend Engineer" });
+  const [screen, design, team] = job.rounds.map((r) => r.id) as [string, string, string];
+  await assert.rejects(result(app, design, { result: "passed", status: "Offer" }), { status: 400 });
+  assert.equal((await detail(app, job.id)).rounds[1]!.result, null);
+
+  await result(app, design, { result: "ended", on: "2026-12-10" });
+  await assert.rejects(result(app, team, { result: "passed", on: "2026-12-12" }), { status: 409, message: /System design is recorded as ended/ });
+  assert.deepEqual((await detail(app, job.id)).rounds.map((r) => r.result), ["passed", "ended", null]);
+  await result(app, design, { result: null });
+  await result(app, team, { result: "passed", on: "2026-12-12" });
+  await assert.rejects(result(app, screen, { result: "ended" }), { status: 409, message: /later round already has a result/ });
+});
+
+test("clearing a result undoes the passes it implied and keeps results recorded on their own and the chosen status", async (t) => {
+  const app = await startApp(t);
+  const job = await position(app, { company: "Alder Labs", title: "Backend Engineer" });
+  const [screen, design, team] = job.rounds.map((r) => r.id) as [string, string, string];
+  await result(app, design, { result: "passed", on: "2026-12-10" });
+  assert.deepEqual((await detail(app, job.id)).rounds.map((r) => r.result), ["passed", "passed", null]);
+  assert.deepEqual((await result(app, design, { result: null })).rounds.map((r) => r.result), [null, null, null]);
+
+  await result(app, screen, { result: "passed", on: "2026-12-08" });
+  await result(app, team, { result: "passed", on: "2026-12-12" });
+  await app.api("PATCH", `/api/positions/${job.id}`, { status: "Applied" });
+  const cleared = await result(app, team, { result: null });
+  assert.deepEqual(cleared.rounds.map((r) => [r.result, r.resultOn]), [["passed", "2026-12-08"], [null, null], [null, null]]);
+  assert.equal(cleared.status, "Applied");
+});
