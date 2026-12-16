@@ -9,7 +9,7 @@ const MAYA = readFileSync(new URL("../fixtures/resume.md", import.meta.url));
 test("a Markdown résumé is checked, saved as version 1 and keeps its original file", async ({ page, t }) => {
   const app = await startApp(t);
   await page.goto(app.base);
-  await page.getByRole("button", { name: "Start with your résumé" }).click();
+  await page.getByRole("link", { name: "Upload a résumé" }).click();
 
   const accepted = (await page.locator('input[type="file"]').getAttribute("accept"))!.split(",");
   expect(accepted).toEqual(expect.arrayContaining([".pdf", ".md", ".markdown"]));
@@ -41,7 +41,7 @@ test("a Markdown résumé is checked, saved as version 1 and keeps its original 
 test("an empty Markdown file is refused with a plain message", async ({ page, t }) => {
   const app = await startApp(t);
   await page.goto(app.base);
-  await page.getByRole("button", { name: "Start with your résumé" }).click();
+  await page.getByRole("link", { name: "Upload a résumé" }).click();
   await page.locator('input[type="file"]').setInputFiles({ name: "empty.md", mimeType: "text/markdown", buffer: Buffer.alloc(0) });
   await expect(page.getByText("That file is empty. Choose a Markdown file that has your résumé in it.")).toBeVisible();
   await expect(page.getByLabel("Résumé text")).toHaveValue("");
@@ -50,7 +50,7 @@ test("an empty Markdown file is refused with a plain message", async ({ page, t 
 test("pasting and the blank outline still start a résumé", async ({ page, t }) => {
   const app = await startApp(t);
   await page.goto(app.base);
-  await page.getByRole("button", { name: "Start with your résumé" }).click();
+  await page.getByRole("link", { name: "Upload a résumé" }).click();
   await page.getByRole("button", { name: "Start from a blank outline" }).click();
   await expect(page.getByLabel("Résumé text")).toHaveValue(/^# Your name\n/);
   await page.getByLabel("Résumé text").fill("# Sam Lee\n\n## Skills\nGo");
@@ -63,7 +63,7 @@ test("pasting and the blank outline still start a résumé", async ({ page, t })
 test("an edited Markdown draft cannot be saved until it has been checked for characters the PDF font lacks", async ({ page, t }) => {
   const app = await startApp(t);
   await page.goto(app.base);
-  await page.getByRole("button", { name: "Start with your résumé" }).click();
+  await page.getByRole("link", { name: "Upload a résumé" }).click();
   await page.locator('input[type="file"]').setInputFiles({ name: "sam.md", mimeType: "", buffer: Buffer.from("# Sam Lee\n\n## Skills\nGo") });
   const save = page.getByRole("button", { name: "Save as version 1" });
   await expect(save).toBeEnabled();
