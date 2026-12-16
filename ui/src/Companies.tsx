@@ -110,7 +110,7 @@ export function CompanyPage({ id, go }: { id: string; go: (path: string) => void
             </form>
           )}
           <ConfirmButton
-            ask={c.positions.length ? "This company has jobs, so it cannot be deleted." : `This deletes the culture text, roles, interview rounds, notes and practiced marks of ${c.name}. Answers and diagrams stay in the question bank.`} disabled={!!busy || c.positions.length > 0}
+            ask={c.positions.length ? "This company has jobs, so it cannot be deleted." : `This deletes the culture text, roles, interview rounds, notes and practiced marks of ${c.name}.${c.roles.some((r) => r.inGoal) ? " It also removes its positions from your goal." : ""} Answers and diagrams stay in the question bank.`} disabled={!!busy || c.positions.length > 0}
             onConfirm={() => act("delete", async () => { await api("DELETE", path); notify(`${c.name} was deleted.`); go("/companies"); })}
           >Delete company</ConfirmButton>
         </div>
@@ -225,7 +225,7 @@ function ProcessView({ company, process, roles, change, apply, refresh, busy }: 
                 const o = company.roles.find((r) => r.id === other);
                 return o && <Button key={other} small tone="quiet" disabled={busy} aria-label={`Share one process with ${o.name}`} onClick={() => share(role, o)}>Same rounds as {o.name}: share one process</Button>;
               })}
-              <ConfirmButton ask={roles.length > 1 ? `Remove ${role.name}? The other roles keep the shared process.` : `Remove ${role.name}? This deletes its interview rounds and where questions sit in them. The questions, notes and practiced marks stay with ${company.name}.`} disabled={busy} onConfirm={() => change("remove-role", () => api("DELETE", `/api/roles/${role.id}`))}>Remove role</ConfirmButton>
+              <ConfirmButton ask={`Remove ${role.name}? ${roles.length > 1 ? "The other roles keep the shared process." : `This deletes its interview rounds and where questions sit in them. The questions, notes and practiced marks stay with ${company.name}.`}${role.inGoal ? " It is also a target of your goal, so this removes that target." : ""}`} disabled={busy} onConfirm={() => change("remove-role", () => api("DELETE", `/api/roles/${role.id}`))}>Remove role</ConfirmButton>
             </li>
           ))}
         </ul>

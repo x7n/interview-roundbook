@@ -3,7 +3,7 @@
 // pages' companies and roles, and removing any part of it never removes a company, role, question, note or mark.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { CompanyDetail, GoalDetail } from "../shared/types.ts";
+import type { CompanyDetail, GoalDetail, GoalTarget } from "../shared/types.ts";
 import { suggestedDates, today } from "../server/goal.ts";
 import { position, startApp, tempHome, type App } from "./support.ts";
 
@@ -14,6 +14,8 @@ const save = (app: App, body: Record<string, unknown>) => app.api<{ goal: GoalDe
 const refused = async (call: Promise<unknown>, status: number, message: RegExp) => {
   await assert.rejects(call, (error: Error & { status: number }) => error.status === status && message.test(error.message));
 };
+/** A company page as it stood apart from which roles the goal targets, which is the one thing a goal changes there. */
+const apart = (c: CompanyDetail) => ({ ...c, roles: c.roles.map(({ inGoal: _, ...role }) => role) });
 const A = { offerBy: plus(70), startBy: plus(100) };
 
 async function existing(app: App) {
@@ -37,18 +39,80 @@ test("a goal with an existing and a new company is saved, read back in the order
   assert.deepEqual(goal.dates.offer, { date: plus(70), edited: true });
   assert.deepEqual(goal.dates.start, { date: plus(100), edited: true });
   assert.equal((await app.api<unknown[]>("GET", "/api/companies")).length, 2);
-  assert.deepEqual(await app.api("GET", `/api/companies/${alder}`), before);
+  assert.deepEqual(apart(await app.api("GET", `/api/companies/${alder}`)), apart(before));
+  assert.deepEqual((await app.api<CompanyDetail>("GET", `/api/companies/${alder}`)).roles.map((r) => r.inGoal), [true]);
 });
 
-test("an edited step date stays put when the offer date moves, and a suggestion moves with it", async (t) => {
+test("an offer-date edit that leaves a step date out keeps it; null resets it; a suggestion moves with the offer date", async (t) => {
   const app = await startApp(t);
-  await save(app, { ...A, dates: { apply: plus(20) }, targets: [{ company: "Alder Labs", role: "Software Engineer" }] });
-  const { goal } = await save(app, { offerBy: plus(100), startBy: plus(130), dates: { apply: plus(20) }, targets: [{ company: "Alder Labs", role: "Software Engineer" }] });
-  assert.deepEqual(goal.dates.apply, { date: plus(20), edited: true });
-  assert.deepEqual(goal.dates.research, { date: plus(20), edited: false });
-  assert.deepEqual(goal.dates.practice, { date: plus(60), edited: false });
-  assert.equal(goal.setOn, today());
+  const targets = [{ company: "Alder Labs", role: "Software Engineer" }];
+  await save(app, { ...A, dates: { apply: plus(20), practice: plus(45) }, targets });
+  const kept = (await save(app, { offerBy: plus(100), startBy: plus(130), targets })).goal;
+  assert.deepEqual(kept.dates.apply, { date: plus(20), edited: true });
+  assert.deepEqual(kept.dates.practice, { date: plus(45), edited: true });
+  assert.deepEqual(kept.dates.research, { date: plus(20), edited: false });
+  assert.deepEqual(kept.dates.interview, { date: plus(80), edited: false });
+  assert.equal(kept.setOn, today());
+  const reset = (await save(app, { offerBy: plus(100), startBy: plus(130), dates: { apply: null }, targets })).goal;
+  assert.deepEqual(reset.dates.apply, { date: plus(40), edited: false });
+  assert.deepEqual(reset.dates.practice, { date: plus(45), edited: true });
+  await refused(save(app, { offerBy: plus(30), startBy: plus(130), targets }), 400, /in order/);
+  assert.deepEqual((await goalOf(app))!.dates.practice, { date: plus(45), edited: true });
 });
+
+test("an edit opened before the goal was reached cannot erase it, and a new goal needs the request to say so", async (t) => {
+  const app = await startApp(t);
+  const targets = [{ company: "Alder Labs", role: "Software Engineer" }];
+  await save(app, { ...A, targets });
+  await app.api("POST", "/api/goal/steps", { text: "Ask for a referral", step: "apply" });
+  const reached = (await app.api<{ goal: GoalDetail }>("POST", "/api/goal/reached")).goal;
+  await refused(save(app, { ...A, targets }), 409, /already reached/);
+  assert.deepEqual(await goalOf(app), reached);
+  assert.equal(reached.ownSteps.length, 1);
+  const fresh = (await save(app, { offerBy: plus(30), startBy: plus(40), targets, replace: true })).goal;
+  assert.deepEqual([fresh.reachedOn, fresh.ownSteps, fresh.setOn], [null, [], today()]);
+});
+
+test("a stale edit keeps targets by role id and never recreates a renamed or removed company or role", async (t) => {
+  const app = await startApp(t);
+  const alder = await existing(app);
+  await app.api("POST", `/api/companies/${alder}/roles`, { name: "Data Engineer" });
+  const read = (await save(app, { ...A, targets: [{ company: "Alder Labs", role: "Software Engineer" }, { company: "Alder Labs", role: "Data Engineer" }] })).goal;
+  const [software, data] = read.targets as [GoalTarget, GoalTarget];
+  await app.api("PATCH", `/api/companies/${alder}`, { name: "Alder Works" });
+  await app.api("PATCH", `/api/roles/${software.roleId}`, { name: "Platform Engineer" });
+  const stale = read.targets.map(({ roleId, company, role }) => ({ roleId, company, role }));
+  const after = (await save(app, { ...A, startBy: plus(110), targets: stale })).goal;
+  assert.deepEqual(after.targets.map((x) => [x.roleId, x.company, x.role]), [[software.roleId, "Alder Works", "Platform Engineer"], [data.roleId, "Alder Works", "Data Engineer"]]);
+  assert.equal(after.startBy, plus(110));
+  assert.deepEqual((await app.api<{ name: string }[]>("GET", "/api/companies")).map((c) => c.name), ["Alder Works"]);
+  assert.equal((await app.api<CompanyDetail>("GET", `/api/companies/${alder}`)).roles.length, 2);
+
+  await app.api("DELETE", `/api/roles/${data.roleId}`);
+  await refused(save(app, { ...A, targets: stale }), 409, /removed from its company/);
+  assert.deepEqual((await goalOf(app))!.targets.map((x) => x.role), ["Platform Engineer"]);
+  assert.equal((await app.api<CompanyDetail>("GET", `/api/companies/${alder}`)).roles.length, 1);
+});
+
+test("an edit keeps both roles that now share a process, moves dates and keeps a ticked own step", async (t) => {
+  const app = await startApp(t);
+  const alder = await existing(app);
+  await app.api("POST", `/api/companies/${alder}/roles`, { name: "Software Developer" });
+  const first = (await save(app, { ...A, targets: [{ company: "Alder Labs", role: "Software Engineer" }, { company: "Alder Labs", role: "Software Developer" }] })).goal;
+  const step = (await app.api<{ goal: GoalDetail }>("POST", "/api/goal/steps", { text: "Ask for a referral", step: "apply" })).goal.ownSteps[0]!;
+  await app.api("PUT", `/api/goal/steps/${step.id}`, { done: true });
+  const [one, two] = first.targets as [GoalTarget, GoalTarget];
+  const detail = await app.api<CompanyDetail>("GET", `/api/companies/${alder}`);
+  assert.notEqual(detail.roles.find((r) => r.id === one.roleId)!.processId, detail.roles.find((r) => r.id === two.roleId)!.processId);
+  await app.api("POST", `/api/roles/${two.roleId}/share`, { with: one.roleId, keep: "this" });
+  const shared = await app.api<CompanyDetail>("GET", `/api/companies/${alder}`);
+  assert.equal(new Set(shared.roles.map((r) => r.processId)).size, 1);
+  const edited = (await save(app, { offerBy: plus(80), startBy: plus(95), dates: { research: plus(3) }, targets: first.targets })).goal;
+  assert.deepEqual(edited.targets.map((x) => x.roleId), [one.roleId, two.roleId]);
+  assert.deepEqual([edited.offerBy, edited.startBy, edited.dates.research.date], [plus(80), plus(95), plus(3)]);
+  assert.deepEqual(edited.ownSteps.map((x) => [x.text, x.doneOn]), [["Ask for a referral", today()]]);
+}
+);
 
 test("the goal, a target, a role rename and a shared process never remove a company, role, question, note or mark", async (t) => {
   const app = await startApp(t);
@@ -59,7 +123,7 @@ test("the goal, a target, a role rename and a shared process never remove a comp
   await app.api("PUT", `/api/companies/${alder!.id}/questions/${QUESTION}`);
   await app.api("PUT", `/api/companies/${alder!.id}/questions/${QUESTION}/practiced`, { practiced: true });
   const detail = () => app.api<CompanyDetail>("GET", `/api/companies/${alder!.id}`);
-  const snapshot = async () => ({ company: await detail(), board: await app.api("GET", "/api/board"), question: await app.api("GET", `/api/questions/${QUESTION}`) });
+  const snapshot = async () => ({ company: apart(await detail()), board: await app.api("GET", "/api/board"), job: await app.api("GET", `/api/positions/${job.id}`), question: await app.api("GET", `/api/questions/${QUESTION}`) });
   const before = await snapshot();
   const role = before.company.roles.find((r) => r.name === "Backend Engineer")!;
 
@@ -118,7 +182,7 @@ test("marking the goal reached keeps it, and saving again starts a new goal with
   assert.equal((await app.api<{ goal: GoalDetail }>("POST", "/api/goal/reached")).goal.reachedOn, today());
   await refused(app.api("POST", "/api/goal/reached"), 409, /already reached/);
   await refused(app.api("POST", "/api/goal/steps", { text: "x", step: "apply" }), 409, /already reached/);
-  const { goal } = await save(app, { offerBy: plus(30), startBy: plus(40), targets: [{ company: "Reed Health", role: "Engineering Manager" }] });
+  const { goal } = await save(app, { offerBy: plus(30), startBy: plus(40), targets: [{ company: "Reed Health", role: "Engineering Manager" }], replace: true });
   assert.equal(goal.reachedOn, null);
   assert.deepEqual(goal.ownSteps, []);
   assert.deepEqual(goal.targets.map((x) => x.company), ["Reed Health"]);
@@ -159,15 +223,50 @@ test("the goal survives a restart, a backup and a restore into another workspace
   const saved = await goalOf(app);
   await app.stop();
 
+  const expected = (goal: GoalDetail | null) => {
+    assert.ok(goal);
+    assert.deepEqual(goal.targets.map((x) => [x.company, x.role]), [["Alder Labs", "Software Engineer"], ["Juniper Maps", "Engineering Manager"]]);
+    assert.deepEqual([goal.setOn, goal.offerBy, goal.startBy, goal.reachedOn], [today(), plus(70), plus(100), null]);
+    assert.deepEqual(goal.dates.research, { date: plus(10), edited: true });
+    assert.deepEqual(goal.dates.apply, { date: plus(28), edited: false });
+    assert.deepEqual(goal.ownSteps.map((x) => [x.text, x.step, x.due, x.doneOn]), [["Ask for a referral", "apply", plus(12), null]]);
+  };
   const again = await startApp(t, { home });
-  assert.deepEqual(await goalOf(again), saved);
+  expected(await goalOf(again));
   const backup = Buffer.from(await (await again.raw("GET", "/api/backup")).arrayBuffer());
 
   const other = await startApp(t);
   assert.equal(await goalOf(other), null);
   assert.equal((await other.raw("POST", "/api/restore", { body: new Uint8Array(backup) })).status, 200);
+  expected(await goalOf(other));
   assert.deepEqual(await goalOf(other), saved);
+  assert.deepEqual((await other.api<{ name: string }[]>("GET", "/api/companies")).map((c) => c.name), ["Alder Labs", "Juniper Maps"]);
   await save(other, { ...A, targets: [{ company: "Alder Labs", role: "Software Engineer" }] });
+});
+
+test("a malformed goal request is refused with a 400, never a 500", async (t) => {
+  const app = await startApp(t);
+  const targets = [{ company: "Alder Labs", role: "Software Engineer" }];
+  for (const body of [null, [], "x", 5]) {
+    await refused(app.api("PUT", "/api/goal", body), 400, /could not be read/);
+    await refused(app.api("POST", "/api/goal/steps", body), 400, /could not be read/);
+    await refused(app.api("PUT", "/api/goal/steps/x", body), 400, /could not be read/);
+  }
+  await refused(save(app, { ...A, targets: [null] }), 400, /could not be read/);
+  await refused(save(app, { ...A, targets: "Alder Labs" }), 400, /could not be read/);
+  await refused(save(app, { ...A, dates: [plus(3)], targets }), 400, /could not be read/);
+  await refused(save(app, { ...A, dates: { apply: [plus(3)] }, targets }), 400, /could not be read/);
+  await save(app, { ...A, targets });
+  for (const due of [[plus(3)], 0, false]) await refused(app.api("POST", "/api/goal/steps", { text: "x", step: "apply", due }), 400, /could not be read|year-month-day/);
+  assert.deepEqual((await goalOf(app))!.ownSteps, []);
+});
+
+test("a save that fails after a company was added leaves no company or role behind", async (t) => {
+  const app = await startApp(t);
+  await refused(save(app, { ...A, targets: [{ company: "New Co", role: "Software Engineer" }, { company: "Other Co", role: "" }] }), 400, /Name the company/);
+  await refused(save(app, { ...A, targets: [{ company: "New Co", role: "Software Engineer" }, { roleId: "gone" }] }), 409, /removed from its company/);
+  assert.deepEqual(await app.api("GET", "/api/companies"), []);
+  assert.equal(await goalOf(app), null);
 });
 
 test("restoring a backup made before any goal removes the goal of the workspace it replaces", async (t) => {

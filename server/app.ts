@@ -58,6 +58,11 @@ const field = (text: string, name: string): string | undefined => {
     throw new AppError(400, "The request could not be read.");
   }
 };
+/** A request body that is a JSON object, not null, a list or a bare value. */
+const object = (value: unknown): Record<string, unknown> => {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new AppError(400, "The request could not be read.");
+  return value as Record<string, unknown>;
+};
 const strings = (value: unknown): string[] => {
   if (!Array.isArray(value)) throw new AppError(400, "The request could not be read.");
   return value.map(line).filter(Boolean);
@@ -81,14 +86,19 @@ export function createApp(workspace: Workspace, client = new PublicClient()): Se
   const goalBody = (goal: unknown) => ({ goal });
   router.on("GET /api/goal", () => goalBody(readGoal(workspace.db)));
   router.on("PUT /api/goal", async ({ json }) => {
-    const body = await json();
-    if (!Array.isArray(body.targets) || (body.dates !== undefined && (typeof body.dates !== "object" || body.dates === null))) throw new AppError(400, "The request could not be read.");
-    const dates = (body.dates ?? {}) as Record<string, unknown>;
-    const date = (key: string) => (dates[key] === undefined || dates[key] === null || dates[key] === "" ? null : line(dates[key]));
+    const body = object(await json());
+    if (!Array.isArray(body.targets)) throw new AppError(400, "The request could not be read.");
+    const dates = body.dates === undefined ? {} : object(body.dates);
+    // A step left out keeps its saved date; null or an empty string resets it to the suggestion.
+    const date = (key: string) => (dates[key] === undefined ? {} : { [key]: dates[key] === null || dates[key] === "" ? null : line(dates[key]) });
     return goalBody(saveGoal(workspace.db, {
       offerBy: line(body.offerBy), startBy: line(body.startBy),
-      dates: { research: date("research"), apply: date("apply"), practice: date("practice"), interview: date("interview") },
-      targets: (body.targets as Record<string, unknown>[]).map((t) => ({ company: line(t?.company), role: line(t?.role) })),
+      dates: { ...date("research"), ...date("apply"), ...date("practice"), ...date("interview") },
+      targets: body.targets.map((entry) => {
+        const t = object(entry);
+        return { ...(t.roleId !== undefined && { roleId: line(t.roleId) }), company: line(t.company), role: line(t.role) };
+      }),
+      replace: body.replace === true,
     }));
   });
   router.on("DELETE /api/goal", () => {
@@ -97,11 +107,11 @@ export function createApp(workspace: Workspace, client = new PublicClient()): Se
   });
   router.on("POST /api/goal/reached", () => goalBody(markReached(workspace.db)));
   router.on("POST /api/goal/steps", async ({ json }) => {
-    const body = await json();
-    return goalBody(addOwnStep(workspace.db, { text: line(body.text), step: line(body.step), ...(body.due ? { due: line(body.due) } : {}) }));
+    const body = object(await json());
+    return goalBody(addOwnStep(workspace.db, { text: line(body.text), step: line(body.step), ...(body.due !== undefined && body.due !== null && { due: line(body.due) }) }));
   });
   router.on("PUT /api/goal/steps/:id", async ({ params, json }) => {
-    const body = await json();
+    const body = object(await json());
     if (typeof body.done !== "boolean") throw new AppError(400, "Say whether the step is done.");
     return goalBody(tickOwnStep(workspace.db, params.id!, body.done));
   });

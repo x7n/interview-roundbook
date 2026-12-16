@@ -158,10 +158,11 @@ test("opening a workspace saved at version 4 is refused and leaves the file and 
 });
 
 const V2_SQL = fileURLToPath(new URL("./fixtures/workspace-v2.sql", import.meta.url));
-const COUNTED_V2 = [...COUNTED, "company_roles", "company_questions", "processes"];
+const PRIVATE_TABLES = [...COUNTED, "company_roles", "company_questions", "processes", "prompts", "sources", "meta"];
+const COUNTED_V2 = PRIVATE_TABLES;
 const countsV2 = (db: DatabaseSync) => ({
   ...counts(db),
-  ...Object.fromEntries(["company_roles", "company_questions", "processes"].map((t) => [t, (db.prepare(`SELECT count(*) AS n FROM ${t}`).get() as { n: number }).n])),
+  ...Object.fromEntries(PRIVATE_TABLES.map((t) => [t, (db.prepare(`SELECT count(*) AS n FROM ${t}`).get() as { n: number }).n])),
 });
 const rowsV2 = (db: DatabaseSync) => COUNTED_V2.map((t) => db.prepare(`SELECT * FROM ${t} ORDER BY rowid`).all());
 const version = (db: DatabaseSync) => (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
@@ -208,11 +209,35 @@ test("restoring a version 2 backup upgrades it to version 3 and keeps every coun
   writeV2(file);
   const old = new DatabaseSync(file, { readOnly: true });
   const before = countsV2(old);
+  const rows = rowsV2(old);
   old.close();
   const response = await app.raw("POST", "/api/restore", { body: new Uint8Array(readFileSync(file)) });
   assert.equal(response.status, 200);
   assert.equal(version(app.workspace.db), 3);
   assert.deepEqual(countsV2(app.workspace.db), before);
+  assert.deepEqual(rowsV2(app.workspace.db), rows);
+  const kept = readdirSync(app.workspace.dir).filter((name) => name.startsWith("before-upgrade-v2-"));
+  const copy = new DatabaseSync(join(app.workspace.dir, kept[0]!), { readOnly: true });
+  assert.equal(version(copy), 2);
+  assert.deepEqual(rowsV2(copy), rows);
+  copy.close();
   assert.deepEqual(await app.api("GET", "/api/goal"), { goal: null });
   assert.equal(readdirSync(app.workspace.dir).filter((name) => name.startsWith("before-upgrade-v2-")).length, 1);
+});
+
+test("a version 2 upgrade that fails after its first table was written leaves the file at version 2", (t) => {
+  const home = tempHome(t);
+  const dir = join(home, "profiles", "default");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const file = join(dir, "roundbook.db");
+  writeV2(file);
+  const broken = new DatabaseSync(file);
+  broken.exec("CREATE TABLE goal_targets (x TEXT)");
+  broken.close();
+
+  assert.throws(() => new Workspace(home, "default"), /already exists/);
+  const db = new DatabaseSync(file, { readOnly: true });
+  assert.equal(version(db), 2);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name = 'goal'").get()!.n, 0);
+  db.close();
 });

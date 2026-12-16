@@ -15,9 +15,12 @@ const DAY_MS = 86_400_000;
 export interface GoalInput {
   offerBy: string;
   startBy: string;
-  /** A step left out or null is a suggestion. */
+  /** A step left out keeps its saved date; null resets it to the suggestion. */
   dates: Partial<Record<Dated, string | null>>;
-  targets: { company: string; role: string }[];
+  /** A target already saved is named by its role id and kept even when the role or company was renamed; names are for additions. */
+  targets: { roleId?: string; company?: string; role?: string }[];
+  /** Saying so is the only way to replace a goal that was reached. */
+  replace?: boolean;
 }
 
 interface GoalRow {
@@ -71,17 +74,14 @@ export function readGoal(db: DatabaseSync): GoalDetail | null {
   return { setOn: row.set_on, offerBy: row.offer_by, startBy: row.start_by, reachedOn: row.reached_on, dates, targets, ownSteps };
 }
 
-function checkInput(input: GoalInput, setOn: string): void {
+function checkInput(input: GoalInput, setOn: string, saved: (string | null)[]): void {
   if (input.targets.length === 0) throw new AppError(400, "Choose at least one company and position to aim for.");
   const offer = checkDay(input.offerBy);
   const start = checkDay(input.startBy);
   if (dayNumber(offer) - dayNumber(setOn) < MIN_DAYS) throw new AppError(400, `Set the offer date at least ${MIN_DAYS} days after the day the goal was set, so each step has a day.`);
   if (dayNumber(start) < dayNumber(offer)) throw new AppError(400, "Start by must be on or after the offer date.");
   const suggested = suggestedDates(setOn, offer);
-  const chosen = DATED.map((step) => {
-    const value = input.dates[step];
-    return value === undefined || value === null ? suggested[step] : checkDay(value);
-  });
+  const chosen = DATED.map((step, i) => (saved[i] === null ? suggested[step] : checkDay(saved[i]!)));
   const sequence = [...chosen, offer];
   for (let i = 1; i < sequence.length; i++) {
     if (dayNumber(sequence[i]!) < dayNumber(sequence[i - 1]!)) throw new AppError(400, "Step dates must run in order: Research, Apply, Practice, Interview, then the offer date.");
@@ -94,36 +94,47 @@ function findCompany(db: DatabaseSync, name: string): string {
 
 /**
  * Saves the goal and its targets in one step. A goal already reached is replaced
- * by a new one. A company or role that is not yet listed is added with the
- * company pages' own rules; one that is listed is reused, never copied.
+ * only when the request says so, so an edit made before it was reached cannot erase it.
+ * A target kept by role id is never looked up by name again; a company or role named
+ * for the first time is added with the company pages' own rules, or reused when listed.
  */
 export function saveGoal(db: DatabaseSync, input: GoalInput): GoalDetail {
   return tx(db, () => {
     const existing = goalRow(db);
     const open = existing && existing.reached_on === null ? existing : undefined;
+    if (existing && !open && !input.replace) {
+      throw new AppError(409, "This goal was already reached. Choose Set a new goal to start another; nothing was changed.");
+    }
     const setOn = open?.set_on ?? today();
-    checkInput(input, setOn);
-    const dates = DATED.map((step) => input.dates[step] ?? null);
+    const dates = DATED.map((step) => (input.dates[step] !== undefined ? input.dates[step]! : (open?.[`${step}_by`] ?? null)));
+    checkInput(input, setOn, dates);
     if (existing && !open) run(db, "DELETE FROM goal");
+
+    const wanted = new Set<string>();
+    for (const { roleId, company, role } of input.targets) {
+      if (roleId) {
+        if (!get(db, "SELECT 1 FROM company_roles WHERE id = ?", roleId)) {
+          throw new AppError(409, "A position in this goal was removed from its company. Reload the goal and try again; nothing was changed.");
+        }
+        wanted.add(roleId);
+        continue;
+      }
+      if (!company || !role) throw new AppError(400, "Name the company and the position for every target.");
+      const companyId = findCompany(db, company);
+      wanted.add((findRole(db, companyId, role) ?? { id: addRole(db, companyId, role) }).id);
+    }
+
     if (open) {
       run(db, "UPDATE goal SET offer_by = ?, start_by = ?, research_by = ?, apply_by = ?, practice_by = ?, interview_by = ? WHERE id = 1", input.offerBy, input.startBy, ...dates);
     } else {
       run(db, "INSERT INTO goal (id, set_on, offer_by, start_by, research_by, apply_by, practice_by, interview_by) VALUES (1, ?, ?, ?, ?, ?, ?, ?)", setOn, input.offerBy, input.startBy, ...dates);
     }
-    const wanted: string[] = [];
-    for (const { company, role } of input.targets) {
-      if (!company || !role) throw new AppError(400, "Name the company and the position for every target.");
-      const companyId = findCompany(db, company);
-      const roleId = (findRole(db, companyId, role) ?? { id: addRole(db, companyId, role) }).id;
-      if (!wanted.includes(roleId)) wanted.push(roleId);
-    }
     for (const { role_id } of all<{ role_id: string }>(db, "SELECT role_id FROM goal_targets")) {
-      if (!wanted.includes(role_id)) run(db, "DELETE FROM goal_targets WHERE role_id = ?", role_id);
+      if (!wanted.delete(role_id)) run(db, "DELETE FROM goal_targets WHERE role_id = ?", role_id);
     }
     let ord = get<{ n: number }>(db, "SELECT coalesce(max(ord), -1) + 1 AS n FROM goal_targets")!.n;
     for (const roleId of wanted) {
-      run(db, "INSERT OR IGNORE INTO goal_targets (role_id, ord) VALUES (?, ?)", roleId, ord);
-      ord = get<{ n: number }>(db, "SELECT coalesce(max(ord), -1) + 1 AS n FROM goal_targets")!.n;
+      if (run(db, "INSERT INTO goal_targets (role_id, ord) VALUES (?, ?)", roleId, ord) === 1) ord++;
     }
     return readGoal(db)!;
   });

@@ -19,7 +19,7 @@ CREATE TABLE goal (
   reached_on TEXT
 ) STRICT;
 
--- A target is a company's role. Deleting the goal, a target or (through the role) the role never touches anything else.
+-- A target is a company's role. Deleting a role or company deletes its target row here; deleting the goal or a target deletes only goal rows.
 CREATE TABLE goal_targets (
   role_id TEXT PRIMARY KEY REFERENCES company_roles(id) ON DELETE CASCADE,
   goal_id INTEGER NOT NULL DEFAULT 1 REFERENCES goal(id) ON DELETE CASCADE,

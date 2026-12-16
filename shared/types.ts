@@ -119,6 +119,8 @@ export interface CompanyRole {
   processId: string;
   /** Other roles with the same rounds in the same order but a process of their own. They could share one. */
   sameRoundsAs: string[];
+  /** The role is a target of the saved goal, so removing it removes that target. */
+  inGoal: boolean;
 }
 
 export interface CompanySummary {
