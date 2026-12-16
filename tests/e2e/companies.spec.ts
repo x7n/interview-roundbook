@@ -2,7 +2,7 @@
 // the menu, pages and old addresses hold at phone width and with a long company list.
 import type { Page } from "@playwright/test";
 import type { CompanyDetail } from "../../shared/types.ts";
-import { position, startApp } from "../support.ts";
+import { position, SCENE, startApp } from "../support.ts";
 import { expect, test } from "./browser.ts";
 
 const PLACES = ["Today", "Applications", "Companies", "Question bank", "Résumé", "Workspace"];
@@ -569,4 +569,52 @@ test("while a question or a link is being saved, its fields and the company pick
   await expect(picker).toBeDisabled();
   linked();
   await expect(page.getByRole("list", { name: "Companies that hold this question" }).getByRole("link", { name: "Finch Works" })).toBeVisible();
+});
+
+test("a company with no job keeps its question findable in the bank, its answer and diagram match job practice, and Today leaves out a newer company with a job", async ({ page, t }) => {
+  const app = await startApp(t);
+  const { id } = await app.api<{ id: string }>("POST", "/api/companies", { name: "Northwind" });
+  await app.api("POST", `/api/companies/${id}/roles`, { name: "Backend Engineer" });
+  const detail = await app.api<CompanyDetail>("GET", `/api/companies/${id}`);
+  const design = detail.processes[0]!.rounds.find((r) => r.stage === "system-design")!;
+  const own = await app.api<{ id: string }>("POST", "/api/questions", { prompt: "Design a rate limiter.", stages: ["system-design"], roles: [], topics: [] });
+  const qid = encodeURIComponent(own.id);
+  await app.api("PUT", `/api/process-rounds/${design.id}/questions/${qid}`);
+  await app.api("PUT", `/api/questions/${qid}/answer`, { body: "Token bucket per key." });
+  await app.api("PUT", `/api/questions/${qid}/diagram`, SCENE);
+  // Created after Northwind, and it has a job.
+  const alder = await position(app, { company: "Alder Labs", title: "Backend Engineer" });
+  const round = alder.rounds.find((r) => r.stage === "system-design")!;
+  await app.api("PUT", `/api/rounds/${round.id}/questions/${qid}`);
+
+  await page.goto(app.base);
+  await expect(page.getByRole("heading", { name: "Companies with no job yet" })).toBeVisible();
+  const noJob = page.getByRole("heading", { name: "Companies with no job yet" }).locator("xpath=following-sibling::ul[1]").getByRole("listitem");
+  await expect(noJob).toHaveText([/^Northwind/]);
+
+  const loaded: number[] = [];
+  page.on("response", (r) => { if (r.request().method() === "GET" && decodeURIComponent(r.url()).endsWith(`/api/questions/${own.id}/diagram`)) loaded.push(r.status()); });
+  const diagramLoaded = async (from: number) => { await expect.poll(() => loaded.length).toBeGreaterThan(from); expect(loaded.slice(from).every((status) => status === 200)).toBe(true); };
+  // Bank: the Company filter lists the question for a company that has no job.
+  let from = loaded.length;
+  await page.goto(`${app.base}/#/questions`);
+  await page.getByLabel("Company", { exact: true }).selectOption({ label: "Northwind" });
+  const row = page.getByRole("link", { name: /Design a rate limiter\./ });
+  await expect(row).toBeVisible();
+  await row.click();
+  await expect(page.getByLabel("Your answer")).toHaveValue("Token bucket per key.");
+  await expect(page.getByLabel("Architecture diagram")).toBeVisible();
+  await diagramLoaded(from);
+  // Company prep and job practice open the same saved answer and diagram.
+  from = loaded.length;
+  await page.goto(`${app.base}/#/companies/${id}`);
+  await page.getByRole("button", { name: `${detail.processes[0]!.rounds.indexOf(design) + 1}. ${design.name}` }).click();
+  await expect(page.getByLabel("Your answer")).toHaveValue("Token bucket per key.");
+  await expect(page.getByLabel("Architecture diagram")).toBeVisible();
+  await diagramLoaded(from);
+  from = loaded.length;
+  await page.goto(`${app.base}/#/position/${alder.id}/practice/${round.id}/${qid}`);
+  await expect(page.getByLabel("Your answer")).toHaveValue("Token bucket per key.");
+  await expect(page.getByLabel("Architecture diagram")).toBeVisible();
+  await diagramLoaded(from);
 });
