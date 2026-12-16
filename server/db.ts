@@ -3,7 +3,38 @@ import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 
 // "RBOK": marks a file as a Roundbook workspace, so a restore can refuse any other database.
 export const APPLICATION_ID = 0x52424f4b;
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
+
+const GOAL_TABLES = `
+-- One open goal at most. A step date left null is a suggestion that follows offer_by; a saved one stays put.
+CREATE TABLE goal (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  set_on TEXT NOT NULL,
+  offer_by TEXT NOT NULL,
+  start_by TEXT NOT NULL,
+  research_by TEXT,
+  apply_by TEXT,
+  practice_by TEXT,
+  interview_by TEXT,
+  reached_on TEXT
+) STRICT;
+
+-- A target is a company's role. Deleting the goal, a target or (through the role) the role never touches anything else.
+CREATE TABLE goal_targets (
+  role_id TEXT PRIMARY KEY REFERENCES company_roles(id) ON DELETE CASCADE,
+  goal_id INTEGER NOT NULL DEFAULT 1 REFERENCES goal(id) ON DELETE CASCADE,
+  ord INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE goal_steps (
+  id TEXT PRIMARY KEY,
+  goal_id INTEGER NOT NULL DEFAULT 1 REFERENCES goal(id) ON DELETE CASCADE,
+  ord INTEGER NOT NULL,
+  text TEXT NOT NULL,
+  step TEXT NOT NULL CHECK (step IN ('research', 'apply', 'practice', 'interview', 'offer', 'start')),
+  due TEXT NOT NULL,
+  done_on TEXT
+) STRICT;`;
 
 const SCHEMA = `
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
@@ -268,10 +299,30 @@ export function openDatabase(db: DatabaseSync): void {
   }
   tx(db, () => {
     db.exec(SCHEMA);
+    db.exec(GOAL_TABLES);
     for (const [kind, name, body] of PROMPTS) {
       run(db, "INSERT INTO prompts (id, kind, name, body) VALUES (?, ?, ?, ?)", newId(), kind, name, body);
     }
     db.exec(`PRAGMA application_id = ${APPLICATION_ID}; PRAGMA user_version = ${SCHEMA_VERSION};`);
+  });
+}
+
+/** Each entry upgrades a workspace saved at that version to the next one, in a transaction of its own. */
+const UPGRADES: Record<number, (db: DatabaseSync) => void> = { 1: upgradeFrom1, 2: upgradeFrom2 };
+
+function upgrade(db: DatabaseSync, from: number): void {
+  for (let version = from; version < SCHEMA_VERSION; version++) {
+    const step = UPGRADES[version];
+    if (!step) throw new Error("This workspace is too old to open. Restore it from a backup made by Roundbook.");
+    step(db);
+  }
+}
+
+/** Version 2 to 3: adds the job goal, which starts empty. */
+function upgradeFrom2(db: DatabaseSync): void {
+  tx(db, () => {
+    db.exec(GOAL_TABLES);
+    db.exec("PRAGMA user_version = 3");
   });
 }
 
@@ -281,8 +332,7 @@ export function openDatabase(db: DatabaseSync): void {
  * table would delete every round that points at it. All of it is one
  * transaction, so a failure leaves the file as it was.
  */
-function upgrade(db: DatabaseSync, from: number): void {
-  if (from !== 1) throw new Error("This workspace is too old to open. Restore it from a backup made by Roundbook.");
+function upgradeFrom1(db: DatabaseSync): void {
   db.exec("PRAGMA foreign_keys = OFF");
   try {
     tx(db, () => {

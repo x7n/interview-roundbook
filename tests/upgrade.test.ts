@@ -1,5 +1,5 @@
-// Intent: the first saved-data upgrade (version 1 to 2) copies the workspace
-// first, loses no count, and also applies to a version 1 backup that is restored.
+// Intent: each saved-data upgrade runs one version at a time, copies the workspace
+// first, loses no count, and also applies to an older backup that is restored.
 import assert from "node:assert/strict";
 import { mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -66,7 +66,7 @@ test("a version 1 workspace is copied, then upgraded with every count unchanged"
   t.after(() => workspace.close());
 
   const db = workspace.db;
-  assert.equal((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 2);
+  assert.equal((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 3);
   assert.deepEqual(counts(db), before);
   const roles = db.prepare("SELECT company_id, name, process_id FROM company_roles ORDER BY rowid").all() as { company_id: string; name: string; process_id: string }[];
   assert.deepEqual(roles.map((r) => [r.company_id, r.name, r.process_id]), processes.map((p) => [p.company_id, p.role, p.id]));
@@ -123,7 +123,7 @@ test("restoring a version 1 backup upgrades it and keeps a copy of the file as i
   const names = readdirSync(app.workspace.dir);
   assert.equal(names.filter((name) => name.startsWith("before-upgrade-v1-")).length, 1);
   assert.equal(names.filter((name) => name.startsWith("before-restore-")).length, 1);
-  assert.equal((app.workspace.db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 2);
+  assert.equal((app.workspace.db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 3);
 });
 
 test("an upgrade that cannot finish leaves the file exactly as it was", (t) => {
@@ -143,11 +143,11 @@ test("an upgrade that cannot finish leaves the file exactly as it was", (t) => {
   db.close();
 });
 
-test("opening a workspace saved at version 3 is refused and leaves the file and its folder as they were", (t) => {
+test("opening a workspace saved at version 4 is refused and leaves the file and its folder as they were", (t) => {
   const home = tempHome(t);
   const first = new Workspace(home, "default");
   const file = first.path;
-  first.db.exec("PRAGMA user_version = 3");
+  first.db.exec("PRAGMA user_version = 4");
   first.close();
   const bytes = readFileSync(file);
   const before = readdirSync(first.dir).sort();
@@ -155,4 +155,64 @@ test("opening a workspace saved at version 3 is refused and leaves the file and 
   assert.throws(() => new Workspace(home, "default"), /newer version of Roundbook/);
   assert.deepEqual(readFileSync(file), bytes);
   assert.deepEqual(readdirSync(first.dir).sort(), before);
+});
+
+const V2_SQL = fileURLToPath(new URL("./fixtures/workspace-v2.sql", import.meta.url));
+const COUNTED_V2 = [...COUNTED, "company_roles", "company_questions", "processes"];
+const countsV2 = (db: DatabaseSync) => ({
+  ...counts(db),
+  ...Object.fromEntries(["company_roles", "company_questions", "processes"].map((t) => [t, (db.prepare(`SELECT count(*) AS n FROM ${t}`).get() as { n: number }).n])),
+});
+const rowsV2 = (db: DatabaseSync) => COUNTED_V2.map((t) => db.prepare(`SELECT * FROM ${t} ORDER BY rowid`).all());
+const version = (db: DatabaseSync) => (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
+
+function writeV2(path: string): void {
+  const db = new DatabaseSync(path);
+  db.exec(readFileSync(V2_SQL, "utf8"));
+  db.close();
+}
+
+test("a version 2 workspace is copied, then upgraded to version 3 with every row unchanged and no goal", (t) => {
+  const reference = join(tempHome(t), "v2.db");
+  writeV2(reference);
+  const old = new DatabaseSync(reference, { readOnly: true });
+  const before = countsV2(old);
+  const rows = rowsV2(old);
+  old.close();
+  assert.equal(before.company_roles, 4);
+  assert.ok(before.company_questions! > 0);
+
+  const home = tempHome(t);
+  const dir = join(home, "profiles", "default");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  writeV2(join(dir, "roundbook.db"));
+  const workspace = new Workspace(home, "default");
+  t.after(() => workspace.close());
+
+  assert.equal(version(workspace.db), 3);
+  assert.deepEqual(countsV2(workspace.db), before);
+  assert.deepEqual(rowsV2(workspace.db), rows);
+  assert.equal((workspace.db.prepare("SELECT count(*) AS n FROM goal").get() as { n: number }).n, 0);
+  assert.deepEqual(workspace.db.prepare("PRAGMA foreign_key_check").all(), []);
+  const kept = readdirSync(dir).filter((name) => name.startsWith("before-upgrade-v2-"));
+  assert.equal(kept.length, 1);
+  const copy = new DatabaseSync(join(dir, kept[0]!), { readOnly: true });
+  assert.equal(version(copy), 2);
+  assert.deepEqual(rowsV2(copy), rows);
+  copy.close();
+});
+
+test("restoring a version 2 backup upgrades it to version 3 and keeps every count", async (t) => {
+  const app = await startApp(t);
+  const file = join(tempHome(t), "v2.db");
+  writeV2(file);
+  const old = new DatabaseSync(file, { readOnly: true });
+  const before = countsV2(old);
+  old.close();
+  const response = await app.raw("POST", "/api/restore", { body: new Uint8Array(readFileSync(file)) });
+  assert.equal(response.status, 200);
+  assert.equal(version(app.workspace.db), 3);
+  assert.deepEqual(countsV2(app.workspace.db), before);
+  assert.deepEqual(await app.api("GET", "/api/goal"), { goal: null });
+  assert.equal(readdirSync(app.workspace.dir).filter((name) => name.startsWith("before-upgrade-v2-")).length, 1);
 });

@@ -15,6 +15,7 @@ import {
   removeCompanyQuestion, removeProcessRound, removeRole, renameRole, saveCompanyNote, separateRole, setCompanyPracticed, setPrepared, shareRole,
   unlinkProcessQuestion, updateCompany, updateProcessRound,
 } from "./companies.ts";
+import { addOwnStep, markReached, readGoal, removeGoal, removeOwnStep, saveGoal, tickOwnStep } from "./goal.ts";
 import { all, get, getMeta, newId, run, setMeta } from "./db.ts";
 import { PublicClient } from "./discovery/client.ts";
 import {
@@ -75,6 +76,36 @@ export function createApp(workspace: Workspace, client = new PublicClient()): Se
   const model = () => new LocalModel(Number(getMeta(workspace.db, "ai_port") ?? DEFAULT_PORT), getMeta(workspace.db, "ai_model") ?? null);
 
   router.on("GET /api/workspace", () => workspace.info());
+
+  // The job goal
+  const goalBody = (goal: unknown) => ({ goal });
+  router.on("GET /api/goal", () => goalBody(readGoal(workspace.db)));
+  router.on("PUT /api/goal", async ({ json }) => {
+    const body = await json();
+    if (!Array.isArray(body.targets) || (body.dates !== undefined && (typeof body.dates !== "object" || body.dates === null))) throw new AppError(400, "The request could not be read.");
+    const dates = (body.dates ?? {}) as Record<string, unknown>;
+    const date = (key: string) => (dates[key] === undefined || dates[key] === null || dates[key] === "" ? null : line(dates[key]));
+    return goalBody(saveGoal(workspace.db, {
+      offerBy: line(body.offerBy), startBy: line(body.startBy),
+      dates: { research: date("research"), apply: date("apply"), practice: date("practice"), interview: date("interview") },
+      targets: (body.targets as Record<string, unknown>[]).map((t) => ({ company: line(t?.company), role: line(t?.role) })),
+    }));
+  });
+  router.on("DELETE /api/goal", () => {
+    removeGoal(workspace.db);
+    return goalBody(null);
+  });
+  router.on("POST /api/goal/reached", () => goalBody(markReached(workspace.db)));
+  router.on("POST /api/goal/steps", async ({ json }) => {
+    const body = await json();
+    return goalBody(addOwnStep(workspace.db, { text: line(body.text), step: line(body.step), ...(body.due ? { due: line(body.due) } : {}) }));
+  });
+  router.on("PUT /api/goal/steps/:id", async ({ params, json }) => {
+    const body = await json();
+    if (typeof body.done !== "boolean") throw new AppError(400, "Say whether the step is done.");
+    return goalBody(tickOwnStep(workspace.db, params.id!, body.done));
+  });
+  router.on("DELETE /api/goal/steps/:id", ({ params }) => goalBody(removeOwnStep(workspace.db, params.id!)));
 
   // Board and positions
   router.on("GET /api/board", () => board(workspace.db));
