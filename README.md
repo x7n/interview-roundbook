@@ -24,7 +24,7 @@ To update, run `git pull` and `npm ci`, then start it again.
 
 ## Where things are
 
-A menu on the left, at every width, has six places: **Today**, **Applications**, **Companies**, **Question bank**,
+A menu on the left, at every width, has six places: **Goal**, **Applications**, **Companies**, **Question bank**,
 **Résumé** and **Workspace**. It never lists company names. On a narrow window it becomes a slim column of icons and
 names.
 
@@ -41,7 +41,7 @@ names.
   pick its round. Jobs not applied for yet have their own list with the next step. The filters by company, role and
   status apply to all of it, and **Find openings** opens from the page. Counts and lists come from your own jobs;
   there are no sample jobs. The position board keeps its steps and rounds views at `#/board`.
-- Searching for openings, adding a company and writing a résumé can be done in any order. **Today** shows what is next and the newest companies with no job.
+- **Goal** sets target companies and positions, an offer date and a start date. Its timeline reads research, practice and application progress from the existing pages, and links to the next actions. You can add your own steps and mark a goal reached. Without a goal, the page keeps the next application steps and companies with no job; **Not now** folds setup until you choose **Set a goal**. The old `#/today` address still opens Goal. Searching for openings, adding a company and writing a résumé can be done in any order.
 
 ## The seven steps
 

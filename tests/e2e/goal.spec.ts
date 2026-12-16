@@ -1,0 +1,93 @@
+// Intent: INR-17's approved Goal page starts empty, saves targets and dates, and reads progress from the source pages.
+import type { Applications, GoalDetail, PositionDetail } from "../../shared/types.ts";
+import { RESUME, startApp } from "../support.ts";
+import { expect, test } from "./browser.ts";
+
+const plus = (n: number) => new Date(Date.now() + n * 86_400_000).toLocaleDateString("sv-SE");
+
+test("setup saves two companies and positions and source changes reach Goal", async ({ page, t }) => {
+  const app = await startApp(t);
+  await page.goto(app.base);
+  await expect(page.getByRole("heading", { name: "Goal", level: 1 })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Find openings" })).toBeVisible();
+  const picker = page.getByRole("group", { name: "Target companies" });
+  for (const name of ["Northwind", "Finch Works"]) {
+    await picker.getByLabel("Find a company").fill(name);
+    await picker.getByRole("button", { name: `Add “${name}” as a new company` }).click();
+  }
+  for (const role of ["Backend Engineer", "Product Designer"]) await page.getByRole("button", { name: role, exact: true }).click();
+  await page.getByLabel("Offer by").fill(plus(90));
+  await page.getByLabel("Start by").fill(plus(120));
+  await page.getByRole("button", { name: "Save goal" }).click();
+  await expect(page.getByRole("heading", { name: "Target companies" })).toBeVisible();
+  await expect(page.locator(".goal-targets li")).toHaveCount(4);
+  await expect(page.locator(".goal-timeline").getByRole("button", { name: /Research/ })).toContainText("0 of 4");
+  const goal = (await app.api<{ goal: GoalDetail }>("GET", "/api/goal")).goal;
+  const target = goal.targets.find((x) => x.company === "Northwind" && x.role === "Backend Engineer")!;
+  await page.goto(`${app.base}/#/companies/${target.companyId}`);
+  await page.getByLabel("Culture and core values").fill("Ownership, plain writing, small teams.");
+  await expect(page.getByText("Saved on this computer")).toBeVisible();
+  await page.locator("summary", { hasText: "Backend Engineer" }).click();
+  await page.getByLabel("I have prepared this process").click();
+  await expect(page.getByLabel("I have prepared this process")).toBeChecked();
+  await page.goto(`${app.base}/#/today`);
+  await expect(page.locator(".goal-timeline").getByRole("button", { name: /Research/ })).toContainText("1 of 4");
+  await page.locator(".goal-targets li").filter({ hasText: "Northwind" }).filter({ hasText: "Backend Engineer" }).getByRole("link", { name: "No opening yet" }).click();
+  await expect(page.getByLabel("Role", { exact: true }).first()).toHaveValue("Backend Engineer");
+  await expect(page.getByLabel("Keywords")).toHaveValue("Northwind");
+  await page.getByRole("button", { name: "Add an opening" }).click();
+  await page.getByRole("button", { name: "Paste the text" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Company", { exact: true }).fill("Northwind");
+  await dialog.getByLabel("Job title").fill("Backend Engineer");
+  await dialog.getByLabel("Location").fill("Remote");
+  await dialog.getByLabel("Description").fill("Build reliable checkout services with TypeScript and PostgreSQL.");
+  await dialog.getByRole("button", { name: "Add opening", exact: true }).click();
+  await page.getByRole("button", { name: "Mark Interested", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Position board" })).toBeVisible();
+  const jobs = await app.api<Applications>("GET", "/api/applications");
+  const made = jobs.notApplied.find((job) => job.company === "Northwind" && job.kind === "position")!;
+  expect(made).toBeTruthy();
+  await page.goto(`${app.base}/#/resume`);
+  await page.getByLabel("Résumé text").fill(RESUME);
+  await page.getByRole("button", { name: "Save as version 1" }).click();
+  await expect(page.getByRole("heading", { name: "General v1" })).toBeVisible();
+  await page.goto(`${app.base}/#/position/${made.id}/submit`);
+  await page.getByRole("button", { name: "Record submission", exact: true }).click();
+  await expect(page.getByText("Submission recorded with a frozen copy of the PDF.")).toBeVisible();
+  await page.goto(`${app.base}/#/goal`);
+  await expect(page.locator(".goal-timeline").getByRole("button", { name: /Apply/ })).toContainText("1 of 4");
+  await page.getByRole("link", { name: "Applications", exact: true }).click();
+  await expect(page.locator(".count", { hasText: "Applied" })).toContainText("1");
+  await page.locator(".job", { hasText: "Northwind" }).getByRole("button", { name: "Heard back" }).click();
+  const beforePractice = await app.api<PositionDetail>("GET", `/api/positions/${made.id}`);
+  const round = beforePractice.rounds[0]!;
+  await page.goto(`${app.base}/#/position/${made.id}/practice/${round.id}`);
+  await page.getByRole("button", { name: "Add a question" }).click();
+  await page.getByRole("button", { name: "Write your own" }).click();
+  await page.getByLabel("Question", { exact: true }).fill("How would you investigate a slow checkout service?");
+  await page.getByRole("button", { name: "Add question", exact: true }).click();
+  await page.getByRole("button", { name: "Mark practiced" }).click();
+  await expect(page.getByRole("button", { name: "✓ Practiced" })).toBeVisible();
+  await page.goto(`${app.base}/#/goal`);
+  await expect(page.locator(".goal-timeline").getByRole("button", { name: /Practice/ })).toContainText("1 of ");
+  await page.getByRole("link", { name: "Applications", exact: true }).click();
+  await page.locator(".job", { hasText: "Northwind" }).getByRole("button", { name: "Passed", exact: true }).click();
+  await page.goto(`${app.base}/#/goal`);
+  await expect(page.locator(".goal-timeline").getByRole("button", { name: /Interview/ })).toContainText("1 past first round");
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+});
+
+test("Not now stays folded and the old address opens Goal", async ({ page, t }) => {
+  const app = await startApp(t);
+  await page.goto(app.base);
+  await page.getByRole("button", { name: "Not now" }).click();
+  await expect(page.getByRole("button", { name: "Set a goal" })).toBeVisible();
+  await page.goto(`${app.base}/#/today`);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Goal", level: 1 })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Set a goal" })).toBeVisible();
+  await page.getByRole("button", { name: "Set a goal" }).click();
+  await expect(page.getByRole("heading", { name: /Which companies/ })).toBeVisible();
+});
