@@ -185,7 +185,7 @@ export function saveDesignPart(db: DatabaseSync, id: string, part: string, body:
   requireQuestion(db, id);
   if (!(DESIGN_PARTS as readonly string[]).includes(part)) throw notFound("This step");
   const list = (DESIGN_LISTS as readonly string[]).includes(part);
-  const empty = body === "" || (list && requirements(body).every((r) => r.text.trim() === ""));
+  const empty = body.trim() === "" || (list && requirements(body).every((r) => r.text.trim() === ""));
   savePart(db, id, part as DesignPart, empty ? null : body);
 }
 

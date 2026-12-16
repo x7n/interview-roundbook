@@ -262,6 +262,10 @@ blockquote { padding: 2px 0 2px 12px; border-left: 2px solid var(--chosen-line);
 .requirements > .btn { justify-self: start; }
 .design-step > .btn { justify-self: start; }
 .reminder ul { display: grid; gap: 2px; overflow-wrap: anywhere; }
+/* The reminder sits right of the drawing only while the drawing keeps the 730px below which the editor turns into its phone layout; otherwise above it. */
+.beside { display: flex; flex-direction: row-reverse; flex-wrap: wrap; align-items: flex-start; gap: 14px; }
+.beside > .reminder { flex: 1 1 160px; min-width: 0; }
+.beside > .diagram { flex: 100 1 730px; min-width: 0; }
 /* Its library panel links to a public website. */
 .excalidraw .default-sidebar-trigger { display: none !important; }
 .pick-list { display: grid; border-top: 1px solid var(--line); }

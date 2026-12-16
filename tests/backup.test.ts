@@ -30,6 +30,7 @@ test("a backup restored into an empty workspace brings back every kind of privat
   await source.api("POST", `/api/positions/${job.id}/submissions`, { resumeVersionId: version, submittedOn: "2026-12-10", note: "" });
   const before = await source.api<PositionDetail>("GET", `/api/positions/${job.id}`);
   const sent = await (await source.raw("GET", `/api/files/${before.submissions[0]!.fileId}`)).arrayBuffer();
+  const { design } = await source.api("GET", `/api/questions/${QUESTION}`);
   const saved = await backup(source);
   assert.deepEqual(strays(source), []);
 
@@ -38,9 +39,8 @@ test("a backup restored into an empty workspace brings back every kind of privat
   assert.deepEqual(await target.api("GET", `/api/positions/${job.id}`), before);
   assert.equal((await target.api("GET", `/api/questions/${QUESTION}`)).answer, "Queue, worker, dead letters");
   assert.deepEqual(await target.api("GET", `/api/questions/${QUESTION}/diagram`), SCENE);
-  const design = (await target.api("GET", `/api/questions/${QUESTION}`)).design;
   assert.equal(design.functional, functional);
-  assert.equal(design["deep-dives"], "One queue for each customer.");
+  assert.deepEqual((await target.api("GET", `/api/questions/${QUESTION}`)).design, design);
   assert.deepEqual(await target.api("GET", `/api/questions/${QUESTION}/flow-diagram`), flow);
   assert.ok((await target.api("GET", "/api/questions")).some((q: { prompt: string }) => q.prompt === "My own question"));
   const restored = await (await target.raw("GET", `/api/files/${before.submissions[0]!.fileId}`)).arrayBuffer();

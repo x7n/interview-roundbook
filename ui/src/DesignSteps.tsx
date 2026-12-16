@@ -32,15 +32,19 @@ export function DesignSteps({ question, earlier, onChanged }: {
   const notes = Object.fromEntries(DESIGN_PARTS.map((part) => [part, useNote(`${base}/design/${part}`, question.design[part], onChanged)])) as Record<DesignPart, Note>;
   const [hadAnswer] = useState(question.answer !== "");
   const [drawings, setDrawings] = useState(question.drawings);
-  const [flowAdded, setFlowAdded] = useState(false);
+  const [flowOpen, setFlowOpen] = useState(false);
   const [outAdded, setOutAdded] = useState(false);
+  const [outOpen, setOutOpen] = useState(false);
   const sections = useRef<Partial<Record<Step["key"], HTMLElement | null>>>({});
 
   const functional = read(notes.functional.value);
   const nonFunctional = read(notes["non-functional"].value);
   const outOfScope = read(notes["out-of-scope"].value);
-  const showFlow = flowAdded || drawings.flow || !!notes.flow.value;
-  const showOut = outAdded || outOfScope.length > 0;
+  const showFlow = flowOpen || drawings.flow || !!notes.flow.value.trim();
+  const showOut = outOpen || outAdded || outOfScope.length > 0;
+  // An optional section stays for the visit once shown: emptying it must not take away the cursor or the drawing's undo.
+  if (showFlow && !flowOpen) setFlowOpen(true);
+  if (showOut && !outOpen) setOutOpen(true);
   const filled = (step: Step): boolean => {
     if (step.key === "requirements") return [functional, nonFunctional, outOfScope].some((list) => written(list).length > 0);
     if (step.key === "flow" && drawings.flow) return true;
@@ -97,16 +101,18 @@ export function DesignSteps({ question, earlier, onChanged }: {
       </>
     ) : (
       <div className="row">
-        <Button small onClick={() => setFlowAdded(true)}>Add data flow</Button>
+        <Button small onClick={() => setFlowOpen(true)}>Add data flow</Button>
         <span className="hint">Worth it when data goes through several stages.</span>
       </div>
     )),
     "high-level": () => (
       <>
-        <Reminder title="Draw the path for each call" empty="Your API calls show here.">
-          {notes.api.value.split("\n").filter((line) => line.trim()).map((line, i) => <li key={i} className="mono">{line}</li>)}
-        </Reminder>
-        {diagram("Architecture diagram", "diagram", "diagram", "architecture")}
+        <div className="beside">
+          <Reminder title="Draw the path for each call" empty="Your API calls show here.">
+            {notes.api.value.split("\n").filter((line) => line.trim()).map((line, i) => <li key={i} className="mono">{line}</li>)}
+          </Reminder>
+          {diagram("Architecture diagram", "diagram", "diagram", "architecture")}
+        </div>
         {text("high-level", "Design notes", "What each part does and which data matters. Let the drawing carry the rest.", 3)}
       </>
     ),

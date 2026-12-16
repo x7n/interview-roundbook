@@ -74,7 +74,8 @@ export function Bank({ questionId, go }: { questionId: string | undefined; go: (
         </div>
         {selected ? (
           <QuestionWork
-            key={selected.id} id={selected.id} onChanged={() => void questions.reload()}
+            // An edit or a catalog update can change which editors the question has, so it then loads afresh.
+            key={JSON.stringify([selected.id, selected.prompt, selected.stages, selected.topics, selected.retired])} id={selected.id} onChanged={() => void questions.reload()}
             actions={selected.origin === "private" && (
               <div className="row">
                 <Button small onClick={() => setDialog("edit")}>Edit</Button>

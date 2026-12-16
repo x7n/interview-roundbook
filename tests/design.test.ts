@@ -37,10 +37,12 @@ test("a question with only step work, or only a data flow drawing, is listed as 
   assert.equal((await detail(app)).hasDiagram, false);
 });
 
-test("a list of blank requirements is not kept, and a part the page could not read back is refused", async (t) => {
+test("blank requirements or text are not kept, and a part the page could not read back is refused", async (t) => {
   const app = await startApp(t);
   await save(app, "functional", line("   "));
-  assert.equal((await detail(app)).hasAnswer, false);
+  await save(app, "entities", " \n ");
+  const blank = await detail(app);
+  assert.deepEqual([blank.hasAnswer, blank.design.entities], [false, ""]);
   await save(app, "functional", line("Resend a failed delivery"));
   await assert.rejects(save(app, "functional", "Resend a failed delivery"), { status: 400 });
   await assert.rejects(save(app, "functional", JSON.stringify([{ text: "no id" }])), { status: 400 });
