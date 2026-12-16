@@ -109,7 +109,6 @@ function companyQuestions(db: DatabaseSync, companyId: string): (RoundQuestion &
     `SELECT q.id, q.prompt, q.origin, q.stages, q.retired, cq.practiced_at AS practicedAt, cq.note AS note, cq.ord AS ord,
        ${HAS_ANSWER} AS hasAnswer, ${HAS_DIAGRAM} AS hasDiagram
      FROM company_questions cq JOIN questions q ON q.id = cq.question_id
-     
      WHERE cq.company_id = ? ORDER BY cq.ord`,
     companyId,
   ).map((q) => ({ ...q, stages: JSON.parse(q.stages) as Stage[], retired: q.retired === 1, hasAnswer: q.hasAnswer === 1, hasDiagram: q.hasDiagram === 1 }));

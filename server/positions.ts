@@ -429,7 +429,6 @@ export function readRounds(db: DatabaseSync, positionId: string): Round[] {
     `SELECT rq.round_id AS roundId, q.id, q.prompt, q.origin, q.stages, q.retired, rq.practiced_at AS practicedAt,
        ${HAS_ANSWER} AS hasAnswer, ${HAS_DIAGRAM} AS hasDiagram, coalesce(n.body, '') AS note
      FROM round_questions rq JOIN rounds r ON r.id = rq.round_id JOIN questions q ON q.id = rq.question_id
-     
      LEFT JOIN position_notes n ON n.question_id = q.id AND n.position_id = r.position_id
      WHERE r.position_id = ? ORDER BY rq.ord`,
     positionId,
