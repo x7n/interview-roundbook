@@ -1,11 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
   STATUSES,
-  type BoardRow, type Criterion, type MatchReview, type PositionDetail, type Round, type RoundQuestion, type RoundResult,
+  type ApplicationJob, type Applications, type BoardRow, type Criterion, type MatchReview, type PositionDetail, type Round, type RoundQuestion, type RoundResult,
   type Stage, type Status, type StepState, type Submission,
 } from "../shared/types.ts";
+import { wasApplied } from "../shared/applications.ts";
 import { roleFromTitle } from "../shared/roles.ts";
-import { all, get, newId, now, run, tx } from "./db.ts";
+import { all, get, newId, now, run, touchPosition, tx } from "./db.ts";
 import { companyNotes, preparedFor, replaceRoleRounds, roundsForRole } from "./companies.ts";
 import { AppError, notFound } from "./errors.ts";
 import { suggestQuestions, type NewRound } from "./rounds.ts";
@@ -25,6 +26,7 @@ interface PositionRow {
   url: string | null;
   description: string;
   status: Status;
+  at_round: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -37,8 +39,15 @@ export function positionRow(db: DatabaseSync, id: string): PositionRow {
   return row;
 }
 
+/** Refuses a move made from a view of the job that is no longer current. */
+export function assertCurrent(db: DatabaseSync, positionId: string, expected: string | undefined): void {
+  if (expected !== undefined && positionRow(db, positionId).updated_at !== expected) {
+    throw new AppError(409, "This job changed in another window. Reload to see where it is now.");
+  }
+}
+
 export function touch(db: DatabaseSync, positionId: string): void {
-  run(db, "UPDATE positions SET updated_at = ? WHERE id = ?", now(), positionId);
+  touchPosition(db, positionId);
 }
 
 /**
@@ -264,6 +273,91 @@ export function setResult(
   });
 }
 
+/**
+ * The employer answered an application. The job moves to Interviewing at its
+ * first round; with no rounds it still moves and has no round to name. The
+ * person can pick a different round while no round has a result.
+ */
+export function heardBack(db: DatabaseSync, positionId: string): void {
+  tx(db, () => {
+    const position = positionRow(db, positionId);
+    if (position.status !== "Applied") throw new AppError(409, "Only a job that is Applied can be marked as heard back.");
+    const first = get<{ id: string }>(db, "SELECT id FROM rounds WHERE position_id = ? ORDER BY ord LIMIT 1", positionId);
+    setStatus(db, positionId, "Interviewing");
+    run(db, "UPDATE positions SET at_round = ? WHERE id = ?", first?.id ?? null, positionId);
+    touch(db, positionId);
+  });
+}
+
+/** Names the round a job is at. Results decide that once any exist, so the pick is refused then. */
+export function setStage(db: DatabaseSync, positionId: string, roundId: string | null): void {
+  tx(db, () => {
+    positionRow(db, positionId);
+    if (roundId !== null && !get(db, "SELECT 1 FROM rounds WHERE id = ? AND position_id = ?", roundId, positionId)) throw notFound("This round");
+    if (get(db, "SELECT 1 FROM rounds WHERE position_id = ? AND result IS NOT NULL", positionId)) {
+      throw new AppError(409, "A round already has a result, so the next round without one is where this job is. Clear a result to move it back.");
+    }
+    run(db, "UPDATE positions SET at_round = ? WHERE id = ?", roundId, positionId);
+    touch(db, positionId);
+  });
+}
+
+/**
+ * Every job, split into those applied for and those not yet. An applied job
+ * needs only its rounds' results and what was sent, so no practice questions
+ * are read for it; the rest are read as the board reads them.
+ */
+export function applications(db: DatabaseSync): Applications {
+  const applied: ApplicationJob[] = [];
+  const notApplied: BoardRow[] = [];
+  for (const position of all<PositionRow>(db, `${POSITIONS} ORDER BY p.updated_at DESC`)) {
+    const first = get<{ sent_on: string; version: string | null; document: string }>(
+      db,
+      `SELECT s.submitted_on AS sent_on, s.resume_version_id AS version, f.name AS document FROM submissions s JOIN files f ON f.id = s.file_id
+       WHERE s.position_id = ? ORDER BY s.submitted_on, s.rowid LIMIT 1`,
+      position.id,
+    );
+    const rounds = roundResults(db, position.id);
+    const history = all<{ status: Status }>(db, "SELECT status FROM status_events WHERE position_id = ?", position.id).map((event) => event.status);
+    if (!wasApplied({ status: position.status, history, sent: !!first, results: rounds.filter((round) => round.result).length })) {
+      notApplied.push(boardRow(db, position));
+      continue;
+    }
+    applied.push({
+      id: position.id, companyId: position.company_id, company: position.company, title: position.title, role: position.role,
+      status: position.status, appliedOn: first?.sent_on ?? null, sent: first ? (first.version ? versionLabel(db, first.version) : first.document) : null,
+      updatedAt: position.updated_at,
+      rounds: rounds.map(({ id, name, stage, result }) => ({ id, name, stage, result })),
+      atRound: position.at_round,
+    });
+  }
+  return { applied, notApplied: [...notApplied, ...postingRows(db)] };
+}
+
+/**
+ * Takes back one move on the Applications page: the status and picked round the
+ * job had before it, and the round the move gave a result to. All of it or none,
+ * and refused unless nothing has touched the job since the move's own answer.
+ */
+export function undoMove(
+  db: DatabaseSync, positionId: string,
+  before: { status: string; atRound: string | null; roundId: string | null; expected: string },
+): void {
+  tx(db, () => {
+    const position = positionRow(db, positionId);
+    if (!(STATUSES as readonly string[]).includes(before.status)) throw new AppError(400, "Choose one of the listed statuses.");
+    if (position.updated_at !== before.expected) throw new AppError(409, "This job changed since that move, so it cannot be undone. Change it from the job page.");
+    if (before.atRound !== null && !get(db, "SELECT 1 FROM rounds WHERE id = ? AND position_id = ?", before.atRound, positionId)) throw notFound("This round");
+    if (before.roundId !== null) {
+      if (!get(db, "SELECT 1 FROM rounds WHERE id = ? AND position_id = ?", before.roundId, positionId)) throw notFound("This round");
+      run(db, "UPDATE rounds SET result = NULL, result_on = NULL WHERE id = ?", before.roundId);
+    }
+    if (before.status !== position.status) setStatus(db, positionId, before.status as Status);
+    run(db, "UPDATE positions SET at_round = ? WHERE id = ?", before.atRound, positionId);
+    touch(db, positionId);
+  });
+}
+
 function statusAsk(status: Status, rounds: Round[]): PositionDetail["statusAsk"] {
   if (status === "Interviewing" && rounds.length > 0 && rounds.at(-1)!.result === "passed") return "offer";
   if (status === "Interviewing" && rounds.some((round) => round.result === "ended")) return "ended";
@@ -312,6 +406,21 @@ export function saveNote(db: DatabaseSync, positionId: string, questionId: strin
   );
 }
 
+/** A round without a result of its own counts as passed when a later round has one, dated like the nearest of those. */
+function roundResults(db: DatabaseSync, positionId: string) {
+  let later: { on: string | null } | null = null;
+  const own = all<Omit<Round, "questions" | "resultOn" | "implied"> & { result_on: string | null }>(
+    db, "SELECT id, name, stage, origin, result, result_on FROM rounds WHERE position_id = ? ORDER BY ord", positionId,
+  );
+  return own.toReversed().map((round) => {
+    if (round.result) {
+      later = { on: round.result_on };
+      return { ...round, implied: false };
+    }
+    return later ? { ...round, result: "passed" as const, result_on: later.on, implied: true } : { ...round, implied: false };
+  }).toReversed();
+}
+
 export function readRounds(db: DatabaseSync, positionId: string): Round[] {
   const questions = all<Omit<RoundQuestion, "stages" | "retired" | "hasAnswer" | "hasDiagram"> & {
     roundId: string; stages: string; retired: number; hasAnswer: number; hasDiagram: number;
@@ -325,18 +434,7 @@ export function readRounds(db: DatabaseSync, positionId: string): Round[] {
      WHERE r.position_id = ? ORDER BY rq.ord`,
     positionId,
   );
-  // A round without a result of its own counts as passed when a later round has one, dated like the nearest of those.
-  let later: { on: string | null } | null = null;
-  const own = all<Omit<Round, "questions" | "resultOn" | "implied"> & { result_on: string | null }>(
-    db, "SELECT id, name, stage, origin, result, result_on FROM rounds WHERE position_id = ? ORDER BY ord", positionId,
-  );
-  const derived = own.toReversed().map((round) => {
-    if (round.result) {
-      later = { on: round.result_on };
-      return { ...round, implied: false };
-    }
-    return later ? { ...round, result: "passed" as const, result_on: later.on, implied: true } : { ...round, implied: false };
-  }).toReversed();
+  const derived = roundResults(db, positionId);
   return derived.map(({ result_on, ...round }) => ({
     ...round,
     resultOn: result_on,
@@ -387,34 +485,40 @@ function tailoredVersions(db: DatabaseSync, positionId: string) {
   return versionSummaries(db, "r.position_id = ?", positionId);
 }
 
-export function board(db: DatabaseSync): BoardRow[] {
-  const positions = all<PositionRow>(db, `${POSITIONS} ORDER BY p.updated_at DESC`).map((position): BoardRow => {
-    const review = readReviews(db, position.id)[0];
-    const submission = readSubmissions(db, position.id)[0];
-    const tailored = tailoredVersions(db, position.id).at(-1);
-    return {
-      kind: "position", id: position.id, company: position.company, title: position.title, role: position.role,
-      location: position.location, status: position.status,
-      ...workflow({ match: !!review, tailor: !!tailored, submit: !!submission }),
-      rounds: readRounds(db, position.id).map(({ id, name, stage, origin, questions }) => ({
-        id, name, stage, origin, total: questions.length, practiced: questions.filter((q) => q.practicedAt).length,
-      })),
-      score: review ? { points: review.points, outOf: review.outOf, version: review.version } : null,
-      tailored: tailored?.label ?? null,
-      submitted: submission ? { on: submission.submittedOn, document: submission.document } : null,
-      knownCompany: true, updatedAt: position.updated_at,
-    };
-  });
-  const postings = all<{ id: string; company: string; title: string; location: string; first_seen_at: string; known: number }>(
+function boardRow(db: DatabaseSync, position: PositionRow): BoardRow {
+  const read = readRounds(db, position.id);
+  const review = readReviews(db, position.id)[0];
+  const submission = readSubmissions(db, position.id)[0];
+  const tailored = tailoredVersions(db, position.id).at(-1);
+  return {
+    kind: "position", id: position.id, company: position.company, title: position.title, role: position.role,
+    location: position.location, status: position.status,
+    ...workflow({ match: !!review, tailor: !!tailored, submit: !!submission }),
+    rounds: read.map(({ id, name, stage, origin, questions }) => ({
+      id, name, stage, origin, total: questions.length, practiced: questions.filter((q) => q.practicedAt).length,
+    })),
+    ask: statusAsk(position.status, read),
+    score: review ? { points: review.points, outOf: review.outOf, version: review.version } : null,
+    tailored: tailored?.label ?? null,
+    submitted: submission ? { on: submission.submittedOn, document: submission.document } : null,
+    knownCompany: true, updatedAt: position.updated_at,
+  };
+}
+
+function postingRows(db: DatabaseSync): BoardRow[] {
+  return all<{ id: string; company: string; title: string; location: string; first_seen_at: string; known: number }>(
     db,
     `SELECT id, company, title, location, first_seen_at, EXISTS (SELECT 1 FROM companies c WHERE c.name = company) AS known
      FROM postings WHERE triage = 'reviewing' ORDER BY first_seen_at DESC`,
   ).map((posting): BoardRow => ({
     kind: "posting", id: posting.id, company: posting.company, title: posting.title, role: roleFromTitle(posting.title),
     location: posting.location, status: "Discovered", stage: 3, steps: { 3: "now", 4: "todo", 5: "todo", 6: "todo", 7: "todo" },
-    rounds: [], score: null, tailored: null, submitted: null, knownCompany: posting.known === 1, updatedAt: posting.first_seen_at,
+    rounds: [], ask: null, score: null, tailored: null, submitted: null, knownCompany: posting.known === 1, updatedAt: posting.first_seen_at,
   }));
-  return [...positions, ...postings];
+}
+
+export function board(db: DatabaseSync): BoardRow[] {
+  return [...all<PositionRow>(db, `${POSITIONS} ORDER BY p.updated_at DESC`).map((position) => boardRow(db, position)), ...postingRows(db)];
 }
 
 export function readCriteria(db: DatabaseSync, positionId: string): Criterion[] {
@@ -433,7 +537,7 @@ export function positionDetail(db: DatabaseSync, id: string): PositionDetail {
     url: position.url, description: position.description, status: position.status, createdAt: position.created_at,
     ...workflow({ match: reviews.length > 0, tailor: tailored.length > 0, submit: submissions.length > 0 }),
     statusEvents: all<{ status: Status; at: string }>(db, "SELECT status, at FROM status_events WHERE position_id = ? ORDER BY id DESC", id),
-    rounds, statusAsk: statusAsk(position.status, rounds),
+    rounds, atRound: position.at_round, updatedAt: position.updated_at, statusAsk: statusAsk(position.status, rounds),
     criteria: readCriteria(db, id),
     reviews, submissions, tailored,
     posting: posting && { id: posting.id, source: posting.source, availability: posting.availability, lastCheckedAt: posting.last_checked_at },

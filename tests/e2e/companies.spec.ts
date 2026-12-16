@@ -108,14 +108,14 @@ test("the menu keeps six places and no company names with 100 companies, by keyb
   }
 });
 
-test("existing addresses open the right page and Applications opens the position board", async ({ page, t }) => {
+test("existing addresses open the right page and Applications and the position board open", async ({ page, t }) => {
   const app = await startApp(t);
   const alder = await position(app, { company: "Alder Labs", title: "Backend Engineer" });
   const heading = (name: string) => expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
   await page.goto(`${app.base}/#/board`);
   await heading("Position board");
   await page.goto(`${app.base}/#/applications`);
-  await heading("Position board");
+  await heading("Applications");
   await expect(menu(page).getByRole("link", { name: "Applications" })).toHaveAttribute("aria-current", "page");
   await page.goto(`${app.base}/#/openings`);
   await heading("Find openings");

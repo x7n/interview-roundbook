@@ -66,7 +66,7 @@ test("one opening goes from a general résumé to a practiced round", async ({ p
   await page.getByRole("button", { name: "Mark practiced" }).click();
   await expect(page.getByRole("button", { name: "✓ Practiced" })).toBeVisible();
 
-  await page.getByRole("link", { name: "Applications" }).click();
+  await page.goto(`${app.base}/#/board`);
   await expect(now).toHaveText("Practice: Now");
   await expect(page.getByLabel("Application status")).toHaveValue("Applied");
   await expect(page.getByText("1 of 9 questions practiced.")).toBeVisible();
@@ -81,7 +81,7 @@ test("the board filters by company and role and lists every interview process", 
   await add("Alder Labs", "Backend Engineer");
   await add("Finch Works", "Backend Engineer");
   await add("Finch Works", "Product Designer");
-  await page.goto(`${app.base}/#/applications`);
+  await page.goto(`${app.base}/#/board`);
   await expect(page.locator(".board-row")).toHaveCount(3);
   await page.getByRole("button", { name: "Rounds", exact: true }).click();
   await page.getByLabel("Role", { exact: true }).selectOption("Backend Engineer");

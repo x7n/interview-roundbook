@@ -3,7 +3,7 @@ import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 
 // "RBOK": marks a file as a Roundbook workspace, so a restore can refuse any other database.
 export const APPLICATION_ID = 0x52424f4b;
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 const GOAL_TABLES = `
 -- One open goal at most. A step date left null is a suggestion that follows offer_by; a saved one stays put.
@@ -143,6 +143,8 @@ CREATE TABLE positions (
   url TEXT,
   description TEXT NOT NULL,
   status TEXT NOT NULL,
+  /** The round the person says the job is at, used only while no round has a result. */
+  at_round TEXT REFERENCES rounds(id) ON DELETE SET NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 ) STRICT;
@@ -307,83 +309,101 @@ export function openDatabase(db: DatabaseSync): void {
   });
 }
 
-/** Each entry upgrades a workspace saved at that version to the next one, in a transaction of its own. */
-const UPGRADES: Record<number, (db: DatabaseSync) => void> = { 1: upgradeFrom1, 2: upgradeFrom2 };
-
-function upgrade(db: DatabaseSync, from: number): void {
-  for (let version = from; version < SCHEMA_VERSION; version++) {
-    const step = UPGRADES[version];
-    if (!step) throw new Error("This workspace is too old to open. Restore it from a backup made by Roundbook.");
-    step(db);
-  }
-}
-
-/** Version 2 to 3: adds the job goal, which starts empty. */
-function upgradeFrom2(db: DatabaseSync): void {
-  tx(db, () => {
-    db.exec(GOAL_TABLES);
-    db.exec("PRAGMA user_version = 3");
-  });
-}
+/** Each entry upgrades a workspace saved at that version to the next one. */
+const UPGRADES: Record<number, (db: DatabaseSync) => void> = { 1: upgradeFrom1, 2: upgradeFrom2, 3: upgradeFrom3 };
 
 /**
- * Version 1 to 2. The process table loses its role column, which SQLite can
- * only do by rebuilding it; that needs foreign keys off, or dropping the old
- * table would delete every round that points at it. All of it is one
- * transaction, so a failure leaves the file as it was.
+ * Runs the steps one version at a time inside one transaction, so a failure in a
+ * later step undoes the earlier ones and leaves the file as it was. Foreign keys
+ * are off around it because the version 1 step rebuilds the process table, and
+ * dropping the old table would otherwise delete every round that points at it.
+ * SQLite ignores that setting inside a transaction.
  */
-function upgradeFrom1(db: DatabaseSync): void {
+function upgrade(db: DatabaseSync, from: number): void {
   db.exec("PRAGMA foreign_keys = OFF");
   try {
     tx(db, () => {
-      db.exec(`
-        ALTER TABLE companies ADD COLUMN culture TEXT NOT NULL DEFAULT '';
-        ALTER TABLE rounds ADD COLUMN result TEXT CHECK (result IN ('passed', 'ended'));
-        ALTER TABLE rounds ADD COLUMN result_on TEXT;
-        CREATE TABLE processes_v2 (
-          id TEXT PRIMARY KEY,
-          company_id TEXT NOT NULL REFERENCES companies(id),
-          prepared INTEGER NOT NULL DEFAULT 0 CHECK (prepared IN (0, 1))
-        ) STRICT;
-        CREATE TABLE company_roles (
-          id TEXT PRIMARY KEY,
-          company_id TEXT NOT NULL REFERENCES companies(id),
-          name TEXT NOT NULL,
-          process_id TEXT NOT NULL REFERENCES processes(id),
-          UNIQUE (company_id, name)
-        ) STRICT;
-        CREATE TABLE company_questions (
-          company_id TEXT NOT NULL REFERENCES companies(id),
-          question_id TEXT NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
-          ord INTEGER NOT NULL,
-          practiced_at TEXT,
-          note TEXT NOT NULL DEFAULT '',
-          PRIMARY KEY (company_id, question_id)
-        ) STRICT;
-        -- A process that existed before counts as prepared, so nothing is treated as a guess.
-        INSERT INTO processes_v2 (id, company_id, prepared) SELECT id, company_id, 1 FROM processes;
-      `);
-      for (const { id, company_id, role } of all<{ id: string; company_id: string; role: string }>(db, "SELECT id, company_id, role FROM processes ORDER BY rowid")) {
-        run(db, "INSERT INTO company_roles (id, company_id, name, process_id) VALUES (?, ?, ?, ?)", newId(), company_id, role, id);
+      for (let version = from; version < SCHEMA_VERSION; version++) {
+        const step = UPGRADES[version];
+        if (!step) throw new Error("This workspace is too old to open. Restore it from a backup made by Roundbook.");
+        step(db);
       }
-      const counts = new Map<string, number>();
-      for (const row of all<{ company_id: string; question_id: string }>(
-        db,
-        `SELECT p.company_id, q.question_id FROM process_round_questions q JOIN process_rounds r ON r.id = q.process_round_id
-         JOIN processes p ON p.id = r.process_id ORDER BY p.rowid, r.ord, q.ord`,
-      )) {
-        const ord = counts.get(row.company_id) ?? 0;
-        if (run(db, "INSERT OR IGNORE INTO company_questions (company_id, question_id, ord) VALUES (?, ?, ?)", row.company_id, row.question_id, ord) === 1) {
-          counts.set(row.company_id, ord + 1);
-        }
-      }
-      db.exec("DROP TABLE processes; ALTER TABLE processes_v2 RENAME TO processes;");
-      if (get(db, "PRAGMA foreign_key_check")) throw new Error("The workspace could not be upgraded because its saved data is inconsistent. It was left as it was.");
-      db.exec("PRAGMA user_version = 2");
     });
   } finally {
     db.exec("PRAGMA foreign_keys = ON");
   }
+}
+
+/** Version 1 to 2: moves each process's role to the company and gathers each company's questions. */
+function upgradeFrom1(db: DatabaseSync): void {
+  db.exec(`
+    ALTER TABLE companies ADD COLUMN culture TEXT NOT NULL DEFAULT '';
+    ALTER TABLE rounds ADD COLUMN result TEXT CHECK (result IN ('passed', 'ended'));
+    ALTER TABLE rounds ADD COLUMN result_on TEXT;
+    CREATE TABLE processes_v2 (
+      id TEXT PRIMARY KEY,
+      company_id TEXT NOT NULL REFERENCES companies(id),
+      prepared INTEGER NOT NULL DEFAULT 0 CHECK (prepared IN (0, 1))
+    ) STRICT;
+    CREATE TABLE company_roles (
+      id TEXT PRIMARY KEY,
+      company_id TEXT NOT NULL REFERENCES companies(id),
+      name TEXT NOT NULL,
+      process_id TEXT NOT NULL REFERENCES processes(id),
+      UNIQUE (company_id, name)
+    ) STRICT;
+    CREATE TABLE company_questions (
+      company_id TEXT NOT NULL REFERENCES companies(id),
+      question_id TEXT NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+      ord INTEGER NOT NULL,
+      practiced_at TEXT,
+      note TEXT NOT NULL DEFAULT '',
+      PRIMARY KEY (company_id, question_id)
+    ) STRICT;
+    -- A process that existed before counts as prepared, so nothing is treated as a guess.
+    INSERT INTO processes_v2 (id, company_id, prepared) SELECT id, company_id, 1 FROM processes;
+  `);
+  for (const { id, company_id, role } of all<{ id: string; company_id: string; role: string }>(db, "SELECT id, company_id, role FROM processes ORDER BY rowid")) {
+    run(db, "INSERT INTO company_roles (id, company_id, name, process_id) VALUES (?, ?, ?, ?)", newId(), company_id, role, id);
+  }
+  const counts = new Map<string, number>();
+  for (const row of all<{ company_id: string; question_id: string }>(
+    db,
+    `SELECT p.company_id, q.question_id FROM process_round_questions q JOIN process_rounds r ON r.id = q.process_round_id
+     JOIN processes p ON p.id = r.process_id ORDER BY p.rowid, r.ord, q.ord`,
+  )) {
+    const ord = counts.get(row.company_id) ?? 0;
+    if (run(db, "INSERT OR IGNORE INTO company_questions (company_id, question_id, ord) VALUES (?, ?, ?)", row.company_id, row.question_id, ord) === 1) {
+      counts.set(row.company_id, ord + 1);
+    }
+  }
+  db.exec("DROP TABLE processes; ALTER TABLE processes_v2 RENAME TO processes;");
+  if (get(db, "PRAGMA foreign_key_check")) throw new Error("The workspace could not be upgraded because its saved data is inconsistent. It was left as it was.");
+  db.exec("PRAGMA user_version = 2");
+}
+
+/** Version 2 to 3: adds the job goal, which starts empty. */
+function upgradeFrom2(db: DatabaseSync): void {
+  db.exec(GOAL_TABLES);
+  db.exec("PRAGMA user_version = 3");
+}
+
+/** Version 3 to 4: adds the round a person picked for a job already interviewing. */
+function upgradeFrom3(db: DatabaseSync): void {
+  db.exec("ALTER TABLE positions ADD COLUMN at_round TEXT REFERENCES rounds(id) ON DELETE SET NULL; PRAGMA user_version = 4");
+}
+
+/**
+ * Marks a job as edited. The time moves forward by at least a millisecond on every
+ * call, so two edits never leave the same value; a client holding an older value
+ * can tell something changed.
+ */
+export function touchPosition(db: DatabaseSync, positionId: string): void {
+  const current = get<{ updated_at: string }>(db, "SELECT updated_at FROM positions WHERE id = ?", positionId)?.updated_at;
+  const at = new Date();
+  const last = current ? Date.parse(current) : Number.NEGATIVE_INFINITY;
+  const next = at.getTime() > last ? at : new Date(last + 1);
+  run(db, "UPDATE positions SET updated_at = ? WHERE id = ?", next.toISOString(), positionId);
 }
 
 export const newId = (): string => randomUUID();

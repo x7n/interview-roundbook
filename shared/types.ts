@@ -168,6 +168,8 @@ export interface BoardRow {
   submitted: { on: string; document: string } | null;
   knownCompany: boolean;
   updatedAt: string;
+  /** What the person is asked next: the offer after the last round passed, or how it ended after a round ended. */
+  ask: "offer" | "ended" | null;
 }
 
 export interface Criterion {
@@ -231,6 +233,10 @@ export interface PositionDetail {
   steps: BoardRow["steps"];
   statusEvents: { status: Status; at: string }[];
   rounds: Round[];
+  /** The round the person picked as where the job is, used only while no round has a result. */
+  atRound: string | null;
+  /** Changes with every edit to the job; an Undo is refused unless it still matches what the move answered. */
+  updatedAt: string;
   /** What the person is asked next: set Offer after the last round passed, or Rejected or Withdrawn after one ended. */
   statusAsk: "offer" | "ended" | null;
   criteria: Criterion[];
@@ -396,4 +402,28 @@ export interface GoalDetail {
   /** In the order they were added. */
   targets: GoalTarget[];
   ownSteps: GoalOwnStep[];
+}
+
+/** One job that has been applied for, with what the Applications page needs to place it. */
+export interface ApplicationJob {
+  id: string;
+  companyId: string;
+  company: string;
+  title: string;
+  role: string;
+  status: Status;
+  /** The day the résumé was sent, as YYYY-MM-DD. */
+  appliedOn: string | null;
+  /** The résumé version or document that was sent. */
+  sent: string | null;
+  rounds: { id: string; name: string; stage: Stage; result: RoundResult | null }[];
+  atRound: string | null;
+  updatedAt: string;
+}
+
+export interface Applications {
+  /** Jobs applied for, newest first. */
+  applied: ApplicationJob[];
+  /** Jobs not applied for yet: Interested ones and postings still being considered. */
+  notApplied: BoardRow[];
 }

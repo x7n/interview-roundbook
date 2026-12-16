@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { path, place, wasApplied } from "../../shared/applications.ts";
 import { ROLE_FAMILIES } from "../../shared/roles.ts";
 import { STATUSES, type PositionDetail, type Resume, type StepState } from "../../shared/types.ts";
 import { api, sendPdf, useApi } from "./api.ts";
@@ -23,7 +24,7 @@ export function Position({ id, rest, go }: { id: string; rest: string[]; go: (pa
     <section className="page">
       <header className="page-head">
         <div>
-          <p className="eyebrow"><a href={`#/board/${p.id}`}>Position board</a></p>
+          <p className="eyebrow"><a href="#/applications">Applications</a></p>
           <h1>{p.company}</h1>
           <p>{[p.title, p.location].filter(Boolean).join(" · ")}</p>
         </div>
@@ -32,6 +33,7 @@ export function Position({ id, rest, go }: { id: string; rest: string[]; go: (pa
           onChange={(status) => act("status", async () => position.set(await api("PATCH", `/api/positions/${p.id}`, { status })))}
         />
       </header>
+      <PathLine position={p} />
       <nav className="tabs" aria-label="Steps for this position">
         {TABS.map(([name, step, label]) => {
           const state = p.steps[step];
@@ -48,6 +50,32 @@ export function Position({ id, rest, go }: { id: string; rest: string[]; go: (pa
       {tab === "submit" && <Submit position={p} set={position.set} go={go} />}
       {tab === "practice" && <Practice position={p} set={position.set} reload={position.reload} roundId={rest[1]} questionId={rest[2]} go={go} />}
     </section>
+  );
+}
+
+const PATH_WORDS = { done: "done", now: "now", todo: "to do", ended: "ended", skipped: "skipped" } as const;
+
+/** The whole path of the job in one line, with state in words so color is never the only sign. */
+function PathLine({ position }: { position: PositionDetail }) {
+  const applied = wasApplied({ status: position.status, history: position.statusEvents.map((event) => event.status), sent: position.submissions.length > 0, results: position.rounds.filter((round) => round.result).length });
+  const at = place(position.status, position.rounds, position.atRound);
+  // The path and the practice link share one rule: a job not applied for is at no round.
+  const current = applied && at.at !== null ? position.rounds[at.at] : undefined;
+  return (
+    <div className="path-line">
+      <ol className="path" aria-label="Path from match to offer" tabIndex={0}>
+        {path(position, applied).map((step, index) => (
+          <li key={index} className={`path-${step.state}`}>
+            {step.name}<small>{PATH_WORDS[step.state]}</small>
+          </li>
+        ))}
+      </ol>
+      <p className="row small">
+        <a href={`#/companies/${position.companyId}`}>{position.company} page</a>
+        {current && <a href={`#/position/${position.id}/practice/${current.id}`}>Practice {current.name}</a>}
+        {at.stageNotSet && <span className="muted">Stage not set. Pick the round on Applications.</span>}
+      </p>
+    </div>
   );
 }
 

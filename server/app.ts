@@ -28,8 +28,8 @@ import { draftCriteria, saveCriteria, saveReview, type Assessment } from "./matc
 import { assertPdf, readResumePdf, undrawable } from "./pdf.ts";
 import { checkStage } from "./rounds.ts";
 import {
-  addRound, board, linkQuestion, markInterested, orderRounds, positionDetail, positionRow, readCriteria, removePosition, removeRound,
-  saveAsCompanyProcess, saveNote, setPracticed, setResult, unlinkQuestion, updatePosition, updateRound,
+  addRound, applications, assertCurrent, board, heardBack, linkQuestion, markInterested, orderRounds, positionDetail, positionRow, readCriteria, removePosition, removeRound,
+  saveAsCompanyProcess, saveNote, setPracticed, setResult, setStage, undoMove, unlinkQuestion, updatePosition, updateRound,
 } from "./positions.ts";
 import {
   addQuestion, listQuestions, questionDetail, readDiagram, removeQuestion, saveAnswer, saveDiagram, updateQuestion, type QuestionInput,
@@ -119,9 +119,33 @@ export function createApp(workspace: Workspace, client = new PublicClient()): Se
 
   // Board and positions
   router.on("GET /api/board", () => board(workspace.db));
+  router.on("GET /api/applications", () => applications(workspace.db));
+  /** A move made from the Applications page carries the revision it was made from. */
+  const expectedOf = (body: Record<string, unknown>) => (body.expected === undefined ? undefined : line(body.expected));
+  router.on("POST /api/positions/:id/heard-back", async ({ params, bytes }) => {
+    const text = (await bytes(1024)).toString("utf8");
+    assertCurrent(workspace.db, params.id!, text === "" ? undefined : field(text, "expected"));
+    heardBack(workspace.db, params.id!);
+    return positionDetail(workspace.db, params.id!);
+  });
+  router.on("POST /api/positions/:id/undo", async ({ params, json }) => {
+    const body = await json();
+    undoMove(workspace.db, params.id!, {
+      status: line(body.status), expected: line(body.expected),
+      atRound: body.atRound === null ? null : line(body.atRound), roundId: body.roundId === null ? null : line(body.roundId),
+    });
+    return positionDetail(workspace.db, params.id!);
+  });
+  router.on("PUT /api/positions/:id/stage", async ({ params, json }) => {
+    const body = await json();
+    assertCurrent(workspace.db, params.id!, expectedOf(body));
+    setStage(workspace.db, params.id!, body.roundId === null ? null : line(body.roundId));
+    return positionDetail(workspace.db, params.id!);
+  });
   router.on("GET /api/positions/:id", ({ params }) => positionDetail(workspace.db, params.id!));
   router.on("PATCH /api/positions/:id", async ({ params, json }) => {
     const body = await json();
+    assertCurrent(workspace.db, params.id!, expectedOf(body));
     updatePosition(workspace.db, params.id!, {
       ...(body.title !== undefined && { title: line(body.title) }),
       ...(body.role !== undefined && { role: line(body.role) }),
@@ -154,6 +178,7 @@ export function createApp(workspace: Workspace, client = new PublicClient()): Se
   });
   router.on("PUT /api/rounds/:id/result", async ({ params, json }) => {
     const body = await json();
+    assertCurrent(workspace.db, positionOfRound(params.id!), expectedOf(body));
     const result = body.result === null ? null : line(body.result);
     if (result !== null && result !== "passed" && result !== "ended") throw new AppError(400, "Record the round as passed or ended.");
     const status = body.status === undefined ? undefined : line(body.status);
