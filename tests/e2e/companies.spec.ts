@@ -636,25 +636,41 @@ test("a long profile name wraps inside the phone menu rail instead of being clip
 test("Delete company and Remove role say when a position is a target of the saved goal", async ({ page, t }) => {
   const app = await startApp(t);
   const day = (n: number) => new Date(Date.now() + n * 86_400_000).toLocaleDateString("sv-SE");
+  const QUESTION = "design-webhook-delivery";
   const { id } = await app.api("POST", "/api/companies", { name: "Northwind" });
   await app.api("POST", `/api/companies/${id}/roles`, { name: "Backend Engineer" });
   await app.api("POST", `/api/companies/${id}/roles`, { name: "Product Designer" });
+  await app.api("PUT", `/api/companies/${id}/questions/${QUESTION}`);
+  await app.api("PUT", `/api/companies/${id}/questions/${QUESTION}/note`, { body: "Ask about the retry budget" });
   await app.api("PUT", "/api/goal", { offerBy: day(60), startBy: day(90), targets: [{ company: "Northwind", role: "Backend Engineer" }] });
 
   await page.goto(`${app.base}/#/companies/${id}`);
-  await page.getByRole("button", { name: "Remove role" }).first().click();
-  await expect(page.getByRole("group").first()).toContainText("It is also a target of your goal, so this removes that target.");
-  await page.getByRole("button", { name: "Keep" }).click();
-  await page.getByRole("button", { name: "Remove role" }).last().click();
-  await expect(page.getByRole("group").first()).toContainText("If it became a target of your goal in another window");
-  await expect(page.getByRole("group").first()).not.toContainText("It is also a target");
-  await page.getByRole("button", { name: "Keep" }).click();
-  await page.getByRole("button", { name: "Delete company" }).click();
-  await expect(page.getByRole("group").first()).toContainText("It also removes its positions from your goal.");
-  await page.getByRole("button", { name: "Keep" }).click();
+  // Each role's process panel starts closed and only an open panel shows its Remove role button.
+  const panel = (role: string) => page.locator("details", { has: page.locator("summary", { hasText: role }) });
+  const confirmation = (role: string) => panel(role).getByRole("group");
+  const asking = async (role: string) => {
+    await panel(role).locator("summary").click();
+    await panel(role).getByRole("button", { name: "Remove role" }).click();
+  };
 
-  await page.getByRole("button", { name: "Remove role" }).first().click();
-  await page.getByRole("group").getByRole("button", { name: "Remove role" }).click();
-  await expect(page.getByRole("button", { name: "Remove role" })).toHaveCount(1);
+  await asking("Backend Engineer");
+  await expect(confirmation("Backend Engineer")).toContainText("It is also a target of your goal, so this removes that target.");
+  await confirmation("Backend Engineer").getByRole("button", { name: "Keep" }).click();
+
+  await asking("Product Designer");
+  await expect(confirmation("Product Designer")).toContainText("If it became a target of your goal in another window");
+  await expect(confirmation("Product Designer")).not.toContainText("It is also a target");
+  await confirmation("Product Designer").getByRole("button", { name: "Keep" }).click();
+
+  await page.getByRole("button", { name: "Delete company" }).click();
+  await expect(page.getByRole("group", { name: /^This deletes the culture text/ })).toContainText("It also removes its positions from your goal.");
+  await page.getByRole("group", { name: /^This deletes the culture text/ }).getByRole("button", { name: "Keep" }).click();
+
+  await confirmation("Backend Engineer").getByRole("button", { name: "Remove role" }).click();
+  await expect(panel("Backend Engineer")).toHaveCount(0);
   expect((await app.api<{ goal: { targets: unknown[] } }>("GET", "/api/goal")).goal.targets).toEqual([]);
+  const company = await app.api<CompanyDetail>("GET", `/api/companies/${id}`);
+  expect(company.name).toBe("Northwind");
+  expect(company.roles.map((r) => r.name)).toEqual(["Product Designer"]);
+  expect(company.questions.map((q) => [q.id, q.note])).toEqual([[QUESTION, "Ask about the retry budget"]]);
 });
