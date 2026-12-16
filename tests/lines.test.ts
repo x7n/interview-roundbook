@@ -103,3 +103,10 @@ test("an older text with trailing spaces compares equal once saved text is clean
   assert.equal(cleaned("# Sam  \n## Skills \nGo "), "# Sam\n## Skills\nGo");
   assert.equal(cleaned(RESUME), RESUME.trimEnd());
 });
+
+test("a title typed after the untitled marker, or a reworded flagged line, is saved without the marker", () => {
+  assert.equal(cleaned("# Sam\n\n## Experience\n### \u200bAcme | 2020\n- Built it"), "# Sam\n\n## Experience\n### Acme | 2020\n- Built it");
+  assert.equal(cleaned("# Sam\n\n## Experience\n### \u200b\n- Built it").includes("\u200b"), true);
+  assert.equal(cleaned("# Sam\n\n## Skills\n\u200bGo and Rust"), "# Sam\n\n## Skills\nGo and Rust");
+  assert.equal(cleaned("# Sam\n\n## Skills\n\u200b# Not a name"), "# Sam\n\n## Skills\n\u200b# Not a name");
+});

@@ -456,3 +456,20 @@ test("a late upload reaches the editor that was reopened, and an untitled marker
   expect(saved).toBe(RESUME.trimEnd().replace("Senior Engineer", "Staff Engineer"));
   expect(saved).not.toContain("\u200b");
 });
+
+test("a title typed in As text after an untitled job's marker is saved without the marker", async ({ page, t }) => {
+  const app = await startApp(t);
+  await generalResume(app);
+  await page.goto(`${app.base}/#/resume`);
+  await page.getByRole("button", { name: "Add job to Experience" }).click();
+  await page.getByRole("textbox", { name: "Bullet under this job" }).fill("Orphan");
+  await page.getByRole("button", { name: "As text" }).click();
+  const text = page.getByLabel("Résumé text");
+  await text.fill((await text.inputValue()).replace("### \u200b", "### \u200bStaff Engineer, Acme | 2026"));
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await save(page, 2).click();
+  await expect(page.getByRole("heading", { name: "General v2" })).toBeVisible();
+  const saved = await bodyOf(page, app.base, 2);
+  expect(saved).toContain("### Staff Engineer, Acme | 2026\n- Orphan");
+  expect(saved).not.toContain("\u200b");
+});

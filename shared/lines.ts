@@ -78,7 +78,9 @@ export function ambiguous(lines: Line[]): number[] {
 
 /** The text of a draft. Placeholders are left out, and the draft markers are put where a line needs one. */
 export function textOf(lines: Line[]): string {
-  return formatLines(lines.flatMap((line, index) => {
+  return formatLines(lines.flatMap((read, index) => {
+    // A line read with a marker is written again from its fields, so a marker the person has made unneeded is not kept.
+    const line = read.raw?.includes(UNTITLED) && read.kind !== "bullet" ? { ...read, raw: undefined } : read;
     const heading = HEADINGS.includes(line.kind) && isEmpty(line);
     if (!heading) {
       if (line.raw === undefined && isEmpty(line)) return [];
