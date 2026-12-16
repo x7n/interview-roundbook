@@ -145,10 +145,11 @@ export function companyDetail(db: DatabaseSync, id: string): CompanyDetail {
     })),
   }));
   const placed = new Set(processes.flatMap((p) => p.rounds.flatMap((r) => r.questions.map((q) => q.id))));
+  const targeted = new Set(all<{ role_id: string }>(db, "SELECT role_id FROM goal_targets").map((t) => t.role_id));
   const companyRoles: CompanyRole[] = roles.map((role) => {
     const mine = processes.find((p) => p.id === role.process_id)!;
     return {
-      id: role.id, name: role.name, processId: role.process_id,
+      id: role.id, name: role.name, processId: role.process_id, inGoal: targeted.has(role.id),
       sameRoundsAs: roles
         .filter((other) => other.id !== role.id && other.process_id !== role.process_id)
         .filter((other) => sameRounds(mine.rounds, processes.find((p) => p.id === other.process_id)!.rounds))

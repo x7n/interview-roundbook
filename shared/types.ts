@@ -119,6 +119,8 @@ export interface CompanyRole {
   processId: string;
   /** Other roles with the same rounds in the same order but a process of their own. They could share one. */
   sameRoundsAs: string[];
+  /** The role is a target of the saved goal, so removing it removes that target. */
+  inGoal: boolean;
 }
 
 export interface CompanySummary {
@@ -356,4 +358,42 @@ export interface Workspace {
   catalogCount: number;
   privateQuestions: number;
   lastSearch: SearchQuery | null;
+}
+
+export const GOAL_STEPS = ["research", "apply", "practice", "interview", "offer", "start"] as const;
+export type GoalStep = (typeof GOAL_STEPS)[number];
+
+export interface GoalDate {
+  /** Year-month-day. */
+  date: string;
+  /** false while the date is still a suggestion that moves with the offer date. */
+  edited: boolean;
+}
+
+export interface GoalTarget {
+  roleId: string;
+  companyId: string;
+  company: string;
+  role: string;
+}
+
+export interface GoalOwnStep {
+  id: string;
+  text: string;
+  step: GoalStep;
+  due: string;
+  doneOn: string | null;
+}
+
+/** The one saved job goal. Counts for each step are read from the pages they come from, never saved here. */
+export interface GoalDetail {
+  setOn: string;
+  offerBy: string;
+  startBy: string;
+  reachedOn: string | null;
+  /** Research to Interview are the four step dates; Offer and Start are the two goal dates. */
+  dates: Record<GoalStep, GoalDate>;
+  /** In the order they were added. */
+  targets: GoalTarget[];
+  ownSteps: GoalOwnStep[];
 }
