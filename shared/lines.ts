@@ -17,6 +17,14 @@ export interface Line {
 const HEADINGS: LineKind[] = ["name", "section", "entry"];
 
 /**
+ * An untitled job or section that has text under it is written with this as its title. The line is then still a heading
+ * to the preview and the PDF, so the text under it stays with it, and the draft still knows it needs a title after the
+ * editor is closed and opened again. It is never saved, and is read back as an empty title.
+ */
+export const UNTITLED = "\u200b";
+const plain = (text: string): string => text.replaceAll(UNTITLED, "");
+
+/**
  * Text is read without trimming its end, so a space typed at the end of a box is still there on the next draw.
  * Only a line's first marker and the one space after it are dropped.
  */
@@ -30,10 +38,10 @@ export function parseLines(body: string): Line[] {
     if (line.startsWith("### ")) {
       const [text = "", ...aside] = after(raw, 3).split(" | ");
       inHeader = false;
-      return { kind: "entry", text, aside: aside.join(" | "), raw };
+      return { kind: "entry", text: plain(text), aside: plain(aside.join(" | ")), raw };
     }
-    if (line.startsWith("## ")) { inHeader = false; return { kind: "section", text: after(raw, 2), aside: "", raw }; }
-    if (line.startsWith("# ")) { inHeader = true; return { kind: "name", text: after(raw, 1), aside: "", raw }; }
+    if (line.startsWith("## ")) { inHeader = false; return { kind: "section", text: plain(after(raw, 2)), aside: "", raw }; }
+    if (line.startsWith("# ")) { inHeader = true; return { kind: "name", text: plain(after(raw, 1)), aside: "", raw }; }
     if (line === "-" || /^[-•*] /.test(line)) { inHeader = false; return { kind: "bullet", text: after(raw, 1), aside: "", raw }; }
     return { kind: inHeader ? "contact" : "text", text: raw.trimStart(), aside: "", raw };
   });
@@ -57,14 +65,23 @@ export const isEmpty = (line: Line): boolean => line.kind !== "blank" && line.te
 const carries = (lines: Line[], heading: number): boolean =>
   lines.slice(heading + 1, groupEnd(lines, heading) + 1).some((line) => line.kind !== "blank" && !isEmpty(line));
 
-/** Headings a person left without a title while lines under them hold text; dropping one would hand those lines to the group before it. */
+/** Headings without a title that have text under them; dropping one would hand those lines to the group before it. */
 export function unnamed(lines: Line[]): number[] {
-  return lines.flatMap((line, index) => (HEADINGS.includes(line.kind) && line.raw === undefined && isEmpty(line) && carries(lines, index) ? [index] : []));
+  return lines.flatMap((line, index) => (HEADINGS.includes(line.kind) && isEmpty(line) && carries(lines, index) ? [index] : []));
 }
 
-/** The text of a draft. Placeholders are left out, except an untitled heading that has text under it, which is kept as its bare mark. */
+/** Plain-text lines whose text starts with a mark that would read back as a name, heading or bullet. */
+export function ambiguous(lines: Line[]): number[] {
+  return lines.flatMap((line, index) => (line.raw === undefined && (line.kind === "text" || line.kind === "contact") && line.text.trim() !== "" && !["text", "contact"].includes(parseLines(line.text)[0]!.kind) ? [index] : []));
+}
+
+/** The text of a draft. Placeholders are left out, and an untitled heading that has text under it is kept, as UNTITLED. */
 export function textOf(lines: Line[]): string {
-  return formatLines(lines.filter((line, index) => line.raw !== undefined || !isEmpty(line) || (HEADINGS.includes(line.kind) && carries(lines, index))));
+  return formatLines(lines.flatMap((line, index) => {
+    const heading = HEADINGS.includes(line.kind) && isEmpty(line);
+    if (!heading) return line.raw !== undefined || !isEmpty(line) ? [line] : [];
+    return carries(lines, index) ? [line.raw !== undefined ? line : { ...line, text: UNTITLED }] : [];
+  }));
 }
 
 /** What a version is saved as: the same text with the ends of its lines trimmed. */

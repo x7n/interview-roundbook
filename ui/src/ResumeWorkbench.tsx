@@ -1,8 +1,8 @@
-import { useRef, useState } from "react";
-import { cleaned } from "../../shared/lines.ts";
+import { useState } from "react";
+import { cleaned, parseLines, unnamed } from "../../shared/lines.ts";
 import type { Resume, ResumeVersionSummary, SentTo } from "../../shared/types.ts";
 import { api, sendPdf, useApi } from "./api.ts";
-import { Assistant, useDraft } from "./ResumeEditor.tsx";
+import { Assistant, peekDraft, useDraft } from "./ResumeEditor.tsx";
 import { ResumeLines } from "./ResumeLines.tsx";
 import { ImportNotes, useGlyphCheck, type Imported } from "./resumeImport.tsx";
 import { Button, ConfirmButton, day, Failed, Field, ResumeSheet, Segmented, useAction, useNotify } from "./ui.tsx";
@@ -37,9 +37,7 @@ function Loaded({ resume, version, latest, latestText, shownText, sentTo, reload
   const [note, setNote] = useState("");
   const [assist, setAssist] = useState(false);
   const [waiting, setWaiting] = useState<File | null>(null);
-  const [untitled, setUntitled] = useState(false);
-  const live = useRef(draft.value);
-  live.current = draft.value;
+  const [confusing, setConfusing] = useState(false);
   const { busy, act } = useAction();
   const notify = useNotify();
   const origin = origins.get(key) ?? { parentId: null, file: null };
@@ -51,7 +49,12 @@ function Loaded({ resume, version, latest, latestText, shownText, sentTo, reload
   const started = origins.has(key);
   const editable = isLatest && (unsaved || started || (resume.kind === "general" && latest.submissions === 0));
   const next = latest.number + 1;
-  const changed = unsaved && (draft.dirty ? cleaned(draft.value) !== cleaned(latestText) : origin.file !== null);
+  // A pending original is saved with the version whatever the text says, so it makes the draft savable by itself.
+  const changed = origin.file !== null || cleaned(draft.value) !== cleaned(latestText);
+  const untitled = unnamed(parseLines(draft.value)).length > 0;
+  // A request outlives the screen that sent it, so what it may change is judged against the shared draft, not this one.
+  const shared = () => peekDraft(key) ?? latestText;
+  const here = () => window.location.hash === "#/resume" || window.location.hash.startsWith(`#/resume/${version.id}`);
 
   const forget = () => { origins.delete(key); draft.clear(); redraw((n) => n + 1); };
   const startFrom = () => {
@@ -62,27 +65,32 @@ function Loaded({ resume, version, latest, latestText, shownText, sentTo, reload
   };
   const importFile = (file: File) =>
     act("import", async () => {
+      const [text, from] = [shared(), origins.get(key)];
       const result = await sendPdf<Imported>("/api/resumes/import", file);
+      // Edits or another start made meanwhile, here or on another version, keep the draft they made.
+      if (shared() !== text || origins.get(key) !== from) {
+        notify(`${file.name} was read, but you changed the draft meanwhile, so it was not applied. Upload it again.`, "error");
+        return;
+      }
       origins.set(key, { parentId: latest.id, file: result });
       if (result.kind === "markdown") glyphs.seed(result.text, result.missing);
       draft.set(result.text);
       setWaiting(null);
       redraw((n) => n + 1);
-      if (!isLatest) go(`/resume/${latest.id}`);
+      if (!isLatest && here()) go(`/resume/${latest.id}`);
     });
   const chosen = (file: File) => (unsaved ? setWaiting(file) : void importFile(file));
   const save = () =>
     act("save", async () => {
-      const saving = draft.value;
+      const [saving, from] = [shared(), origins.get(key)];
       const { versionId } = await api("POST", `/api/resumes/${resume.id}/versions`, {
-        body: cleaned(saving), parentId: origin.parentId ?? latest.id, fileId: origin.file?.fileId,
-        note: note || (origin.file ? `Imported from ${origin.file.name}` : ""),
+        body: cleaned(saving), parentId: from?.parentId ?? latest.id, fileId: from?.file?.fileId,
+        note: note || (from?.file ? `Imported from ${from.file.name}` : ""),
       });
-      // Anything typed while the request was out is a draft of the version after this one.
-      origins.delete(key);
-      if (live.current === saving) { draft.clear(); setNote(""); }
+      // Anything drafted since, here or on another version, is a draft of the version after this one.
+      if (shared() === saving && origins.get(key) === from) { origins.delete(key); draft.clear(); setNote(""); }
       await reload();
-      go(`/resume/${versionId}`);
+      if (here()) go(`/resume/${versionId}`);
       notify(`Saved as ${resume.name} v${next}. ${version.label} is unchanged.`);
     });
 
@@ -129,12 +137,17 @@ function Loaded({ resume, version, latest, latestText, shownText, sentTo, reload
         {replacing}
         {unsaved && <p className="muted small" role="status">{origin.parentId && origin.parentId !== latest.id ? "A draft that started from an earlier version." : "Unsaved edits."} Saving makes version {next}; {latest.label} stays as it is.</p>}
         <ImportNotes imported={origin.file} glyphs={glyphs} body={draft.value} />
+        {untitled && (
+          <p className="warning" role="alert">
+            A job or section has text under it but no title. Give it one before saving, or remove it. Without one, its lines would read as part of the one before.
+          </p>
+        )}
         {mode === "lines"
-          ? <ResumeLines value={draft.value} onChange={draft.set} onBlocked={setUntitled} />
+          ? <ResumeLines value={draft.value} onChange={draft.set} onBlocked={setConfusing} />
           : <Field label="Résumé text" hint="# name, ## section, ### title | dates, - bullet, **bold**">{(id) => <textarea id={id} className="mono" spellCheck value={draft.value} onChange={(event) => draft.set(event.target.value)} />}</Field>}
         <div className="save-bar">
           <Field label="What changed" className="grow">{(id) => <input id={id} value={note} placeholder="Added the billing project" onChange={(event) => setNote(event.target.value)} />}</Field>
-          <Button tone="primary" disabled={!!busy || !changed || glyphs.blocked || untitled} onClick={save}>{busy === "save" ? "Saving…" : `Save as version ${next}`}</Button>
+          <Button tone="primary" disabled={!!busy || !changed || glyphs.blocked || untitled || confusing} onClick={save}>{busy === "save" ? "Saving…" : `Save as version ${next}`}</Button>
           {(unsaved || started) && <Button tone="quiet" onClick={forget}>Discard edits</Button>}
         </div>
       </fieldset>

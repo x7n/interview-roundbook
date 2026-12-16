@@ -6,6 +6,9 @@ import { Button, Dialog, Empty, Field, ResumeSheet, Select, useAction, useNotify
 /** Unsaved text survives moving between screens, until it is saved as a version or discarded. */
 const drafts = new Map<string, string>();
 
+/** The draft as it stands now, whichever screen holds it. */
+export const peekDraft = (key: string): string | undefined => drafts.get(key);
+
 export function useDraft(key: string, saved: string) {
   const [, redraw] = useState(0);
   const value = drafts.get(key) ?? saved;

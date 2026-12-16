@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { blankLine, groupEnd, insertAfter, isEmpty, parseLines, removeLines, replaceLine, textOf, unnamed, type Line } from "../../shared/lines.ts";
+import { ambiguous, blankLine, groupEnd, insertAfter, isEmpty, parseLines, removeLines, replaceLine, textOf, type Line } from "../../shared/lines.ts";
 import { Button, ConfirmButton } from "./ui.tsx";
 
 type Field = "main" | "aside";
@@ -8,7 +8,8 @@ interface Place { line: number; field: Field; end?: boolean }
 /**
  * A résumé shown as one box per line, each edited where it stands. Enter adds a line, and Backspace in an empty one
  * removes it. The lines live here, so a line the person has not filled in yet keeps its place and kind; only the
- * text they have written goes to `onChange`. `onBlocked` is true while a job or section has text but no title.
+ * text they have written goes to `onChange`. `onBlocked` is true while a text row starts with a mark that would read
+ * back as a name, heading or bullet.
  */
 export function ResumeLines({ value, onChange, onBlocked }: { value: string; onChange: (next: string) => void; onBlocked: (blocked: boolean) => void }) {
   const [lines, setLines] = useState(() => parseLines(value));
@@ -29,8 +30,8 @@ export function ResumeLines({ value, onChange, onBlocked }: { value: string; onC
     box?.focus();
     if (box && target.end) box.setSelectionRange(box.value.length, box.value.length);
   });
-  const missing = unnamed(lines);
-  const blocked = missing.length > 0;
+  const confusing = ambiguous(lines);
+  const blocked = confusing.length > 0;
   useEffect(() => {
     onBlocked(blocked);
     return () => onBlocked(false);
@@ -65,12 +66,7 @@ export function ResumeLines({ value, onChange, onBlocked }: { value: string; onC
     const field = (event.target as HTMLElement).dataset.field as Field;
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      if (line.kind === "bullet") add(index, "bullet");
-      else if (line.kind === "text" || line.kind === "contact") add(index, line.kind);
-      else if (line.kind === "name") add(index, "contact");
-      else if (line.kind === "section") add(index, "bullet");
-      else if (field === "main") root.current?.querySelector<HTMLInputElement>(`[data-line="${index}"][data-field="aside"]`)?.focus();
-      else add(index, "bullet");
+      add(index, "bullet");
     } else if (event.key === "Backspace") {
       if (field !== "main" || line.kind === "name" || !isEmpty(line) || event.currentTarget.value !== "") return;
       event.preventDefault();
@@ -120,7 +116,7 @@ export function ResumeLines({ value, onChange, onBlocked }: { value: string; onC
     <div className="lines" ref={root}>
       {blocked && (
         <p className="warning" role="alert">
-          Give {missing.length === 1 ? "the untitled job or section" : "each untitled job or section"} a title before saving, or remove {missing.length === 1 ? "it" : "them"}. Without one, its lines would read as part of the one before.
+          A text line starts with a mark Roundbook reads as a name, heading or bullet. Reword it before saving, or it would be read as one.
         </p>
       )}
       {rows}

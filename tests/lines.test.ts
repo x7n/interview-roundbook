@@ -2,7 +2,7 @@
 // reads as it was, and what a person adds and leaves empty is never saved.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { blankLine, cleaned, formatLines, groupEnd, insertAfter, parseLines, removeLines, replaceLine, textOf, unnamed } from "../shared/lines.ts";
+import { ambiguous, blankLine, cleaned, UNTITLED, formatLines, groupEnd, insertAfter, parseLines, removeLines, replaceLine, textOf, unnamed } from "../shared/lines.ts";
 import { parseResume } from "../shared/resume.ts";
 import { RESUME } from "./support.ts";
 
@@ -60,11 +60,24 @@ test("lines added and never filled in stay out of the text until they hold somet
   assert.deepEqual(unnamed(lines), []);
 });
 
-test("a job or section left without a title, with text under it, is kept as its bare mark and reported", () => {
+test("an untitled job holding text is written with an invisible title, so it stays a job and is still reported after a reread", () => {
   let lines = parseLines("# Sam Lee\n\n## Experience\n### One | 2020\n- a");
   lines = insertAfter(lines, groupEnd(lines, 2), [blankLine("entry"), { ...blankLine("bullet"), text: "Orphan text." }]);
   assert.deepEqual(unnamed(lines), [5]);
-  assert.equal(textOf(lines), "# Sam Lee\n\n## Experience\n### One | 2020\n- a\n### \n- Orphan text.");
+  const text = textOf(lines);
+  assert.equal(text, `# Sam Lee\n\n## Experience\n### One | 2020\n- a\n### ${UNTITLED}\n- Orphan text.`);
+  assert.deepEqual(parseResume(text).map((block) => block.kind), ["name", "section", "entry", "bullet", "entry", "bullet"]);
+  const reread = parseLines(text);
+  assert.deepEqual(unnamed(reread), [5]);
+  assert.equal(reread[5]!.text, "");
+  assert.equal(textOf(reread), text);
+  assert.equal(textOf(removeLines(reread, 6)), "# Sam Lee\n\n## Experience\n### One | 2020\n- a");
+});
+
+test("a plain-text line that starts with a heading, name or bullet mark is reported", () => {
+  const lines = replaceLine(parseLines("# Sam Lee\n\n## Notes\nGo"), 3, { text: "# Not a name" });
+  assert.deepEqual(ambiguous(lines), [3]);
+  assert.deepEqual(ambiguous(replaceLine(lines, 3, { text: "Not a #name" })), []);
 });
 
 test("lines are read the way the PDF reads them: a bare mark is text, and existing text is never dropped", () => {
