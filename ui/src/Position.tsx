@@ -57,12 +57,14 @@ const PATH_WORDS = { done: "done", now: "now", todo: "to do", ended: "ended", sk
 
 /** The whole path of the job in one line, with state in words so color is never the only sign. */
 function PathLine({ position }: { position: PositionDetail }) {
+  const applied = wasApplied({ status: position.status, history: position.statusEvents.map((event) => event.status), sent: position.submissions.length > 0, results: position.rounds.filter((round) => round.result).length });
   const at = place(position.status, position.rounds, position.atRound);
-  const current = at.at !== null ? position.rounds[at.at] : undefined;
+  // The path and the practice link share one rule: a job not applied for is at no round.
+  const current = applied && at.at !== null ? position.rounds[at.at] : undefined;
   return (
     <div className="path-line">
       <ol className="path" aria-label="Path from match to offer" tabIndex={0}>
-        {path(position, wasApplied({ status: position.status, history: position.statusEvents.map((event) => event.status), sent: position.submissions.length > 0, results: position.rounds.filter((round) => round.result).length })).map((step, index) => (
+        {path(position, applied).map((step, index) => (
           <li key={index} className={`path-${step.state}`}>
             {step.name}<small>{PATH_WORDS[step.state]}</small>
           </li>

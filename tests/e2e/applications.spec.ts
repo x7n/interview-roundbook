@@ -85,15 +85,15 @@ test("a job goes from Interested to Offer and another ends at a round, with ever
   await agree(page);
 
   // The final pass leaves the choice of outcome to the person, and undoing it puts the last round back as it was.
-  await page.getByRole("button", { name: "Collaboration: 1 there now" }).click();
+  await page.getByRole("button", { name: "Behavioral: 1 there now" }).click();
   await job(page, "Alder Labs").getByRole("button", { name: "Passed", exact: true }).click();
-  for (const outcome of ["Offer", "Rejected", "Withdrawn"]) await expect(job(page, "Alder Labs").getByRole("button", { name: outcome, exact: true })).toBeVisible();
-  // The choices also stay in the move bar when the list changes under them.
-  await expect(page.getByRole("status").getByRole("button", { name: "Offer", exact: true })).toBeVisible();
+  // Alder leaves that list at once, so the choices live in the move bar.
+  await expect(job(page, "Alder Labs")).toHaveCount(0);
+  for (const outcome of ["Offer", "Rejected", "Withdrawn"]) await expect(page.getByRole("status").getByRole("button", { name: outcome, exact: true })).toBeVisible();
   await expect(counts(page)).toHaveText(["2", "1", "2", "0"]);
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(job(page, "Alder Labs").getByRole("button", { name: "Passed", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Collaboration: 1 there now" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Behavioral: 1 there now" })).toBeVisible();
   await expect.poll(async () => (await app.api<PositionDetail>("GET", `/api/positions/${alder.id}`)).rounds.map((x) => x.result)).toEqual(["passed", "passed", null]);
   await job(page, "Alder Labs").getByRole("button", { name: "Passed", exact: true }).click();
 
@@ -117,6 +117,8 @@ test("a job goes from Interested to Offer and another ends at a round, with ever
   await expect(counts(page)).toHaveText(["2", "2", "0", "1"]);
   await expect(job(page, "Finch Works")).toHaveCount(0);
   await expect(page.getByRole("status").filter({ hasText: "Finch Works" })).toBeVisible();
+  for (const outcome of ["Rejected", "Withdrawn"]) await expect(page.getByRole("status").getByRole("button", { name: outcome, exact: true })).toBeVisible();
+  await expect(page.getByRole("status").getByRole("button", { name: "Offer", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(counts(page)).toHaveText(["2", "2", "1", "1"]);
   await expect.poll(async () => {

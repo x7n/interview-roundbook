@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { path, place, tally, wasApplied } from "../shared/applications.ts";
 import type { Applications, ApplicationJob, PositionDetail } from "../shared/types.ts";
 import { generalResume, position, startApp, type App } from "./support.ts";
+import { run, touchPosition } from "../server/db.ts";
 
 const load = (app: App) => app.api<Applications>("GET", "/api/applications");
 const detail = (app: App, id: string) => app.api<PositionDetail>("GET", `/api/positions/${id}`);
@@ -150,10 +151,19 @@ test("a move made from an out-of-date row is refused and changes nothing", async
   await assert.rejects(app.api("PUT", `/api/positions/${job.id}/stage`, { roundId: job.rounds[1]!.id, expected: stale }), { status: 409 });
   const after = await detail(app, job.id);
   assert.deepEqual([after.status, after.rounds.map((r) => r.result)], ["Interviewing", ["passed", null, null]]);
-  // Two writes in the same millisecond still give different revisions.
-  const a = await result(app, job.rounds[1]!.id, { result: "passed" });
-  const b = await result(app, job.rounds[1]!.id, { result: "ended" });
-  assert.notEqual(a.updatedAt, b.updatedAt);
+});
+
+test("a job's revision never repeats, even when the clock has not moved past the last write", async (t) => {
+  const app = await startApp(t);
+  const job = await position(app, { company: "Alder Labs", title: "Backend Engineer" });
+  // A revision in the future stands in for a clock that has not advanced since the last write.
+  const ahead = new Date(Date.now() + 60_000).toISOString();
+  run(app.workspace.db, "UPDATE positions SET updated_at = ? WHERE id = ?", ahead, job.id);
+  touchPosition(app.workspace.db, job.id);
+  const first = (await detail(app, job.id)).updatedAt;
+  touchPosition(app.workspace.db, job.id);
+  const second = (await detail(app, job.id)).updatedAt;
+  assert.deepEqual([first, second], [new Date(Date.parse(ahead) + 1).toISOString(), new Date(Date.parse(ahead) + 2).toISOString()]);
 });
 
 test("a job still waiting for an answer can be Rejected or Withdrawn without crediting a round", async (t) => {
