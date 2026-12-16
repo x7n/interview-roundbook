@@ -632,3 +632,29 @@ test("a long profile name wraps inside the phone menu rail instead of being clip
   expect(rail.clipped, "menu parts wider than their box").toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 });
+
+test("Delete company and Remove role say when a position is a target of the saved goal", async ({ page, t }) => {
+  const app = await startApp(t);
+  const day = (n: number) => new Date(Date.now() + n * 86_400_000).toLocaleDateString("sv-SE");
+  const { id } = await app.api("POST", "/api/companies", { name: "Northwind" });
+  await app.api("POST", `/api/companies/${id}/roles`, { name: "Backend Engineer" });
+  await app.api("POST", `/api/companies/${id}/roles`, { name: "Product Designer" });
+  await app.api("PUT", "/api/goal", { offerBy: day(60), startBy: day(90), targets: [{ company: "Northwind", role: "Backend Engineer" }] });
+
+  await page.goto(`${app.base}/#/companies/${id}`);
+  await page.getByRole("button", { name: "Remove role" }).first().click();
+  await expect(page.getByRole("group").first()).toContainText("It is also a target of your goal, so this removes that target.");
+  await page.getByRole("button", { name: "Keep" }).click();
+  await page.getByRole("button", { name: "Remove role" }).last().click();
+  await expect(page.getByRole("group").first()).toContainText("If it became a target of your goal in another window");
+  await expect(page.getByRole("group").first()).not.toContainText("It is also a target");
+  await page.getByRole("button", { name: "Keep" }).click();
+  await page.getByRole("button", { name: "Delete company" }).click();
+  await expect(page.getByRole("group").first()).toContainText("It also removes its positions from your goal.");
+  await page.getByRole("button", { name: "Keep" }).click();
+
+  await page.getByRole("button", { name: "Remove role" }).first().click();
+  await page.getByRole("group").getByRole("button", { name: "Remove role" }).click();
+  await expect(page.getByRole("button", { name: "Remove role" })).toHaveCount(1);
+  expect((await app.api<{ goal: { targets: unknown[] } }>("GET", "/api/goal")).goal.targets).toEqual([]);
+});

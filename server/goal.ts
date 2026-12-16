@@ -94,7 +94,8 @@ function findCompany(db: DatabaseSync, name: string): string {
 
 /**
  * Saves the goal and its targets in one step. A goal already reached is replaced
- * only when the request says so, so an edit made before it was reached cannot erase it.
+ * only when the request says so, so an edit made before it was reached cannot erase it,
+ * and a request to start a new goal never edits one that is open.
  * A target kept by role id is never looked up by name again; a company or role named
  * for the first time is added with the company pages' own rules, or reused when listed.
  */
@@ -104,6 +105,9 @@ export function saveGoal(db: DatabaseSync, input: GoalInput): GoalDetail {
     const open = existing && existing.reached_on === null ? existing : undefined;
     if (existing && !open && !input.replace) {
       throw new AppError(409, "This goal was already reached. Choose Set a new goal to start another; nothing was changed.");
+    }
+    if (open && input.replace) {
+      throw new AppError(409, "A goal is already open, perhaps started in another window. Reload to see it; nothing was changed.");
     }
     const setOn = open?.set_on ?? today();
     const dates = DATED.map((step) => (input.dates[step] !== undefined ? input.dates[step]! : (open?.[`${step}_by`] ?? null)));

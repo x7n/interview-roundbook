@@ -71,6 +71,9 @@ test("an edit opened before the goal was reached cannot erase it, and a new goal
   assert.equal(reached.ownSteps.length, 1);
   const fresh = (await save(app, { offerBy: plus(30), startBy: plus(40), targets, replace: true })).goal;
   assert.deepEqual([fresh.reachedOn, fresh.ownSteps, fresh.setOn], [null, [], today()]);
+  const other = [{ company: "Reed Health", role: "Engineering Manager" }];
+  await refused(save(app, { offerBy: plus(50), startBy: plus(60), targets: other, replace: true }), 409, /already open/);
+  assert.deepEqual(await goalOf(app), fresh);
 });
 
 test("a stale edit keeps targets by role id and never recreates a renamed or removed company or role", async (t) => {

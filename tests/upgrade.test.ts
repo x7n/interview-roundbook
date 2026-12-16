@@ -49,7 +49,8 @@ test("a version 1 workspace is copied, then upgraded with every count unchanged"
   const reference = join(tempHome(t), "v1.db");
   writeV1(reference);
   const old = new DatabaseSync(reference, { readOnly: true });
-  const before = counts(old);
+  const before = countsV2(old);
+  const oldAll = rowsV2(old);
   const processes = old.prepare("SELECT id, company_id, role FROM processes ORDER BY rowid").all() as { id: string; company_id: string; role: string }[];
   const oldRows = processRows(old);
   const held = (old.prepare(
@@ -67,7 +68,7 @@ test("a version 1 workspace is copied, then upgraded with every count unchanged"
 
   const db = workspace.db;
   assert.equal((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 3);
-  assert.deepEqual(counts(db), before);
+  assert.deepEqual(Object.fromEntries(Object.keys(before).map((k) => [k, countsV2(db)[k]!])), before);
   const roles = db.prepare("SELECT company_id, name, process_id FROM company_roles ORDER BY rowid").all() as { company_id: string; name: string; process_id: string }[];
   assert.deepEqual(roles.map((r) => [r.company_id, r.name, r.process_id]), processes.map((p) => [p.company_id, p.role, p.id]));
   assert.deepEqual(processRows(db), oldRows);
@@ -80,7 +81,8 @@ test("a version 1 workspace is copied, then upgraded with every count unchanged"
   assert.equal(statSync(join(dir, kept[0]!)).mode & 0o077, 0);
   const copy = new DatabaseSync(join(dir, kept[0]!), { readOnly: true });
   assert.equal((copy.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 1);
-  assert.deepEqual(counts(copy), before);
+  assert.deepEqual(countsV2(copy), before);
+  assert.deepEqual(rowsV2(copy), oldAll);
   assert.deepEqual(copy.prepare("SELECT id, company_id, role FROM processes ORDER BY rowid").all(), processes);
   copy.close();
 });
@@ -109,6 +111,8 @@ test("restoring a version 1 backup upgrades it and keeps a copy of the file as i
   writeV1(file);
   const old = new DatabaseSync(file, { readOnly: true });
   const oldRows = processRows(old);
+  const before = countsV2(old);
+  const oldAll = rowsV2(old);
   const roleRows = old.prepare("SELECT company_id, role, id FROM processes ORDER BY rowid").all() as { company_id: string; role: string; id: string }[];
   old.close();
   const response = await app.raw("POST", "/api/restore", { body: new Uint8Array(readFileSync(file)) });
@@ -121,8 +125,16 @@ test("restoring a version 1 backup upgrades it and keeps a copy of the file as i
   assert.equal((await app.api<BoardRow[]>("GET", "/api/board")).length, 3);
   assert.equal((await app.api<unknown[]>("GET", "/api/companies")).length, 2);
   const names = readdirSync(app.workspace.dir);
-  assert.equal(names.filter((name) => name.startsWith("before-upgrade-v1-")).length, 1);
+  const copies = names.filter((name) => name.startsWith("before-upgrade-v1-"));
+  assert.equal(copies.length, 1);
   assert.equal(names.filter((name) => name.startsWith("before-restore-")).length, 1);
+  const copy = new DatabaseSync(join(app.workspace.dir, copies[0]!), { readOnly: true });
+  assert.equal((copy.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 1);
+  assert.deepEqual(countsV2(copy), before);
+  assert.deepEqual(rowsV2(copy), oldAll);
+  copy.close();
+  const after = countsV2(app.workspace.db);
+  assert.deepEqual(Object.fromEntries(Object.keys(before).map((k) => [k, after[k]!])), before);
   assert.equal((app.workspace.db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 3);
 });
 
@@ -158,13 +170,19 @@ test("opening a workspace saved at version 4 is refused and leaves the file and 
 });
 
 const V2_SQL = fileURLToPath(new URL("./fixtures/workspace-v2.sql", import.meta.url));
-const PRIVATE_TABLES = [...COUNTED, "company_roles", "company_questions", "processes", "prompts", "sources", "meta"];
-const COUNTED_V2 = PRIVATE_TABLES;
-const countsV2 = (db: DatabaseSync) => ({
+// The version 2 tables are skipped on a version 1 file. The catalog version is left out of meta
+// because opening a workspace may refresh the public catalog.
+const PRIVATE_TABLES = [...COUNTED, "company_roles", "company_questions", "processes", "prompts", "sources"];
+const present = (db: DatabaseSync) => PRIVATE_TABLES.filter((t) => db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(t));
+const countsV2 = (db: DatabaseSync): Record<string, number> => ({
   ...counts(db),
-  ...Object.fromEntries(PRIVATE_TABLES.map((t) => [t, (db.prepare(`SELECT count(*) AS n FROM ${t}`).get() as { n: number }).n])),
+  ...Object.fromEntries(present(db).map((t) => [t, (db.prepare(`SELECT count(*) AS n FROM ${t}`).get() as { n: number }).n])),
+  settings: (db.prepare("SELECT count(*) AS n FROM meta WHERE key NOT LIKE 'catalog%'").get() as { n: number }).n,
 });
-const rowsV2 = (db: DatabaseSync) => COUNTED_V2.map((t) => db.prepare(`SELECT * FROM ${t} ORDER BY rowid`).all());
+const rowsV2 = (db: DatabaseSync) => [
+  ...present(db).map((t) => db.prepare(`SELECT * FROM ${t} ORDER BY rowid`).all()),
+  db.prepare("SELECT * FROM meta WHERE key NOT LIKE 'catalog%' ORDER BY key").all(),
+];
 const version = (db: DatabaseSync) => (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
 
 function writeV2(path: string): void {
