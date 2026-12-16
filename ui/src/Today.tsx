@@ -9,7 +9,7 @@ const COMPANIES_SHOWN = 3;
 const FINISHED = new Set(["Offer", "Rejected", "Withdrawn"]);
 
 /** Where to pick up: the next step on each opening, and target companies with no job yet. */
-export function Today({ title = "Today", setup, hideHeader = false }: { title?: string; setup?: ReactNode; hideHeader?: boolean }) {
+export function Today({ setup, hideHeader = false }: { setup?: ReactNode; hideHeader?: boolean }) {
   const board = useApi<BoardRow[]>("/api/board");
   const companies = useApi<CompanySummary[]>("/api/companies");
   const resumes = useApi<Resume[]>("/api/resumes");
@@ -23,7 +23,7 @@ export function Today({ title = "Today", setup, hideHeader = false }: { title?: 
     <section className="page">
       {!hideHeader && <header className="page-head">
         <div>
-          <h1>{title}</h1>
+          <h1>Goal</h1>
           <p>{empty ? "Start with a target company, an opening or your résumé. None needs the others first." : "Pick up where you left off."}</p>
         </div>
       </header>}

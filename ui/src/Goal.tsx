@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ROLE_FAMILIES } from "../../shared/roles.ts";
+import { addDays, DATED_GOAL_STEPS as DATED, GOAL_LABELS, suggestedDates, type DatedGoalStep as Dated } from "../../shared/goal.ts";
 import type { GoalDetail } from "../../shared/types.ts";
 import { api, useApi } from "./api.ts";
 import { CompanyPicker, nameKey, type Picked } from "./CompanyPicker.tsx";
@@ -7,11 +8,6 @@ import { Today } from "./Today.tsx";
 import { GoalDashboard } from "./GoalDashboard.tsx";
 import { Button, Failed, today, useAction } from "./ui.tsx";
 
-const DATED = ["research", "apply", "practice", "interview"] as const;
-type Dated = (typeof DATED)[number];
-const LABELS: Record<Dated, string> = { research: "Research", apply: "Apply", practice: "Practice", interview: "Interview" };
-const addDays = (date: string, count: number) => new Date(Date.parse(`${date}T00:00:00Z`) + count * 86_400_000).toISOString().slice(0, 10);
-const span = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 const pairKey = (company: string, role: string) => `${nameKey(company)}\u0000${nameKey(role)}`;
 const goalRoles = (goal: GoalDetail) => [...new Map(goal.targets.map((target) => [nameKey(target.role), target.role])).values()];
 
@@ -28,7 +24,7 @@ export function Goal() {
   return (
     <>
       {(!goal || editing) && (!folded || editing) && <GoalSetup goal={goal} onSave={(value) => { saved.set(value); setEditing(false); }} onCancel={hide} />}
-      {!goal && <Today title="Goal" hideHeader={!folded || editing} setup={folded && !editing ? <Button onClick={() => { setFolded(false); setEditing(true); }}>Set a goal</Button> : null} />}
+      {!goal && <Today hideHeader={!folded || editing} setup={folded && !editing ? <Button onClick={() => { setFolded(false); setEditing(true); }}>Set a goal</Button> : null} />}
       {goal && !editing && <GoalDashboard goal={goal} onEdit={() => setEditing(true)} onSave={(goal) => saved.set({ goal })} />}
     </>
   );
@@ -39,13 +35,13 @@ function GoalSetup({ goal, onSave, onCancel }: { goal: GoalDetail | null; onSave
   const [roles, setRoles] = useState<string[]>(() => goal ? goalRoles(goal) : []);
   const [roleText, setRoleText] = useState("");
   const [excluded, setExcluded] = useState<string[]>(() => goal ? [...new Map(goal.targets.map((t) => [t.companyId, t.company])).values()].flatMap((company) => goalRoles(goal).filter((role) => !goal.targets.some((t) => nameKey(t.company) === nameKey(company) && nameKey(t.role) === nameKey(role))).map((role) => pairKey(company, role))) : []);
-  const [offerBy, setOffer] = useState(goal?.offerBy ?? addDays(today(), 90));
-  const [startBy, setStart] = useState(goal?.startBy ?? addDays(today(), 120));
-  const [dates, setDates] = useState<Partial<Record<Dated, string | null>>>(() => Object.fromEntries(DATED.filter((step) => goal?.dates[step].edited).map((step) => [step, goal!.dates[step].date])));
+  const [offerBy, setOffer] = useState(goal && !goal.reachedOn ? goal.offerBy : addDays(today(), 90));
+  const [startBy, setStart] = useState(goal && !goal.reachedOn ? goal.startBy : addDays(today(), 120));
+  const [dates, setDates] = useState<Partial<Record<Dated, string | null>>>(() => Object.fromEntries(DATED.filter((step) => goal && !goal.reachedOn && goal.dates[step].edited).map((step) => [step, goal!.dates[step].date])));
   const { busy, act } = useAction();
   const setOn = goal && !goal.reachedOn ? goal.setOn : today();
-  const suggested = (step: Dated) => offerBy ? addDays(setOn, Math.round(span(setOn, offerBy) * (DATED.indexOf(step) + 1) / 5)) : "";
-  const selected = companies.flatMap((company) => roles.filter((role) => !excluded.includes(pairKey(company.name, role))).map((role) => ({ company: company.name, role })));
+  const suggested = (step: Dated) => offerBy ? suggestedDates(setOn, offerBy)[step] : "";
+  const selected = companies.flatMap((company) => roles.filter((role) => roles.length < 2 || !excluded.includes(pairKey(company.name, role))).map((role) => ({ company: company.name, role })) );
   const toggleRole = (role: string) => setRoles((current) => current.includes(role) ? current.filter((r) => r !== role) : [...current, role]);
   const addRole = () => { const text = roleText.replace(/\s+/g, " ").trim(); if (!text) return; if (!roles.some((r) => nameKey(r) === nameKey(text))) setRoles([...roles, text]); setRoleText(""); };
   const missingCompany = companies.find((company) => !selected.some((target) => nameKey(target.company) === nameKey(company.name)));
@@ -65,7 +61,7 @@ function GoalSetup({ goal, onSave, onCancel }: { goal: GoalDetail | null; onSave
           {roles.length > 1 && companies.length > 0 && <><p>Turn off a position you do not want at a company.</p>{companies.map((company) => <div className="row" key={company.id ?? company.name}><strong>{company.name}</strong>{roles.map((role) => { const key = pairKey(company.name, role); return <button type="button" className="chip-btn" key={role} aria-label={`${role} at ${company.name}`} aria-pressed={!excluded.includes(key)} onClick={() => setExcluded((list) => list.includes(key) ? list.filter((item) => item !== key) : [...list, key])}>{role}</button>; })}</div>)}</>}
         </section>
         <section className="stack"><h2>3. By when?</h2><div className="row"><label>Offer by <input type="date" value={offerBy} onChange={(e) => setOffer(e.target.value)} /></label><label>Start by <input type="date" value={startBy} onChange={(e) => setStart(e.target.value)} /></label></div></section>
-      </div><aside className="goal-timeline-setup stack"><h2>Your timeline</h2><p>Suggested dates divide the time to your offer date into five steps. You can change them.</p>{DATED.map((step) => <label className="goal-date" key={step}><span>{LABELS[step]}</span><input type="date" value={dates[step] ?? (offerBy ? suggested(step) : "")} onChange={(e) => setDates({ ...dates, [step]: e.target.value || null })} /></label>)}<p>Offer: {offerBy || "Not set"}<br />Start: {startBy || "Not set"}</p><Button onClick={() => setDates(Object.fromEntries(DATED.map((step) => [step, null])))}>Use suggested dates</Button><p>{missingCompany ? `Pick a position for ${missingCompany.name}, or remove it.` : `${selected.length} ${selected.length === 1 ? "target" : "targets"}`}</p><div className="row"><Button tone="primary" disabled={!!busy} onClick={save}>Save goal</Button><Button onClick={onCancel}>{goal ? "Cancel" : "Not now"}</Button></div></aside></div>
+      </div><aside className="goal-timeline-setup stack"><h2>Your timeline</h2><p>Suggested dates divide the time to your offer date into five steps. You can change them.</p>{DATED.map((step) => <label className="goal-date" key={step}><span>{GOAL_LABELS[step]}</span><input type="date" value={dates[step] ?? (offerBy ? suggested(step) : "")} onChange={(e) => setDates({ ...dates, [step]: e.target.value || null })} /></label>)}<p>Offer: {offerBy || "Not set"}<br />Start: {startBy || "Not set"}</p><Button onClick={() => setDates(Object.fromEntries(DATED.map((step) => [step, null])))}>Use suggested dates</Button><p>{missingCompany ? `Pick a position for ${missingCompany.name}, or remove it.` : `${selected.length} ${selected.length === 1 ? "target" : "targets"}`}</p><div className="row"><Button tone="primary" disabled={!!busy} onClick={save}>Save goal</Button><Button onClick={onCancel}>{goal ? "Cancel" : "Not now"}</Button></div></aside></div>
     </section>
   );
 }

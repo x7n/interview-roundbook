@@ -250,7 +250,7 @@ test("a failed company link keeps the saved question, retrying adds no second on
   await expect(page.getByText("also deletes Alder Labs's note and practiced mark")).toBeVisible();
 });
 
-test("Today shows the three newest companies with no job and links to the rest; a name with an extra space opens the company", async ({ page, t }) => {
+test("Goal without a saved goal shows the three newest companies with no job and links to the rest; a name with an extra space opens the company", async ({ page, t }) => {
   const app = await startApp(t);
   for (const name of ["Aster", "Birch", "Cedar", "Dune"]) await app.api("POST", "/api/companies", { name });
   await page.goto(app.base);
@@ -571,7 +571,7 @@ test("while a question or a link is being saved, its fields and the company pick
   await expect(page.getByRole("list", { name: "Companies that hold this question" }).getByRole("link", { name: "Finch Works" })).toBeVisible();
 });
 
-test("a company with no job keeps its question findable in the bank, its answer and diagram match job practice, and Today leaves out a newer company with a job", async ({ page, t }) => {
+test("a company with no job keeps its question findable in the bank, its answer and diagram match job practice, and Goal without a saved goal leaves out a newer company with a job", async ({ page, t }) => {
   const app = await startApp(t);
   const { id } = await app.api<{ id: string }>("POST", "/api/companies", { name: "Northwind" });
   await app.api("POST", `/api/companies/${id}/roles`, { name: "Backend Engineer" });

@@ -1,4 +1,4 @@
-// Intent: INR-17's approved Goal specification counts a shared question once and shows the furthest matching job.
+// Intent: The approved Goal specification counts a shared question once and shows the furthest matching job.
 import type { CompanyDetail, GoalDetail, PositionDetail } from "../../shared/types.ts";
 import { generalResume, position, startApp } from "../support.ts";
 import { expect, test } from "./browser.ts";

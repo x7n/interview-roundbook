@@ -1,4 +1,4 @@
-// Intent: INR-17's approved Goal page starts empty, saves targets and dates, and reads progress from the source pages.
+// Intent: The approved Goal page starts empty, saves targets and dates, and reads progress from the source pages.
 import type { Applications, GoalDetail, PositionDetail } from "../../shared/types.ts";
 import { RESUME, startApp } from "../support.ts";
 import { expect, test } from "./browser.ts";
