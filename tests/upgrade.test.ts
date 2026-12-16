@@ -51,6 +51,8 @@ test("a version 1 workspace is copied, then upgraded with every count unchanged"
   const old = new DatabaseSync(reference, { readOnly: true });
   const before = countsV2(old);
   const oldAll = rowsV2(old);
+  const oldPrivate = privateRows(old);
+  assert.ok(oldPrivate.length > 0);
   const processes = old.prepare("SELECT id, company_id, role FROM processes ORDER BY rowid").all() as { id: string; company_id: string; role: string }[];
   const oldRows = processRows(old);
   const held = (old.prepare(
@@ -72,6 +74,7 @@ test("a version 1 workspace is copied, then upgraded with every count unchanged"
   const roles = db.prepare("SELECT company_id, name, process_id FROM company_roles ORDER BY rowid").all() as { company_id: string; name: string; process_id: string }[];
   assert.deepEqual(roles.map((r) => [r.company_id, r.name, r.process_id]), processes.map((p) => [p.company_id, p.role, p.id]));
   assert.deepEqual(processRows(db), oldRows);
+  assert.deepEqual(privateRows(db), oldPrivate);
   assert.equal(noGoal(db), 0);
   assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
   assert.equal((db.prepare("SELECT min(prepared) AS p FROM processes").get() as { p: number }).p, 1);
@@ -114,11 +117,13 @@ test("restoring a version 1 backup upgrades it and keeps a copy of the file as i
   const oldRows = processRows(old);
   const before = countsV2(old);
   const oldAll = rowsV2(old);
+  const oldPrivate = privateRows(old);
   const roleRows = old.prepare("SELECT company_id, role, id FROM processes ORDER BY rowid").all() as { company_id: string; role: string; id: string }[];
   old.close();
   const response = await app.raw("POST", "/api/restore", { body: new Uint8Array(readFileSync(file)) });
   assert.equal(response.status, 200);
   assert.deepEqual(processRows(app.workspace.db), oldRows);
+  assert.deepEqual(privateRows(app.workspace.db), oldPrivate);
   assert.equal(noGoal(app.workspace.db), 0);
   assert.deepEqual(
     app.workspace.db.prepare("SELECT company_id, name, process_id FROM company_roles ORDER BY rowid").all().map((r) => Object.values(r)),
@@ -186,6 +191,7 @@ const rowsV2 = (db: DatabaseSync) => [
   db.prepare("SELECT * FROM questions WHERE origin = 'private' ORDER BY id").all(),
   db.prepare("SELECT * FROM meta WHERE key NOT LIKE 'catalog%' ORDER BY key").all(),
 ];
+const privateRows = (db: DatabaseSync) => db.prepare("SELECT * FROM questions WHERE origin = 'private' ORDER BY id").all();
 const noGoal = (db: DatabaseSync) => (db.prepare("SELECT (SELECT count(*) FROM goal) + (SELECT count(*) FROM goal_targets) + (SELECT count(*) FROM goal_steps) AS n").get() as { n: number }).n;
 const version = (db: DatabaseSync) => (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
 

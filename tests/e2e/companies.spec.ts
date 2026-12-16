@@ -647,9 +647,10 @@ test("Delete company and Remove role say when a position is a target of the save
   await page.goto(`${app.base}/#/companies/${id}`);
   // Each role's process panel starts closed and only an open panel shows its Remove role button.
   const panel = (role: string) => page.locator("details", { has: page.locator("summary", { hasText: role }) });
-  const confirmation = (role: string) => panel(role).getByRole("group");
+  // The confirmation is found by its own prompt, since the panel's group of interview rounds is also a group.
+  const confirmation = (role: string) => page.getByRole("group", { name: new RegExp(`^Remove ${role}\\?`) });
   const asking = async (role: string) => {
-    await panel(role).locator("summary").click();
+    if (!(await panel(role).getByRole("button", { name: "Remove role" }).isVisible())) await panel(role).locator("summary").click();
     await panel(role).getByRole("button", { name: "Remove role" }).click();
   };
 
@@ -666,6 +667,9 @@ test("Delete company and Remove role say when a position is a target of the save
   await expect(page.getByRole("group", { name: /^This deletes the culture text/ })).toContainText("It also removes its positions from your goal.");
   await page.getByRole("group", { name: /^This deletes the culture text/ }).getByRole("button", { name: "Keep" }).click();
 
+  // Opening Product Designer's panel closed Backend Engineer's, so open it again before accepting.
+  await asking("Backend Engineer");
+  await expect(confirmation("Backend Engineer")).toContainText("It is also a target of your goal");
   await confirmation("Backend Engineer").getByRole("button", { name: "Remove role" }).click();
   await expect(panel("Backend Engineer")).toHaveCount(0);
   expect((await app.api<{ goal: { targets: unknown[] } }>("GET", "/api/goal")).goal.targets).toEqual([]);
