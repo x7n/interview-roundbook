@@ -249,7 +249,6 @@ test("a new version keeps the file it was read from, and a version shows where i
 
   const job = await position(app, { company: "Alder Labs", title: "Backend Engineer" });
   await app.api("POST", `/api/positions/${job.id}/submissions`, { resumeVersionId: versionId, submittedOn: "2026-12-10", note: "" });
-  const [, second] = (await app.api<Resume[]>("GET", "/api/resumes"))[0]!.versions;
-  assert.deepEqual(second!.sentTo, [{ positionId: job.id, company: "Alder Labs", title: "Backend Engineer", submittedOn: "2026-12-10" }]);
-  assert.deepEqual((await app.api<Resume[]>("GET", "/api/resumes"))[0]!.versions[0]!.sentTo, []);
+  assert.deepEqual((await app.api("GET", `/api/versions/${versionId}`)).sentTo, [{ positionId: job.id, company: "Alder Labs", title: "Backend Engineer", submittedOn: "2026-12-10" }]);
+  assert.deepEqual((await app.api("GET", `/api/versions/${first}`)).sentTo, []);
 });

@@ -1,15 +1,26 @@
-import { useEffect, useRef, type KeyboardEvent } from "react";
-import { blankLine, formatLines, groupEnd, insertAfter, parseLines, removeLines, replaceLine, type Line } from "../../shared/lines.ts";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { blankLine, groupEnd, insertAfter, isEmpty, parseLines, removeLines, replaceLine, textOf, unnamed, type Line } from "../../shared/lines.ts";
 import { Button, ConfirmButton } from "./ui.tsx";
 
 type Field = "main" | "aside";
+interface Place { line: number; field: Field; end?: boolean }
 
-/** A résumé shown as one box per line, each edited where it stands. Enter adds a bullet; Backspace on an empty line removes it. */
-export function ResumeLines({ value, onChange }: { value: string; onChange: (next: string) => void }) {
-  const lines = parseLines(value);
+/**
+ * A résumé shown as one box per line, each edited where it stands. Enter adds a line, and Backspace in an empty one
+ * removes it. The lines live here, so a line the person has not filled in yet keeps its place and kind; only the
+ * text they have written goes to `onChange`. `onBlocked` is true while a job or section has text but no title.
+ */
+export function ResumeLines({ value, onChange, onBlocked }: { value: string; onChange: (next: string) => void; onBlocked: (blocked: boolean) => void }) {
+  const [lines, setLines] = useState(() => parseLines(value));
+  const emitted = useRef(value);
+  // Text that changed elsewhere (the text box, an upload, Discard) replaces the lines; text this editor wrote does not.
+  if (value !== emitted.current) {
+    emitted.current = value;
+    setLines(parseLines(value));
+  }
   const root = useRef<HTMLDivElement>(null);
-  const focus = useRef<{ line: number; field: Field; end?: boolean } | null>(null);
-  // The new line exists only after the draft has changed and the page has drawn it.
+  const focus = useRef<Place | null>(null);
+  // The new line exists only after the page has drawn it.
   useEffect(() => {
     const target = focus.current;
     focus.current = null;
@@ -18,13 +29,26 @@ export function ResumeLines({ value, onChange }: { value: string; onChange: (nex
     box?.focus();
     if (box && target.end) box.setSelectionRange(box.value.length, box.value.length);
   });
+  const missing = unnamed(lines);
+  const blocked = missing.length > 0;
+  useEffect(() => {
+    onBlocked(blocked);
+    return () => onBlocked(false);
+  }, [blocked]);
 
-  const commit = (next: Line[], to?: { line: number; field: Field; end?: boolean }) => {
+  const commit = (next: Line[], to?: Place) => {
     focus.current = to ?? null;
-    onChange(formatLines(next));
+    const text = textOf(next);
+    setLines(next);
+    emitted.current = text;
+    onChange(text);
+  };
+  const before = (index: number): Place | undefined => {
+    const previous = lines.findLastIndex((line, at) => at < index && line.kind !== "blank");
+    return previous >= 0 ? { line: previous, field: lines[previous]!.kind === "entry" ? "aside" : "main", end: true } : undefined;
   };
   const edit = (index: number, change: Partial<Pick<Line, "text" | "aside">>) => commit(replaceLine(lines, index, change));
-  const addBullet = (after: number) => commit(insertAfter(lines, after, [blankLine("bullet")]), { line: after + 1, field: "main" });
+  const add = (after: number, kind: Line["kind"]) => commit(insertAfter(lines, after, [blankLine(kind)]), { line: after + 1, field: "main" });
   const addJob = (section: number) => {
     const end = groupEnd(lines, section);
     commit(insertAfter(lines, end, [blankLine("entry"), blankLine("bullet")]), { line: end + 1, field: "main" });
@@ -33,23 +57,26 @@ export function ResumeLines({ value, onChange }: { value: string; onChange: (nex
     const last = lines.findLastIndex((line) => line.kind !== "blank");
     commit(insertAfter(lines, last, [blankLine("section")]), { line: last + 1, field: "main" });
   };
-  const remove = (from: number, to: number) => commit(removeLines(lines, from, to - from + 1));
-  const backspaceOnEmpty = (index: number) => {
-    const previous = lines.findLastIndex((line, at) => at < index && line.kind !== "blank");
-    commit(removeLines(lines, index), previous >= 0 ? { line: previous, field: lines[previous]!.kind === "entry" ? "aside" : "main", end: true } : undefined);
-  };
+  const removeGroup = (from: number) => commit(removeLines(lines, from, groupEnd(lines, from) - from + 1), before(from));
+  const nothingUnder = (index: number) => lines.slice(index, groupEnd(lines, index) + 1).every((line) => line.kind === "blank" || isEmpty(line));
+
   const keys = (index: number, line: Line) => (event: KeyboardEvent<HTMLTextAreaElement | HTMLInputElement>) => {
     if (event.nativeEvent.isComposing) return;
+    const field = (event.target as HTMLElement).dataset.field as Field;
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      if (line.kind === "bullet") addBullet(index);
-      else if (line.kind === "entry") {
-        if ((event.target as HTMLElement).dataset.field === "main") root.current?.querySelector<HTMLInputElement>(`[data-line="${index}"][data-field="aside"]`)?.focus();
-        else addBullet(index);
-      }
-    } else if (event.key === "Backspace" && line.kind === "bullet" && line.text === "") {
+      if (line.kind === "bullet") add(index, "bullet");
+      else if (line.kind === "text" || line.kind === "contact") add(index, line.kind);
+      else if (line.kind === "name") add(index, "contact");
+      else if (line.kind === "section") add(index, "bullet");
+      else if (field === "main") root.current?.querySelector<HTMLInputElement>(`[data-line="${index}"][data-field="aside"]`)?.focus();
+      else add(index, "bullet");
+    } else if (event.key === "Backspace") {
+      if (field !== "main" || line.kind === "name" || !isEmpty(line) || event.currentTarget.value !== "") return;
       event.preventDefault();
-      backspaceOnEmpty(index);
+      // A job or section goes with whatever is empty under it, and stays while anything under it has text.
+      if (line.kind === "entry" || line.kind === "section") { if (nothingUnder(index)) removeGroup(index); }
+      else commit(removeLines(lines, index), before(index));
     }
   };
 
@@ -67,23 +94,22 @@ export function ResumeLines({ value, onChange }: { value: string; onChange: (nex
     if (line.kind === "entry") job = line.text || "this job";
     const closing = (endsAt.get(index) ?? []).map((header) => {
       const head = lines[header]!;
-      if (head.kind === "entry") return <Button key={`b${header}`} small tone="quiet" onClick={() => addBullet(index)} aria-label={`Add bullet to ${head.text || "this job"}`}>+ Add bullet</Button>;
+      if (head.kind === "entry") return <Button key={`b${header}`} small tone="quiet" onClick={() => add(index, "bullet")} aria-label={`Add bullet to ${head.text || "this job"}`}>+ Add bullet</Button>;
       const hasJob = lines.slice(header + 1, index + 1).some((other) => other.kind === "entry");
       return (
         <div className="line-add" key={`s${header}`}>
-          {!hasJob && <Button small tone="quiet" onClick={() => addBullet(index)} aria-label={`Add bullet to ${head.text || "this section"}`}>+ Add bullet</Button>}
+          {!hasJob && <Button small tone="quiet" onClick={() => add(index, "bullet")} aria-label={`Add bullet to ${head.text || "this section"}`}>+ Add bullet</Button>}
           <Button small tone="quiet" onClick={() => addJob(header)} aria-label={`Add job to ${head.text || "this section"}`}>+ Add job</Button>
         </div>
       );
     });
-    const box = lineBox(line, index, section, job, edit, keys(index, line));
     return (
       <div key={index} className={line.kind === "blank" ? undefined : `line-row line-${line.kind}`}>
-        {box}
+        {lineBox(line, index, section, job, edit, keys(index, line))}
         {(line.kind === "section" || line.kind === "entry") && (
           <ConfirmButton
             ask={line.kind === "entry" ? `Remove ${line.text || "this job"} and its bullets?` : `Remove ${line.text || "this section"} and everything under it?`}
-            onConfirm={() => remove(index, groupEnd(lines, index))}
+            onConfirm={() => removeGroup(index)}
           >Remove{line.kind === "entry" ? " job" : " section"}</ConfirmButton>
         )}
         {closing}
@@ -92,6 +118,11 @@ export function ResumeLines({ value, onChange }: { value: string; onChange: (nex
   });
   return (
     <div className="lines" ref={root}>
+      {blocked && (
+        <p className="warning" role="alert">
+          Give {missing.length === 1 ? "the untitled job or section" : "each untitled job or section"} a title before saving, or remove {missing.length === 1 ? "it" : "them"}. Without one, its lines would read as part of the one before.
+        </p>
+      )}
       {rows}
       <div><Button small onClick={addSection}>+ Add section</Button></div>
     </div>

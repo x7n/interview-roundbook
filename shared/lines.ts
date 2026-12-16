@@ -1,5 +1,7 @@
 // The résumé page edits a version line by line. A version stays plain text (see resume.ts), so this reads it into
-// lines, changes one, and writes it back; a line nobody touched is written exactly as it was read, until it is saved, when the ends of lines are trimmed.
+// lines, changes one, and writes it back. A line is read the way parseResume reads it, so the page and the PDF
+// agree on what each line is, and a line nobody touched is written exactly as it was read. A line the editor added
+// or a person emptied is a placeholder: it lives in the editor and is left out of the text until it holds something.
 
 export type LineKind = "name" | "contact" | "section" | "entry" | "bullet" | "text" | "blank";
 
@@ -12,6 +14,8 @@ export interface Line {
   raw?: string;
 }
 
+const HEADINGS: LineKind[] = ["name", "section", "entry"];
+
 /**
  * Text is read without trimming its end, so a space typed at the end of a box is still there on the next draw.
  * Only a line's first marker and the one space after it are dropped.
@@ -23,14 +27,13 @@ export function parseLines(body: string): Line[] {
   return body.replace(/\r\n?/g, "\n").split("\n").map((raw): Line => {
     const line = raw.trim();
     if (line === "") return { kind: "blank", text: "", aside: "", raw };
-    // Not startsWith("### "): the empty job line the editor writes while a title is still being typed is "###".
-    if (/^###(\s|$)/.test(line)) {
+    if (line.startsWith("### ")) {
       const [text = "", ...aside] = after(raw, 3).split(" | ");
       inHeader = false;
       return { kind: "entry", text, aside: aside.join(" | "), raw };
     }
-    if (/^##(\s|$)/.test(line)) { inHeader = false; return { kind: "section", text: after(raw, 2), aside: "", raw }; }
-    if (/^#(\s|$)/.test(line)) { inHeader = true; return { kind: "name", text: after(raw, 1), aside: "", raw }; }
+    if (line.startsWith("## ")) { inHeader = false; return { kind: "section", text: after(raw, 2), aside: "", raw }; }
+    if (line.startsWith("# ")) { inHeader = true; return { kind: "name", text: after(raw, 1), aside: "", raw }; }
     if (line === "-" || /^[-•*] /.test(line)) { inHeader = false; return { kind: "bullet", text: after(raw, 1), aside: "", raw }; }
     return { kind: inHeader ? "contact" : "text", text: raw.trimStart(), aside: "", raw };
   });
@@ -49,11 +52,24 @@ export function formatLine(line: Line): string {
 
 export const formatLines = (lines: Line[]): string => lines.map(formatLine).join("\n");
 
-const isEmpty = (line: Line): boolean => line.kind !== "blank" && line.text.trim() === "" && line.aside.trim() === "";
+export const isEmpty = (line: Line): boolean => line.kind !== "blank" && line.text.trim() === "" && line.aside.trim() === "";
 
-/** What a draft saves as: lines a person added and never filled in are left out. */
+const carries = (lines: Line[], heading: number): boolean =>
+  lines.slice(heading + 1, groupEnd(lines, heading) + 1).some((line) => line.kind !== "blank" && !isEmpty(line));
+
+/** Headings a person left without a title while lines under them hold text; dropping one would hand those lines to the group before it. */
+export function unnamed(lines: Line[]): number[] {
+  return lines.flatMap((line, index) => (HEADINGS.includes(line.kind) && line.raw === undefined && isEmpty(line) && carries(lines, index) ? [index] : []));
+}
+
+/** The text of a draft. Placeholders are left out, except an untitled heading that has text under it, which is kept as its bare mark. */
+export function textOf(lines: Line[]): string {
+  return formatLines(lines.filter((line, index) => line.raw !== undefined || !isEmpty(line) || (HEADINGS.includes(line.kind) && carries(lines, index))));
+}
+
+/** What a version is saved as: the same text with the ends of its lines trimmed. */
 export function cleaned(body: string): string {
-  return formatLines(parseLines(body).filter((line) => !isEmpty(line))).split("\n").map((line) => line.trimEnd()).join("\n").trimEnd();
+  return body.replace(/\r\n?/g, "\n").split("\n").map((line) => line.trimEnd()).join("\n").trimEnd();
 }
 
 export function replaceLine(lines: Line[], index: number, change: Partial<Pick<Line, "text" | "aside">>): Line[] {

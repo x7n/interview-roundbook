@@ -2,7 +2,7 @@
 // reads as it was, and what a person adds and leaves empty is never saved.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { blankLine, cleaned, formatLines, groupEnd, insertAfter, parseLines, removeLines, replaceLine } from "../shared/lines.ts";
+import { blankLine, cleaned, formatLines, groupEnd, insertAfter, parseLines, removeLines, replaceLine, textOf, unnamed } from "../shared/lines.ts";
 import { parseResume } from "../shared/resume.ts";
 import { RESUME } from "./support.ts";
 
@@ -50,12 +50,32 @@ test("a job ends where the next job or section begins, not at a blank line", () 
   assert.deepEqual(removeLines(lines, 3, groupEnd(lines, 3) - 3 + 1).map((line) => line.text).filter(Boolean), ["A", "Experience", "Two", "b", "Skills", "Go"]);
 });
 
-test("lines added and never filled in are left out when a draft is saved", () => {
-  const draft = "# Sam Lee\n\n## Experience\n###\n- \n### Side project | 2025\n-\n- Built a tool.\n## \n";
-  assert.equal(cleaned(draft), "# Sam Lee\n\n## Experience\n### Side project | 2025\n- Built a tool.");
-  assert.equal(cleaned(RESUME), RESUME.trimEnd());
+test("lines added and never filled in stay out of the text until they hold something", () => {
+  const body = "# Sam Lee\n\n## Experience\n### Side project | 2025\n- Built a tool.";
+  let lines = parseLines(body);
+  lines = insertAfter(lines, groupEnd(lines, 2), [blankLine("entry"), blankLine("bullet")]);
+  lines = insertAfter(lines, 4, [blankLine("bullet")]);
+  lines = insertAfter(lines, lines.length - 1, [blankLine("section")]);
+  assert.equal(textOf(lines), body);
+  assert.deepEqual(unnamed(lines), []);
+});
+
+test("a job or section left without a title, with text under it, is kept as its bare mark and reported", () => {
+  let lines = parseLines("# Sam Lee\n\n## Experience\n### One | 2020\n- a");
+  lines = insertAfter(lines, groupEnd(lines, 2), [blankLine("entry"), { ...blankLine("bullet"), text: "Orphan text." }]);
+  assert.deepEqual(unnamed(lines), [5]);
+  assert.equal(textOf(lines), "# Sam Lee\n\n## Experience\n### One | 2020\n- a\n### \n- Orphan text.");
+});
+
+test("lines are read the way the PDF reads them: a bare mark is text, and existing text is never dropped", () => {
+  const body = "# Sam Lee\n\n## Notes\n###\n#\n- \nGo";
+  assert.deepEqual(parseLines(body).map((line) => line.kind), ["name", "blank", "section", "text", "text", "bullet", "text"]);
+  assert.deepEqual(parseResume(body).map((block) => block.kind), ["name", "section", "text", "text", "text"]);
+  assert.equal(textOf(parseLines(body)), body);
+  assert.equal(textOf(replaceLine(parseLines(body), 6, { text: "Go, Rust" })), body.replace("Go", "Go, Rust"));
 });
 
 test("an older text with trailing spaces compares equal once saved text is cleaned", () => {
   assert.equal(cleaned("# Sam  \n## Skills \nGo "), "# Sam\n## Skills\nGo");
+  assert.equal(cleaned(RESUME), RESUME.trimEnd());
 });

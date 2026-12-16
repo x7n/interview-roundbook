@@ -311,9 +311,10 @@ export interface ResumeVersionSummary {
   fileId: string | null;
   createdAt: string;
   submissions: number;
-  /** Where this exact version was sent, oldest first. */
-  sentTo: { positionId: string; company: string; title: string; submittedOn: string }[];
 }
+
+/** Where one version was sent, oldest first. */
+export interface SentTo { positionId: string; company: string; title: string; submittedOn: string }
 
 export interface Resume {
   id: string;

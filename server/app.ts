@@ -35,7 +35,7 @@ import {
 } from "./questions.ts";
 import {
   addVersion, createResume, isMarkdownName, listResumes, readFile, readMarkdown, recordSubmission, renameResume, saveTailored, storeMarkdown, storePdf,
-  versionLabel, versionPdf, versionRow,
+  versionLabel, versionPdf, versionRow, versionSentTo,
 } from "./resumes.ts";
 import type { Workspace } from "./workspace.ts";
 
@@ -377,7 +377,7 @@ export function createApp(workspace: Workspace, client = new PublicClient()): Se
   });
   router.on("GET /api/versions/:id", ({ params }) => {
     const row = versionRow(workspace.db, params.id!);
-    return { id: row.id, label: versionLabel(workspace.db, row.id), body: row.body, createdAt: row.created_at };
+    return { id: row.id, label: versionLabel(workspace.db, row.id), body: row.body, createdAt: row.created_at, sentTo: versionSentTo(workspace.db, row.id) };
   });
   router.on("GET /api/versions/:id/pdf", async ({ params, req, res }) => {
     const pdf = await versionPdf(versionRow(workspace.db, params.id!));
