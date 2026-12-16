@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { path, place } from "../../shared/applications.ts";
+import { path, place, wasApplied } from "../../shared/applications.ts";
 import { ROLE_FAMILIES } from "../../shared/roles.ts";
 import { STATUSES, type PositionDetail, type Resume, type StepState } from "../../shared/types.ts";
 import { api, sendPdf, useApi } from "./api.ts";
@@ -53,7 +53,7 @@ export function Position({ id, rest, go }: { id: string; rest: string[]; go: (pa
   );
 }
 
-const PATH_WORDS = { done: "done", now: "now", todo: "to do", ended: "ended" } as const;
+const PATH_WORDS = { done: "done", now: "now", todo: "to do", ended: "ended", skipped: "skipped" } as const;
 
 /** The whole path of the job in one line, with state in words so color is never the only sign. */
 function PathLine({ position }: { position: PositionDetail }) {
@@ -61,8 +61,8 @@ function PathLine({ position }: { position: PositionDetail }) {
   const current = at.at !== null ? position.rounds[at.at] : undefined;
   return (
     <div className="path-line">
-      <ol className="path" aria-label="Path from match to offer">
-        {path(position).map((step, index) => (
+      <ol className="path" aria-label="Path from match to offer" tabIndex={0}>
+        {path(position, wasApplied({ status: position.status, history: position.statusEvents.map((event) => event.status), sent: position.submissions.length > 0, results: position.rounds.filter((round) => round.result).length })).map((step, index) => (
           <li key={index} className={`path-${step.state}`}>
             {step.name}<small>{PATH_WORDS[step.state]}</small>
           </li>

@@ -20,7 +20,7 @@ export interface Place {
   stageNotSet: boolean;
   /** Applied and not yet heard back. */
   waiting: boolean;
-  /** Passed its first round, or holds an offer. */
+  /** Passed its first round. An Offer set by hand with no recorded pass does not count. */
   pastFirst: boolean;
 }
 
@@ -45,11 +45,21 @@ export function place(status: Status, rounds: PlaceRound[], atRound: string | nu
     endedAt,
     stageNotSet: live && status === "Interviewing" && current === null && !(last >= 0 && next === null),
     waiting: live && status === "Applied" && current === null,
-    pastFirst: status === "Offer" || (rounds.length > 0 && passed > 0),
+    pastFirst: rounds.length > 0 && passed > 0,
   };
 }
 
-export const isApplied = (job: Pick<ApplicationJob, "status" | "appliedOn">): boolean => job.status !== "Interested" || job.appliedOn !== null;
+/**
+ * Whether a job was applied for. Applied, Interviewing and Offer say so. Rejected
+ * and Withdrawn only count with evidence that it went further than Interested:
+ * a submission, a round result, or an earlier Applied, Interviewing or Offer.
+ */
+export function wasApplied(job: { status: Status; history: readonly Status[]; sent: boolean; results: number }): boolean {
+  if (job.status === "Applied" || job.status === "Interviewing" || job.status === "Offer") return true;
+  if (job.sent) return true;
+  if (job.status === "Interested") return false;
+  return job.results > 0 || job.history.some((status) => status === "Applied" || status === "Interviewing" || status === "Offer");
+}
 
 export interface Counts {
   applied: ApplicationJob[];
@@ -59,9 +69,9 @@ export interface Counts {
   stages: { stage: Stage; name: string; reached: ApplicationJob[]; movedOn: ApplicationJob[]; there: ApplicationJob[]; ended: ApplicationJob[] }[];
 }
 
-/** Every count is a list of jobs, so a number can never differ from the rows it opens. */
+/** Takes the jobs already applied for. Every count is a list of jobs, so a number can never differ from the rows it opens. */
 export function tally(jobs: ApplicationJob[]): Counts {
-  const applied = jobs.filter(isApplied);
+  const applied = jobs;
   const placed = applied.map((job) => ({ job, at: place(job.status, job.rounds, job.atRound) }));
   const stages = (Object.keys(STAGES) as Stage[]).map((stage) => {
     const movedOn: ApplicationJob[] = [];
@@ -91,21 +101,30 @@ export function tally(jobs: ApplicationJob[]): Counts {
   };
 }
 
-export type PathStep = { name: string; state: "done" | "now" | "todo" | "ended" };
+export type PathStep = { name: string; state: "done" | "now" | "todo" | "ended" | "skipped" };
 
-/** The whole path of one job in order, from Match to Offer, for a one-line summary. */
-export function path(position: Pick<PositionDetail, "steps" | "status" | "rounds" | "atRound">): PathStep[] {
+/**
+ * The whole path of one job in order, from Match to Offer, for a one-line summary.
+ * Only one step is current. Before the job is applied for that is the next
+ * preparation step; after, it is the round the job is at, the wait for an answer, or the offer.
+ */
+export function path(
+  position: Pick<PositionDetail, "steps" | "status" | "atRound"> & { rounds: (PlaceRound & { name: string })[] },
+  sent: boolean,
+): PathStep[] {
   const at = place(position.status, position.rounds, position.atRound);
   const steps: PathStep[] = (["Match", "Tailor", "Submit"] as const).map((name, index): PathStep => {
     const state = position.steps[(index + 4) as 4 | 5 | 6];
-    return { name, state: state === "done" ? "done" : state === "now" ? "now" : "todo" };
+    if (state === "done") return { name, state: "done" };
+    if (sent) return { name, state: "skipped" };
+    return { name, state: state === "now" ? "now" : state === "skipped" ? "skipped" : "todo" };
   });
-  const sent = position.status !== "Interested";
-  steps.push({ name: "Applied", state: sent ? "done" : "todo" });
+  steps.push({ name: "Applied", state: !sent ? "todo" : at.waiting ? "now" : "done" });
   position.rounds.forEach((round, index) => {
     const state: PathStep["state"] = index < at.passed ? "done" : index === at.endedAt ? "ended" : index === at.at ? "now" : "todo";
     steps.push({ name: round.name, state });
   });
-  steps.push({ name: "Offer", state: at.state === "offer" ? "done" : at.state === "going" && at.at === null && at.passed > 0 && at.passed === position.rounds.length ? "now" : "todo" });
+  const offerNext = at.state === "going" && position.rounds.length > 0 && at.passed === position.rounds.length;
+  steps.push({ name: "Offer", state: at.state === "offer" ? "done" : offerNext ? "now" : "todo" });
   return steps;
 }

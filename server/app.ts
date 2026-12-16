@@ -29,7 +29,7 @@ import { assertPdf, readResumePdf, undrawable } from "./pdf.ts";
 import { checkStage } from "./rounds.ts";
 import {
   addRound, applications, board, heardBack, linkQuestion, markInterested, orderRounds, positionDetail, positionRow, readCriteria, removePosition, removeRound,
-  saveAsCompanyProcess, saveNote, setPracticed, setResult, setStage, unlinkQuestion, updatePosition, updateRound,
+  saveAsCompanyProcess, saveNote, setPracticed, setResult, setStage, undoMove, unlinkQuestion, updatePosition, updateRound,
 } from "./positions.ts";
 import {
   addQuestion, listQuestions, questionDetail, readDiagram, removeQuestion, saveAnswer, saveDiagram, updateQuestion, type QuestionInput,
@@ -122,6 +122,14 @@ export function createApp(workspace: Workspace, client = new PublicClient()): Se
   router.on("GET /api/applications", () => applications(workspace.db));
   router.on("POST /api/positions/:id/heard-back", ({ params }) => {
     heardBack(workspace.db, params.id!);
+    return positionDetail(workspace.db, params.id!);
+  });
+  router.on("POST /api/positions/:id/undo", async ({ params, json }) => {
+    const body = await json();
+    undoMove(workspace.db, params.id!, {
+      status: line(body.status), movedTo: line(body.movedTo),
+      atRound: body.atRound === null ? null : line(body.atRound), roundId: body.roundId === null ? null : line(body.roundId),
+    });
     return positionDetail(workspace.db, params.id!);
   });
   router.on("PUT /api/positions/:id/stage", async ({ params, json }) => {

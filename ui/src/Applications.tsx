@@ -64,16 +64,32 @@ export function Applications({ go }: { go: (path: string) => void }) {
   const reverse = () => act("undo", async () => { await last!.undo(); setLast(null); await data.reload(); });
   const setJobStatus = (id: string, to: string) => api("PATCH", `/api/positions/${id}`, { status: to });
   const result = (roundId: string, body: object) => api("PUT", `/api/rounds/${roundId}/result`, body);
+  /** Undo returns the job to how it stood before the move, in one write on the server. */
+  const takeBack = (job: ApplicationJob, movedTo: string, roundId: string | null = null) => () =>
+    api("POST", `/api/positions/${job.id}/undo`, { status: job.status, atRound: job.atRound, roundId, movedTo });
 
   const actions = (job: ApplicationJob) => {
     const at = place(job.status, job.rounds, job.atRound);
-    if (at.state !== "going") return null;
     const unsure = !!busy;
+    const outcome = (to: "Offer" | "Rejected" | "Withdrawn", label: string) => (
+      <Button small disabled={unsure} onClick={() => move(job.id, `${job.company} is now ${to}.`, () => setJobStatus(job.id, to), takeBack(job, to))}>{label}</Button>
+    );
+    if (at.state === "ended") {
+      // An ended round says where the process stopped; the person still says how it ended.
+      return at.endedAt !== null && job.status !== "Rejected" && job.status !== "Withdrawn" && job.status !== "Offer"
+        ? <span className="row">{outcome("Rejected", "Rejected")}{outcome("Withdrawn", "Withdrawn")}</span> : null;
+    }
+    if (at.state !== "going") return null;
+    const end = (round: ApplicationJob["rounds"][number]) => (
+      <Button small disabled={unsure} onClick={() => move(job.id, `${job.company} ended at ${round.name}.`, () => result(round.id, { result: "ended" }), takeBack(job, "Interviewing", round.id))}>Ended</Button>
+    );
     if (at.waiting) {
       return (
-        <Button small disabled={unsure} onClick={() => move(job.id, `${job.company} heard back. It is now Interviewing.`,
-          () => api("POST", `/api/positions/${job.id}/heard-back`),
-          async () => { await setJobStatus(job.id, "Applied"); await api("PUT", `/api/positions/${job.id}/stage`, { roundId: null }); })}>Heard back</Button>
+        <span className="row">
+          <Button small disabled={unsure} onClick={() => move(job.id, `${job.company} heard back. It is now Interviewing.`,
+            () => api("POST", `/api/positions/${job.id}/heard-back`), takeBack(job, "Interviewing"))}>Heard back</Button>
+          {job.rounds.length > 0 && end(job.rounds[0]!)}
+        </span>
       );
     }
     if (at.stageNotSet) {
@@ -85,30 +101,24 @@ export function Applications({ go }: { go: (path: string) => void }) {
           onChange={(roundId) => {
             if (!roundId) return;
             const name = job.rounds.find((round) => round.id === roundId)!.name;
-            void move(job.id, `${job.company} is at ${name}.`, () => api("PUT", `/api/positions/${job.id}/stage`, { roundId }), () => api("PUT", `/api/positions/${job.id}/stage`, { roundId: null }));
+            void move(job.id, `${job.company} is at ${name}.`, () => api("PUT", `/api/positions/${job.id}/stage`, { roundId }), takeBack(job, job.status));
           }}
         />
       );
     }
-    if (at.at === null) {
-      return <Button small disabled={unsure} onClick={() => move(job.id, `${job.company} has an offer.`, () => setJobStatus(job.id, "Offer"), () => setJobStatus(job.id, job.status))}>Offer</Button>;
-    }
+    if (at.at === null) return <span className="row">{outcome("Offer", "Offer")}{outcome("Rejected", "Rejected")}{outcome("Withdrawn", "Withdrawn")}</span>;
     const round = job.rounds[at.at]!;
-    const final = at.at === job.rounds.length - 1;
-    const back = async () => {
-      await result(round.id, { result: null });
-      if (job.status !== "Interviewing") await setJobStatus(job.id, job.status);
-    };
     return (
       <span className="row">
-        <Button small disabled={unsure} onClick={() => move(job.id, final ? `${job.company} has an offer.` : `${job.company} passed ${round.name}.`,
-          () => result(round.id, final ? { result: "passed", status: "Offer" } : { result: "passed" }), back)}>{final ? "Passed, offer" : "Passed"}</Button>
-        <Button small disabled={unsure} onClick={() => move(job.id, `${job.company} ended at ${round.name}.`, () => result(round.id, { result: "ended" }), back)}>Ended</Button>
+        <Button small disabled={unsure} onClick={() => move(job.id, `${job.company} passed ${round.name}.`, () => result(round.id, { result: "passed" }), takeBack(job, "Interviewing", round.id))}>Passed</Button>
+        {end(round)}
       </span>
     );
   };
 
+  const filtering = !!(company || role || status);
   const nothing = all.applied.length === 0 && all.notApplied.length === 0;
+  const clear = () => { setCompany(ALL); setRole(ALL); setStatus(ALL); };
   return (
     <section className="page">
       <header className="page-head">
@@ -127,15 +137,7 @@ export function Applications({ go }: { go: (path: string) => void }) {
           )}
         </div>
       </header>
-      {nothing ? (
-        <Empty title="No jobs yet">
-          <p>Search public job pages and mark the roles that interest you. Each one appears here and moves through its rounds as you record them. To prepare for a company before there is a job, use Companies.</p>
-          <div className="row">
-            <Button tone="primary" onClick={() => go("/openings")}>Find openings</Button>
-            <Button onClick={() => go("/companies")}>Open Companies</Button>
-          </div>
-        </Empty>
-      ) : (
+      {(
         <>
           <div className="counts" role="group" aria-label="How the job hunt is going">
             {COUNTS.map(([key, name]) => (
@@ -150,7 +152,21 @@ export function Applications({ go }: { go: (path: string) => void }) {
               <Button small tone="quiet" aria-label="Dismiss" onClick={() => setLast(null)}>×</Button>
             </p>
           )}
-          {counts.stages.length > 0 && (
+          {nothing && (
+        <Empty title="No jobs yet">
+            <p>Search public job pages and mark the roles that interest you. Each one appears here and moves through its rounds as you record them. To prepare for a company before there is a job, use Companies.</p>
+            <div className="row">
+              <Button tone="primary" onClick={() => go("/openings")}>Find openings</Button>
+              <Button onClick={() => go("/companies")}>Open Companies</Button>
+            </div>
+          </Empty>
+          )}
+          {!nothing && filtering && counts.applied.length === 0 && waiting.length === 0 && (
+            <Empty title="No jobs match these filters">
+              <Button onClick={clear}>Clear filters</Button>
+            </Empty>
+          )}
+          {!nothing && counts.stages.length > 0 && (
             <div className="stages" role="group" aria-label="Stages">
               <div className="stage-head" aria-hidden="true"><span>Stage</span><span>Moved on</span><span>There now</span><span>Ended there</span><span /></div>
               {counts.stages.map((row) => {
@@ -161,7 +177,7 @@ export function Applications({ go }: { go: (path: string) => void }) {
                     <button type="button" className="stage-name" aria-pressed={pressed("all")} onClick={() => setShown({ kind: "stage", stage: row.stage, part: "all" })}>{row.name}</button>
                     {(["movedOn", "there", "ended"] as const).map((part) => (
                       <button key={part} type="button" className="stage-n" aria-label={`${row.name}: ${row[part].length} ${PART_WORDS[part].toLowerCase()}`} aria-pressed={pressed(part)} onClick={() => setShown({ kind: "stage", stage: row.stage, part })}>
-                        {row[part].length}
+                        <span className="lab">{PART_WORDS[part]}</span><b>{row[part].length}</b>
                       </button>
                     ))}
                     <span className="bar" aria-hidden="true">
@@ -172,6 +188,7 @@ export function Applications({ go }: { go: (path: string) => void }) {
               })}
             </div>
           )}
+          {!nothing && (<>
           <section className="stack" aria-labelledby="list-title" aria-live="polite">
             <h2 id="list-title">{list.title} <small className="muted">{list.jobs.length}</small></h2>
             {list.jobs.length === 0 ? <p className="muted">No jobs here.</p> : (
@@ -194,7 +211,7 @@ export function Applications({ go }: { go: (path: string) => void }) {
           </section>
           <section className="stack" aria-labelledby="waiting-title">
             <h2 id="waiting-title">Not applied for yet <small className="muted">{waiting.length}</small></h2>
-            {waiting.length === 0 ? <p className="muted">Every job you saved has been applied for.</p> : (
+            {waiting.length === 0 ? <p className="muted">{filtering ? "No job waiting matches these filters." : "Every job you saved has been applied for."}</p> : (
               <ul className="jobs">
                 {waiting.map((row) => (
                   <li key={row.id} className="job">
@@ -210,6 +227,7 @@ export function Applications({ go }: { go: (path: string) => void }) {
             )}
           </section>
           <p className="muted small">The older <a href="#/board">position board</a> shows each job's seven steps and rounds.</p>
+          </>)}
         </>
       )}
     </section>

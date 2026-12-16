@@ -162,6 +162,24 @@ test("an upgrade that cannot finish leaves the file exactly as it was", (t) => {
   db.close();
 });
 
+test("an upgrade whose last step fails undoes the earlier step too", (t) => {
+  const home = tempHome(t);
+  const dir = copyOf(home);
+  const file = join(dir, "roundbook.db");
+  const blocked = new DatabaseSync(file);
+  // The last step, version 3 to 4, adds this column, so it cannot run on a file that already has one.
+  blocked.exec("ALTER TABLE positions ADD COLUMN at_round TEXT");
+  blocked.close();
+  const bytes = readFileSync(file);
+
+  assert.throws(() => new Workspace(home, "default"), /duplicate column/);
+  assert.deepEqual(readFileSync(file), bytes);
+  const db = new DatabaseSync(file, { readOnly: true });
+  assert.equal((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 1);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name = 'company_roles'").get()!.n, 0);
+  db.close();
+});
+
 test("opening a workspace saved at version 5 is refused and leaves the file and its folder as they were", (t) => {
   const home = tempHome(t);
   const first = new Workspace(home, "default");
