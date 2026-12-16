@@ -38,8 +38,12 @@ names.
 
 ## The seven steps
 
-1. **General résumé** (Résumé). Write it, paste it, or import a PDF or a Markdown file (`.md` or `.markdown`). Every save is a
-   new version, and earlier ones never change. See [Markdown résumés](#markdown-résumés).
+1. **General résumé** (Résumé). The page opens on the latest version, and every line is edited where it stands: the
+   name, a section, a job, a bullet. Enter adds a bullet, Backspace on an empty one removes it, and buttons add a job or a
+   section. Edits stay a draft until **Save as version N**; **Discard edits** returns to the saved version. Upload a PDF or
+   a Markdown file (`.md` or `.markdown`) onto the same page as a draft of the next version, or switch to **As text**
+   to paste. Older, sent and tailored versions are read-only and offer **Start from this one**. See
+   [Markdown résumés](#markdown-résumés).
 2. **Find openings** (button on Applications). Search public job pages by role, place and keyword, or add one posting by address or text.
 3. **Interest.** Mark an opening Interested to add it to the position board with a set of interview rounds.
 4. **Match.** Give points for each thing the posting asks for, backed by passages quoted from your résumé.

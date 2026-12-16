@@ -1,18 +1,14 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { BLANK_RESUME } from "../../shared/resume.ts";
 import type { Resume } from "../../shared/types.ts";
 import { api, sendPdf, useApi } from "./api.ts";
-import { ResumeEditor } from "./ResumeEditor.tsx";
-import { Button, day, Dialog, Failed, Field, useAction, useNotify } from "./ui.tsx";
-
-const SAVE_LIMIT = 100_000;
-
-interface Imported { kind: "pdf" | "markdown"; text: string; pages: number; name: string; fileId: string; notes: string[]; missing: string[] }
+import { ResumeWorkbench } from "./ResumeWorkbench.tsx";
+import { ImportNotes, useGlyphCheck, type Imported } from "./resumeImport.tsx";
+import { Button, day, Dialog, Failed, Field, useAction } from "./ui.tsx";
 
 export function Resumes({ versionId, go }: { versionId: string | undefined; go: (path: string) => void }) {
   const resumes = useApi<Resume[]>("/api/resumes");
   const [creating, setCreating] = useState(false);
-  const notify = useNotify();
   const list = resumes.data;
   if (resumes.error) return <Failed message={resumes.error} />;
   if (!list) return null;
@@ -59,28 +55,13 @@ export function Resumes({ versionId, go }: { versionId: string | undefined; go: 
           </nav>
           <div className="stack">
             <ResumeHeader resume={current} versionId={version.id} fileId={version.fileId} label={version.label} reload={resumes.reload} />
-            <VersionEditor
-              key={version.id} versionId={version.id}
-              onSave={async (body, note) => {
-                const { versionId: next } = await api("POST", `/api/resumes/${current.id}/versions`, { body, parentId: version.id, note });
-                await resumes.reload();
-                go(`/resume/${next}`);
-                notify(`Saved as a new version. ${version.label} is unchanged.`);
-              }}
-            />
+            <ResumeWorkbench key={version.id} resume={current} version={version} reload={resumes.reload} go={go} />
           </div>
         </div>
       )}
       {creating && <Dialog title="New résumé" onClose={() => setCreating(false)}><NewResume onCreated={created} /></Dialog>}
     </section>
   );
-}
-
-function VersionEditor({ versionId, onSave }: { versionId: string; onSave: (body: string, note: string) => Promise<void> }) {
-  const version = useApi<{ body: string }>(`/api/versions/${versionId}`);
-  if (version.error) return <Failed message={version.error} />;
-  if (!version.data) return null;
-  return <ResumeEditor draftKey={`resume:${versionId}`} saved={version.data.body} saveLabel="Save new version" notePlaceholder="Added the billing project" onSave={onSave} />;
 }
 
 function ResumeHeader({ resume, versionId, fileId, label, reload }: { resume: Resume; versionId: string; fileId: string | null; label: string; reload: () => Promise<void> }) {
@@ -109,31 +90,13 @@ function NewResume({ onCreated }: { onCreated: (versionId: string) => Promise<vo
   const [body, setBody] = useState("");
   const [imported, setImported] = useState<Imported | null>(null);
   const { busy, act } = useAction();
-  const [check, setCheck] = useState<{ body: string; missing: string[] | null } | null>(null);
-  const [attempt, setAttempt] = useState(0);
-  const markdown = imported?.kind === "markdown";
-  const tooLong = markdown && body.length > SAVE_LIMIT;
-  // The exact draft is checked before it can be saved, since a replacement character can be as undrawable as the one it replaced.
-  useEffect(() => {
-    if (!markdown || tooLong || (check?.body === body && check.missing)) return;
-    let current = true;
-    const timer = setTimeout(() => {
-      api<{ missing: string[] }>("POST", "/api/resumes/glyphs", { text: body })
-        .then((answer) => { if (current) setCheck({ body, missing: answer.missing }); })
-        .catch(() => { if (current) setCheck({ body, missing: null }); });
-    }, 250);
-    return () => { current = false; clearTimeout(timer); };
-  }, [body, markdown, tooLong, attempt]);
-  const checked = markdown && !tooLong && check?.body === body;
-  const checking = markdown && !tooLong && !checked;
-  const checkFailed = checked && check.missing === null;
-  const lacking = (checked && check.missing) || [];
+  const glyphs = useGlyphCheck(body, imported?.kind === "markdown");
   const importFile = (file: File) =>
     act("import", async () => {
       const result = await sendPdf<Imported>("/api/resumes/import", file);
       setImported(result);
       setBody(result.text);
-      setCheck(result.kind === "markdown" ? { body: result.text, missing: result.missing } : null);
+      if (result.kind === "markdown") glyphs.seed(result.text, result.missing);
     });
   return (
     <form
@@ -153,34 +116,10 @@ function NewResume({ onCreated }: { onCreated: (versionId: string) => Promise<vo
         </label>
         <Button onClick={() => { setBody(BLANK_RESUME); setImported(null); }}>Start from a blank outline</Button>
       </div>
-      {imported && (
-        <p className="note">
-          {imported.kind === "markdown"
-            ? `Converted ${imported.name} on this computer.`
-            : `Read ${imported.pages} ${imported.pages === 1 ? "page" : "pages"} of ${imported.name} on this computer.`}{" "}
-          Check the text below. The original file is kept with this version.
-        </p>
-      )}
-      {imported?.notes.map((note) => <p className="note" key={note}>{note}</p>)}
-      {tooLong && (
-        <p className="warning" role="alert">
-          The text is {body.length.toLocaleString()} characters, and a version holds at most {SAVE_LIMIT.toLocaleString()}. Trim it before saving.
-        </p>
-      )}
-      {checking && <p className="note">Checking the text for characters the PDF font cannot draw…</p>}
-      {checkFailed && (
-        <p className="warning" role="alert">
-          The text could not be checked for characters the PDF font cannot draw. <Button small onClick={() => setAttempt(attempt + 1)}>Check again</Button>
-        </p>
-      )}
-      {lacking.length > 0 && (
-        <p className="warning" role="alert">
-          The PDF font cannot draw {lacking.join(" ")}. The version will save, but its PDF will not export until you remove {lacking.length === 1 ? "it" : "them"}.
-        </p>
-      )}
+      <ImportNotes imported={imported} glyphs={glyphs} body={body} />
       <Field label="Name">{(id) => <input id={id} value={name} required onChange={(event) => setName(event.target.value)} />}</Field>
       <Field label="Résumé text" hint="Or paste your résumé. Imported Markdown is converted to this form. Use # name, ## section, ### title | dates, - bullet and **bold**.">{(id) => <textarea id={id} className="mono" rows={14} required value={body} onChange={(event) => setBody(event.target.value)} />}</Field>
-      <div><Button tone="primary" type="submit" disabled={!!busy || !body.trim() || tooLong || checking || checkFailed}>Save as version 1</Button></div>
+      <div><Button tone="primary" type="submit" disabled={!!busy || !body.trim() || glyphs.blocked}>Save as version 1</Button></div>
     </form>
   );
 }

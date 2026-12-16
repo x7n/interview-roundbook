@@ -59,7 +59,7 @@ export function ResumeEditor({ draftKey, saved, saveLabel, notePlaceholder, posi
   );
 }
 
-function Assistant({ resume, positionId, onAccept, onClose }: {
+export function Assistant({ resume, positionId, onAccept, onClose }: {
   resume: string; positionId: string | undefined; onAccept: (edit: SuggestedEdit) => void; onClose: () => void;
 }) {
   const [result, setResult] = useState<{ model: string; edits: SuggestedEdit[]; dropped: number } | null>(null);

@@ -189,6 +189,18 @@ blockquote { padding: 2px 0 2px 12px; border-left: 2px solid var(--chosen-line);
 .editor-text { display: grid; gap: 14px; }
 .editor-text textarea { min-height: min(620px, 68vh); }
 .editor-text .save-bar { position: sticky; bottom: 0; padding: 12px 0; background: var(--bg); border-top: 1px solid var(--line); }
+.lines { display: grid; gap: 6px; }
+.lines textarea, .lines input { min-height: 36px; }
+.lines textarea { min-height: 36px; field-sizing: content; resize: none; }
+.line-row { display: grid; gap: 6px; }
+.line-name { font-size: 18px; font-weight: 700; }
+.line-section { margin-top: 12px; font-weight: 700; }
+.line-entry { margin-top: 6px; padding-left: 14px; border-left: 2px solid var(--line-strong); }
+.line-bullet, .line-text, .line-contact { padding-left: 28px; }
+.line-contact, .line-text { padding-left: 0; }
+.line-entry-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 6px; }
+.line-row > .btn, .line-row > .confirm, .line-add { justify-self: start; }
+.line-add { display: flex; flex-wrap: wrap; gap: 6px; padding-left: 14px; }
 .sheet { padding: 40px 44px; border-radius: 6px; background: #fff; color: #1c1f1f; font: 12.5px/1.5 "Helvetica Neue", Arial, sans-serif; overflow-wrap: anywhere; position: sticky; top: 20px; max-height: calc(100vh - 40px); overflow-y: auto; }
 .sheet h1 { font-size: 23px; letter-spacing: -0.01em; }
 .sheet h2 { margin: 16px 0 6px; padding-bottom: 3px; border-bottom: 1px solid #c9cecb; font-size: 12.5px; font-weight: 700; }
@@ -284,6 +296,7 @@ dd { overflow-wrap: anywhere; }
   .opening-detail { order: -1; }
 }
 @media (max-width: 800px) {
+  .line-entry-fields { grid-template-columns: minmax(0, 1fr); }
   main { padding: 20px 14px 48px; }
   .practice { grid-template-columns: minmax(0, 1fr); }
   .question-list { position: static; }

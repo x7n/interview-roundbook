@@ -41,6 +41,13 @@ export function versionSummaries(db: DatabaseSync, where: string, ...params: SQL
   ).map((row) => ({
     id: row.id, resumeId: row.resume_id, number: row.number, label: `${row.name} v${row.number}`, note: row.note,
     parent: row.parent_label, fileId: row.file_id, createdAt: row.created_at, submissions: row.submissions,
+    sentTo: all<{ position_id: string; company: string; title: string; submitted_on: string }>(
+      db,
+      `SELECT s.position_id, c.name AS company, p.title, s.submitted_on FROM submissions s
+       JOIN positions p ON p.id = s.position_id JOIN companies c ON c.id = p.company_id
+       WHERE s.resume_version_id = ? ORDER BY s.submitted_on, s.created_at`,
+      row.id,
+    ).map((sent) => ({ positionId: sent.position_id, company: sent.company, title: sent.title, submittedOn: sent.submitted_on })),
   }));
 }
 
