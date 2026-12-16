@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import { createWriteStream, rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { open } from "node:fs/promises";
@@ -68,7 +69,7 @@ const strings = (value: unknown): string[] => {
   return value.map(line).filter(Boolean);
 };
 
-export function createApp(workspace: Workspace, client = new PublicClient()): Server {
+export function createApp(workspace: Workspace, client = new PublicClient(), desktopCredential?: string): Server {
   const router = new Router();
   const searches = new Searches(client);
   // Read through the workspace each time: a restore replaces the open database.
@@ -573,7 +574,11 @@ export function createApp(workspace: Workspace, client = new PublicClient()): Se
   const server = createServer((req, res) => {
     commonHeaders(res);
     const { port } = server.address() as { port: number };
-    const refused = refusal(req, port);
+    const supplied = req.headers["x-roundbook-desktop-session"];
+    const expected = desktopCredential === undefined ? undefined : Buffer.from(desktopCredential);
+    const actual = typeof supplied === "string" ? Buffer.from(supplied) : Buffer.alloc(0);
+    const authorized = expected === undefined || (actual.length === expected.length && timingSafeEqual(actual, expected));
+    const refused = refusal(req, port) ?? (authorized ? null : "This desktop session is not authorized.");
     if (refused) {
       send(res, 403, { error: refused });
       return;
