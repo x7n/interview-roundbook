@@ -8,11 +8,12 @@ type Show = "latest" | "reviewing" | "all" | "dismissed";
 const PAGE = 60;
 
 export function Openings({ go }: { go: (path: string) => void }) {
-  const focus = decodeURIComponent(window.location.hash.split("/")[2] ?? "");
+  const target = window.location.hash.startsWith("#/openings/target?") ? new URLSearchParams(window.location.hash.split("?")[1]) : null;
+  const focus = target ? "" : decodeURIComponent(window.location.hash.split("/")[2] ?? "");
   const workspace = useApi<Workspace>("/api/workspace");
   const postings = useApi<PostingSummary[]>("/api/postings");
   const sources = useApi<Source[]>("/api/sources");
-  const [query, setQuery] = useState<SearchQuery | null>(null);
+  const [query, setQuery] = useState<SearchQuery | null>(() => target ? { role: target.get("role") ?? "", location: "", keywords: target.get("company") ?? "" } : null);
   const [search, setSearch] = useState<SearchRun | null>(null);
   const [dialog, setDialog] = useState<"sources" | "add" | null>(null);
   const { busy, act } = useAction();

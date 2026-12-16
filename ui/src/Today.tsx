@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { BoardRow, CompanySummary, Resume } from "../../shared/types.ts";
 import { useApi } from "./api.ts";
 import { PHASES } from "./Board.tsx";
@@ -8,7 +9,7 @@ const COMPANIES_SHOWN = 3;
 const FINISHED = new Set(["Offer", "Rejected", "Withdrawn"]);
 
 /** Where to pick up: the next step on each opening, and target companies with no job yet. */
-export function Today() {
+export function Today({ setup, hideHeader = false }: { setup?: ReactNode; hideHeader?: boolean }) {
   const board = useApi<BoardRow[]>("/api/board");
   const companies = useApi<CompanySummary[]>("/api/companies");
   const resumes = useApi<Resume[]>("/api/resumes");
@@ -20,12 +21,13 @@ export function Today() {
   const empty = board.data.length === 0 && companies.data.length === 0 && resumes.data.length === 0;
   return (
     <section className="page">
-      <header className="page-head">
+      {!hideHeader && <header className="page-head">
         <div>
-          <h1>Today</h1>
+          <h1>Goal</h1>
           <p>{empty ? "Start with a target company, an opening or your résumé. None needs the others first." : "Pick up where you left off."}</p>
         </div>
-      </header>
+      </header>}
+      {setup}
       {empty && (
         <div className="start-actions">
           <a className="btn btn-primary" href="#/companies">Add a company</a>

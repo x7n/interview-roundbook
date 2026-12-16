@@ -4,7 +4,7 @@ import type { Workspace } from "../../shared/types.ts";
 import { useApi, useRoute } from "./api.ts";
 import { Bank } from "./Bank.tsx";
 import { Companies, CompanyPage } from "./Companies.tsx";
-import { Today } from "./Today.tsx";
+import { Goal } from "./Goal.tsx";
 import { Applications } from "./Applications.tsx";
 import { Board } from "./Board.tsx";
 import { Openings } from "./Openings.tsx";
@@ -24,7 +24,7 @@ window.EXCALIDRAW_ASSET_PATH = "/";
 
 /** Draws in a 20-unit box with the stroke the menu styles set. */
 const PLACES: { path: string; name: string; icon: string; pages: string[] }[] = [
-  { path: "today", name: "Today", icon: "M4 5h12v11H4zM4 8.5h12M7 3v3M13 3v3", pages: ["today"] },
+  { path: "goal", name: "Goal", icon: "M5 17.5V3M5 3.8h10.5l-2.6 3.6 2.6 3.6H5", pages: ["goal", "today"] },
   { path: "applications", name: "Applications", icon: "M3 7h14v9H3zM7.5 7V4.5h5V7M3 11h14", pages: ["applications", "board", "position", "openings"] },
   { path: "companies", name: "Companies", icon: "M5 17V4h7v13M12 8h3v9M2.5 17h15M8 7h1M8 10h1M8 13h1", pages: ["companies"] },
   { path: "questions", name: "Question bank", icon: "M10 17.5a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15zM7.8 7.8a2.3 2.3 0 1 1 3.3 2c-.8.4-1.1.9-1.1 1.7M10 14h.01", pages: ["questions"] },
@@ -35,12 +35,12 @@ const PLACES: { path: string; name: string; icon: string; pages: string[] }[] = 
 function App() {
   const [route, go] = useRoute();
   const workspace = useApi<Workspace>("/api/workspace");
-  const page = route[0] ?? "today";
+  const page = route[0] ?? "goal";
   const profile = workspace.data && workspace.data.profile !== "default" ? workspace.data.profile : null;
   return (
     <div className="shell">
       <nav className="side-menu" aria-label="Roundbook">
-        <a className="brand" href="#/today"><i className="mark" aria-hidden="true" /><span>Roundbook</span></a>
+        <a className="brand" href="#/goal"><i className="mark" aria-hidden="true" /><span>Roundbook</span></a>
         {PLACES.map(({ path, name, icon, pages }) => (
           <a key={path} className={`place${path === "workspace" ? " last" : ""}`} href={`#/${path}`} aria-current={pages.includes(page) ? "page" : undefined} title={path === "workspace" && profile ? `${name} · ${profile}` : undefined}>
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d={icon} /></svg>
@@ -51,7 +51,7 @@ function App() {
       <div className="content">
         <main>
           {workspace.error && <Failed message={workspace.error} />}
-          {page === "today" && <Today />}
+          {(page === "today" || page === "goal") && <Goal key={page} />}
           {page === "applications" && !route[1] && <Applications go={go} />}
           {(page === "board" || (page === "applications" && route[1])) && <Board focus={route[1]} go={go} />}
           {page === "position" && route[1] && <Position key={route[1]} id={route[1]} rest={route.slice(2)} go={go} />}

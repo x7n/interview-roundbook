@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { path, place, wasApplied } from "../../shared/applications.ts";
 import { ROLE_FAMILIES } from "../../shared/roles.ts";
-import { STATUSES, type PositionDetail, type Resume, type StepState } from "../../shared/types.ts";
+import { STATUSES, type CompanyDetail, type PositionDetail, type Resume, type StepState } from "../../shared/types.ts";
 import { api, sendPdf, useApi } from "./api.ts";
 import { Match, versionOptions } from "./Match.tsx";
 import { Practice } from "./Practice.tsx";
@@ -117,6 +117,7 @@ function Posting({ position, set, reload, go }: { position: PositionDetail; set:
 }
 
 function EditDetails({ position, onClose, onSaved }: { position: PositionDetail; onClose: () => void; onSaved: SetPosition }) {
+  const company = useApi<CompanyDetail>(`/api/companies/${position.companyId}`);
   const [form, setForm] = useState({ title: position.title, role: position.role, location: position.location, description: position.description });
   const { busy, act } = useAction();
   const change = (part: Partial<typeof form>) => setForm({ ...form, ...part });
@@ -125,9 +126,10 @@ function EditDetails({ position, onClose, onSaved }: { position: PositionDetail;
       <form className="stack" onSubmit={(event) => { event.preventDefault(); void act("save", async () => onSaved(await api("PATCH", `/api/positions/${position.id}`, form))); }}>
         <Field label="Job title">{(id) => <input id={id} value={form.title} required onChange={(event) => change({ title: event.target.value })} />}</Field>
         <div className="grid-2">
-          <Select label="Role" value={form.role} onChange={(role) => change({ role })} options={[...new Set([position.role, ...ROLE_FAMILIES])]} />
+          <Select label="Role" value={form.role} onChange={(role) => change({ role })} disabled={!company.ready} options={[...new Set([position.role, ...(company.data?.roles.map((role) => role.name) ?? []), ...ROLE_FAMILIES])]} />
           <Field label="Location">{(id) => <input id={id} value={form.location} onChange={(event) => change({ location: event.target.value })} />}</Field>
         </div>
+        {company.error && <Failed message={company.error} />}
         <Field label="Description">{(id) => <textarea id={id} rows={14} value={form.description} onChange={(event) => change({ description: event.target.value })} />}</Field>
         <div><Button tone="primary" type="submit" disabled={!!busy}>Save details</Button></div>
       </form>

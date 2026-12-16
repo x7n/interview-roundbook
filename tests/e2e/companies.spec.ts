@@ -5,7 +5,7 @@ import type { CompanyDetail } from "../../shared/types.ts";
 import { position, SCENE, startApp } from "../support.ts";
 import { expect, test } from "./browser.ts";
 
-const PLACES = ["Today", "Applications", "Companies", "Question bank", "Résumé", "Workspace"];
+const PLACES = ["Goal", "Applications", "Companies", "Question bank", "Résumé", "Workspace"];
 const menu = (page: Page) => page.getByRole("navigation", { name: "Roundbook" });
 
 test("from an empty workspace a company is prepared with no job, and a question is added to two companies from the bank", async ({ page, t }) => {
@@ -95,7 +95,7 @@ test("the menu keeps six places and no company names with 100 companies, by keyb
 
   await page.setViewportSize({ width: 390, height: 800 });
   const first = (await app.api<{ id: string; name: string }[]>("GET", "/api/companies"))[0]!;
-  const pages: [string, string][] = [["today", "Today"], ["companies", "Companies"], [`companies/${first.id}`, first.name], ["questions", "Question bank"], ["resume", "General résumé"], ["workspace", "Workspace"], ["board", "Position board"]];
+  const pages: [string, string][] = [["today", "Goal"], ["companies", "Companies"], [`companies/${first.id}`, first.name], ["questions", "Question bank"], ["resume", "General résumé"], ["workspace", "Workspace"], ["board", "Position board"]];
   for (const [hash, heading] of pages) {
     await page.goto(`${app.base}/#/${hash}`);
     await expect(page.getByRole("heading", { name: heading, level: 1 }), `${hash} has not loaded`).toBeVisible();
@@ -250,7 +250,7 @@ test("a failed company link keeps the saved question, retrying adds no second on
   await expect(page.getByText("also deletes Alder Labs's note and practiced mark")).toBeVisible();
 });
 
-test("Today shows the three newest companies with no job and links to the rest; a name with an extra space opens the company", async ({ page, t }) => {
+test("Goal without a saved goal shows the three newest companies with no job and links to the rest; a name with an extra space opens the company", async ({ page, t }) => {
   const app = await startApp(t);
   for (const name of ["Aster", "Birch", "Cedar", "Dune"]) await app.api("POST", "/api/companies", { name });
   await page.goto(app.base);
@@ -571,7 +571,7 @@ test("while a question or a link is being saved, its fields and the company pick
   await expect(page.getByRole("list", { name: "Companies that hold this question" }).getByRole("link", { name: "Finch Works" })).toBeVisible();
 });
 
-test("a company with no job keeps its question findable in the bank, its answer and diagram match job practice, and Today leaves out a newer company with a job", async ({ page, t }) => {
+test("a company with no job keeps its question findable in the bank, its answer and diagram match job practice, and Goal without a saved goal leaves out a newer company with a job", async ({ page, t }) => {
   const app = await startApp(t);
   const { id } = await app.api<{ id: string }>("POST", "/api/companies", { name: "Northwind" });
   await app.api("POST", `/api/companies/${id}/roles`, { name: "Backend Engineer" });
@@ -623,7 +623,7 @@ test("a long profile name wraps inside the phone menu rail instead of being clip
   const app = await startApp(t, { profile: "p".repeat(40) });
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto(`${app.base}/#/today`);
-  await expect(page.getByRole("heading", { name: "Today", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Goal", level: 1 })).toBeVisible();
   // The profile name loads separately from the page, so wait for it before measuring the rail.
   await expect(menu(page).getByRole("link", { name: /^Workspace/ })).toContainText("p".repeat(40));
   const rail = await menu(page).evaluate((nav) => ({

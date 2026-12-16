@@ -1,16 +1,13 @@
 import type { DatabaseSync } from "node:sqlite";
+import { DATED_GOAL_STEPS as DATED, dayNumber, suggestedDates, type DatedGoalStep as Dated } from "../shared/goal.ts";
+export { suggestedDates } from "../shared/goal.ts";
 import { GOAL_STEPS, type GoalDetail, type GoalOwnStep, type GoalStep, type GoalTarget } from "../shared/types.ts";
 import { addCompany, addRole, findRole } from "./companies.ts";
 import { all, get, newId, run, tx } from "./db.ts";
 import { AppError } from "./errors.ts";
 import { checkDay } from "./positions.ts";
 
-/** The steps whose dates can be set on their own; Offer and Start use the goal's two dates. */
-const DATED = ["research", "apply", "practice", "interview"] as const;
-type Dated = (typeof DATED)[number];
-
 const MIN_DAYS = 5;
-const DAY_MS = 86_400_000;
 
 export interface GoalInput {
   offerBy: string;
@@ -35,15 +32,6 @@ interface GoalRow {
 }
 
 export const today = (): string => new Date().toLocaleDateString("sv-SE");
-
-const dayNumber = (day: string): number => Date.parse(`${day}T00:00:00Z`) / DAY_MS;
-const dayOf = (number: number): string => new Date(number * DAY_MS).toISOString().slice(0, 10);
-
-/** The set day plus one to four fifths of the days to the offer date, rounded. */
-export function suggestedDates(setOn: string, offerBy: string): Record<Dated, string> {
-  const span = dayNumber(offerBy) - dayNumber(setOn);
-  return Object.fromEntries(DATED.map((step, i) => [step, dayOf(dayNumber(setOn) + Math.round(((i + 1) * span) / 5))])) as Record<Dated, string>;
-}
 
 function goalRow(db: DatabaseSync): GoalRow | undefined {
   return get<GoalRow>(db, "SELECT * FROM goal WHERE id = 1");
