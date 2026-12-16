@@ -23,7 +23,8 @@ const HEADINGS: LineKind[] = ["name", "section", "entry"];
  * without it, so the draft still knows what needs fixing after the editor is closed and opened again.
  */
 export const UNTITLED = "\u200b";
-const plain = (text: string): string => text.replaceAll(UNTITLED, "");
+/** Only the one the editor puts first in a title or line; a zero-width space the person wrote elsewhere stays. */
+const plain = (text: string): string => (text.startsWith(UNTITLED) ? text.slice(UNTITLED.length) : text);
 
 /**
  * Text is read without trimming its end, so a space typed at the end of a box is still there on the next draw.
@@ -39,7 +40,7 @@ export function parseLines(body: string): Line[] {
     if (line.startsWith("### ")) {
       const [text = "", ...aside] = after(raw, 3).split(" | ");
       inHeader = false;
-      return { kind: "entry", text: plain(text), aside: plain(aside.join(" | ")), raw };
+      return { kind: "entry", text: plain(text), aside: aside.join(" | "), raw };
     }
     if (line.startsWith("## ")) { inHeader = false; return { kind: "section", text: plain(after(raw, 2)), aside: "", raw }; }
     if (line.startsWith("# ")) { inHeader = true; return { kind: "name", text: plain(after(raw, 1)), aside: "", raw }; }
@@ -79,8 +80,10 @@ export function ambiguous(lines: Line[]): number[] {
 /** The text of a draft. Placeholders are left out, and the draft markers are put where a line needs one. */
 export function textOf(lines: Line[]): string {
   return formatLines(lines.flatMap((read, index) => {
-    // A line read with a marker is written again from its fields, so a marker the person has made unneeded is not kept.
-    const line = read.raw?.includes(UNTITLED) && read.kind !== "bullet" ? { ...read, raw: undefined } : read;
+    // A marker the person has made unneeded, by giving the line its title or text, is dropped; nothing else in the line is touched.
+    const line = !isEmpty(read) && ambiguous([read]).length === 0 && read.raw !== undefined && read.kind !== "bullet"
+      ? { ...read, raw: read.raw.replace(/^(\s*(?:#{1,3} |))\u200b/, "$1") }
+      : read;
     const heading = HEADINGS.includes(line.kind) && isEmpty(line);
     if (!heading) {
       if (line.raw === undefined && isEmpty(line)) return [];

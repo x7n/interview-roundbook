@@ -110,3 +110,8 @@ test("a title typed after the untitled marker, or a reworded flagged line, is sa
   assert.equal(cleaned("# Sam\n\n## Skills\n\u200bGo and Rust"), "# Sam\n\n## Skills\nGo and Rust");
   assert.equal(cleaned("# Sam\n\n## Skills\n\u200b# Not a name"), "# Sam\n\n## Skills\n\u200b# Not a name");
 });
+
+test("a zero-width space the person wrote inside a line survives saving, and only the editor's marker is dropped", () => {
+  const body = "# Sam\n\n## Experience\n### Acme\u200bCorp | 20\u200b20\n- Built\u200bit\n### \u200bTitled\n\n## Skills\nGo\u200band Rust";
+  assert.equal(cleaned(body), body.replace("\u200bTitled", "Titled"));
+});
