@@ -24,7 +24,8 @@ To update, run `git pull` and `npm ci`, then start it again.
 
 ## The seven steps
 
-1. **General résumé.** Write it or import a PDF. Every save is a new version, and earlier ones never change.
+1. **General résumé.** Write it, paste it, or import a PDF or a Markdown file (`.md` or `.markdown`). Every save is a
+   new version, and earlier ones never change. See [Markdown résumés](#markdown-résumés).
 2. **Find openings.** Search public job pages by role, place and keyword, or add one posting by address or text.
 3. **Interest.** Mark an opening Interested to add it to the position board with a set of interview rounds.
 4. **Match.** Give points for each thing the posting asks for, backed by passages quoted from your résumé.
@@ -55,6 +56,27 @@ change before you answer, it asks again.
 
 An answer and its diagram belong to the question, so they appear at every company that asks it. Each position
 also has its own note for what to adapt.
+
+## Markdown résumés
+
+Roundbook converts a Markdown file on your computer into its own résumé text and shows it for you to check before
+you save a version. Once a file is converted, the file itself is stored in your workspace, so a backup includes it
+even if you never save. A file that is refused is not stored. After you save, it opens from the version's **Original file** link. It is never recorded as
+the PDF you sent.
+
+- Front matter (`name`, `email`, `phone`, `location`, `website`, `title`) fills the top of the résumé.
+- `#` is the name, `##` or an underlined heading is a section, `###` is a job or project with `| dates`, and deeper
+  headings become bold lines.
+- Bullets (`-`, `*`, `+`), numbered lists and wrapped lines become bullets. Tables become `label: value` bullets.
+- Links show their address in brackets, `__bold__` and `**bold**` stay bold, and italics, backticks, rules and
+  comments are dropped.
+- Images become their alt text and are never fetched.
+- Characters the PDF font cannot draw, such as emoji, are named on the check step and checked again as you edit. The
+  version still saves, but its PDF will not export until they are removed. A version holds at most 100,000
+  characters, so a longer conversion, which is imported and stored, must be trimmed before saving. A file that
+  reuses its link references so often that the converted text would dwarf the file is refused instead, and nothing
+  is stored.
+- Empty files, files that are not UTF-8 text, and other file types are refused with a message.
 
 ## What is private and what is public
 

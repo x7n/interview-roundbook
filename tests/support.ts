@@ -1,5 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
-import { createServer } from "node:http";
+import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp, listen } from "../server/app.ts";
@@ -60,6 +60,7 @@ export function recordedWeb(pages: Record<string, PageResponse | (() => PageResp
 
 export interface App {
   base: string;
+  server: Server;
   workspace: Workspace;
   api: <T = any>(method: string, path: string, body?: unknown) => Promise<T>;
   raw: (method: string, path: string, init?: RequestInit) => Promise<Response>;
@@ -81,7 +82,7 @@ export async function startApp(t: Cleanup, options: { home?: string; profile?: s
   };
   t.after(stop);
   return {
-    base, workspace, raw, stop,
+    base, server, workspace, raw, stop,
     api: async (method, path, body) => {
       const response = await raw(method, path, body === undefined ? {} : { body: JSON.stringify(body) });
       const answer = await response.json();

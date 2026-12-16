@@ -3,7 +3,7 @@ import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type { Resume, ResumeVersionSummary } from "../shared/types.ts";
 import { all, get, newId, now, run, tx } from "./db.ts";
 import { AppError, notFound } from "./errors.ts";
-import { renderResume } from "./pdf.ts";
+import { assertPdf, renderResume } from "./pdf.ts";
 
 export interface VersionRow {
   id: string;
@@ -118,10 +118,47 @@ export function storePdf(db: DatabaseSync, name: string, bytes: Uint8Array): str
   return id;
 }
 
+const MARKDOWN_MIME = "text/markdown; charset=utf-8";
+export const isMarkdownName = (name: string): boolean => /\.(md|markdown)$/i.test(name);
+
+/** Decodes a Markdown file. Refuses empty files and anything that is not UTF-8 text. */
+export function readMarkdown(bytes: Uint8Array): string {
+  if (bytes.length === 0) throw new AppError(422, "That file is empty. Choose a Markdown file that has your résumé in it.");
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new AppError(415, "That file is not text. Choose a Markdown file saved as UTF-8, or import a PDF instead.");
+  }
+  // Tab, line feed, form feed and carriage return are ordinary in text; the other control characters mean a binary file.
+  if (/[\u0000-\u0008\u000b\u000e-\u001f\u007f-\u009f]/.test(text)) {
+    throw new AppError(415, "That file is not text. Choose a Markdown file saved as UTF-8, or import a PDF instead.");
+  }
+  if (!text.trim()) throw new AppError(422, "That file has only blank space in it. Choose a Markdown file that has your résumé in it.");
+  return text;
+}
+
+export function storeMarkdown(db: DatabaseSync, name: string, bytes: Uint8Array): string {
+  const id = newId();
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  run(db, "INSERT INTO files (id, name, mime, sha256, bytes, created_at) VALUES (?, ?, ?, ?, ?, ?)", id, name, MARKDOWN_MIME, sha256, bytes, now());
+  return id;
+}
+
 export function readFile(db: DatabaseSync, id: string): FileRow {
   const row = get<FileRow>(db, "SELECT * FROM files WHERE id = ?", id);
   if (!row) throw notFound("This document");
   return row;
+}
+
+/**
+ * The document recorded as sent is always a PDF; an imported Markdown original is never one.
+ * Files stored by older versions carry a PDF label on the strength of a signature alone, so the bytes are opened too.
+ */
+async function assertSentPdf(db: DatabaseSync, id: string): Promise<void> {
+  const file = readFile(db, id);
+  if (file.mime !== "application/pdf") throw new AppError(415, "Only a PDF can be recorded as the résumé you sent. Export this version as a PDF and attach that.");
+  await assertPdf(file.bytes);
 }
 
 export const pdfName = (label: string): string => `${label.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "")}.pdf`;
@@ -142,10 +179,14 @@ export async function recordSubmission(
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.submittedOn) || Number.isNaN(Date.parse(input.submittedOn))) {
     throw new AppError(400, "Enter the date you applied.");
   }
-  const version = input.resumeVersionId ? versionRow(database(), input.resumeVersionId) : null;
+  const checked = database();
+  const version = input.resumeVersionId ? versionRow(checked, input.resumeVersionId) : null;
   if (!version && !input.fileId) throw new AppError(400, "Choose the résumé version or the PDF you sent.");
+  if (input.fileId) await assertSentPdf(checked, input.fileId);
   const drawn = input.fileId ? null : await versionPdf(version!);
+  // A restore swaps the workspace; what was checked or drawn above belongs to the one it replaced.
   const db = database();
+  if (db !== checked) throw new AppError(409, "The workspace was restored while this was being recorded. Record the submission again.");
   return tx(db, () => {
     const position = get<{ status: string }>(db, "SELECT status FROM positions WHERE id = ?", positionId);
     if (!position) throw notFound("This position");
