@@ -213,6 +213,17 @@ test("clearing one drawing leaves the other, from the menu and from the key, and
   expect(await count("diagram")).toBe(drawn.architecture);
   await toggleViewMode();
 
+  // Nor while the editor waits for an element to link to.
+  await architecture.locator("canvas").last().click({ position: { x: 260, y: 200 } });
+  await page.keyboard.press("ControlOrMeta+k");
+  await architecture.getByRole("button", { name: "Link to object" }).click();
+  await architecture.getByTestId("main-menu-trigger").press("Space");
+  await expect(page.getByTestId("dropdown-menu")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Clear canvas" }).or(page.getByRole("menuitem", { name: "Clear canvas" }))).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+Backspace");
+  await expect(dialogs).toHaveCount(0);
+  expect(await count("diagram")).toBe(drawn.architecture);
+
   // Emptied, both optional sections stay until the question is opened again.
   await page.getByRole("button", { name: "Add out of scope" }).click();
   await page.keyboard.type("Billing");
