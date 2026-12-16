@@ -1,0 +1,70 @@
+import { useEffect, useState } from "react";
+import { api } from "./api.ts";
+import { Button } from "./ui.tsx";
+
+export const SAVE_LIMIT = 100_000;
+
+export interface Imported { kind: "pdf" | "markdown"; text: string; pages: number; name: string; fileId: string; notes: string[]; missing: string[] }
+
+/**
+ * Checks the exact draft before it can be saved, since a replacement character can be as undrawable as the one it
+ * replaced. Only a Markdown draft is checked: a PDF's text came out of a font that drew it.
+ */
+export function useGlyphCheck(body: string, active: boolean) {
+  const [check, setCheck] = useState<{ body: string; missing: string[] | null } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const tooLong = active && body.length > SAVE_LIMIT;
+  useEffect(() => {
+    if (!active || tooLong || (check?.body === body && check.missing)) return;
+    let current = true;
+    const timer = setTimeout(() => {
+      api<{ missing: string[] }>("POST", "/api/resumes/glyphs", { text: body })
+        .then((answer) => { if (current) setCheck({ body, missing: answer.missing }); })
+        .catch(() => { if (current) setCheck({ body, missing: null }); });
+    }, 250);
+    return () => { current = false; clearTimeout(timer); };
+  }, [body, active, tooLong, attempt]);
+  const checked = active && !tooLong && check?.body === body;
+  const checking = active && !tooLong && !checked;
+  const failed = checked && check.missing === null;
+  const lacking = (checked && check.missing) || [];
+  return {
+    tooLong, checking, failed, lacking,
+    blocked: tooLong || checking || failed,
+    retry: () => setAttempt(attempt + 1),
+    seed: (text: string, missing: string[]) => setCheck({ body: text, missing }),
+  };
+}
+
+/** What the conversion did and what is wrong with the text, shown beside the draft to check. */
+export function ImportNotes({ imported, glyphs, body }: { imported: Imported | null; glyphs: ReturnType<typeof useGlyphCheck>; body: string }) {
+  return (
+    <>
+      {imported && (
+        <p className="note">
+          {imported.kind === "markdown"
+            ? `Converted ${imported.name} on this computer.`
+            : `Read ${imported.pages} ${imported.pages === 1 ? "page" : "pages"} of ${imported.name} on this computer.`}{" "}
+          Check the text below. The original file is kept with this version.
+        </p>
+      )}
+      {imported?.notes.map((note) => <p className="note" key={note}>{note}</p>)}
+      {glyphs.tooLong && (
+        <p className="warning" role="alert">
+          The text is {body.length.toLocaleString()} characters, and a version holds at most {SAVE_LIMIT.toLocaleString()}. Trim it before saving.
+        </p>
+      )}
+      {glyphs.checking && <p className="note">Checking the text for characters the PDF font cannot draw…</p>}
+      {glyphs.failed && (
+        <p className="warning" role="alert">
+          The text could not be checked for characters the PDF font cannot draw. <Button small onClick={glyphs.retry}>Check again</Button>
+        </p>
+      )}
+      {glyphs.lacking.length > 0 && (
+        <p className="warning" role="alert">
+          The PDF font cannot draw {glyphs.lacking.join(" ")}. The version will save, but its PDF will not export until you remove {glyphs.lacking.length === 1 ? "it" : "them"}.
+        </p>
+      )}
+    </>
+  );
+}

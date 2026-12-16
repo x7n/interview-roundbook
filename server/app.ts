@@ -35,7 +35,7 @@ import {
 } from "./questions.ts";
 import {
   addVersion, createResume, isMarkdownName, listResumes, readFile, readMarkdown, recordSubmission, renameResume, saveTailored, storeMarkdown, storePdf,
-  versionLabel, versionPdf, versionRow,
+  versionLabel, versionPdf, versionRow, versionSentTo,
 } from "./resumes.ts";
 import type { Workspace } from "./workspace.ts";
 
@@ -369,11 +369,15 @@ export function createApp(workspace: Workspace, client = new PublicClient()): Se
   router.on("PATCH /api/resumes/:id", async ({ params, json }) => renameResume(workspace.db, params.id!, line((await json()).name)));
   router.on("POST /api/resumes/:id/versions", async ({ params, json }) => {
     const body = await json();
-    return { versionId: addVersion(workspace.db, params.id!, { body: str(body.body), parentId: line(body.parentId) || null, note: line(body.note) }) };
+    const db = workspace.db;
+    // A version keeps the file it was read from, as a new résumé's first version does.
+    const fileId = line(body.fileId) || null;
+    if (fileId) readFile(db, fileId);
+    return { versionId: addVersion(db, params.id!, { body: str(body.body), parentId: line(body.parentId) || null, fileId, note: line(body.note) }) };
   });
   router.on("GET /api/versions/:id", ({ params }) => {
     const row = versionRow(workspace.db, params.id!);
-    return { id: row.id, label: versionLabel(workspace.db, row.id), body: row.body, createdAt: row.created_at };
+    return { id: row.id, label: versionLabel(workspace.db, row.id), body: row.body, createdAt: row.created_at, sentTo: versionSentTo(workspace.db, row.id) };
   });
   router.on("GET /api/versions/:id/pdf", async ({ params, req, res }) => {
     const pdf = await versionPdf(versionRow(workspace.db, params.id!));

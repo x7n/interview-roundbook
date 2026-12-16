@@ -313,6 +313,9 @@ export interface ResumeVersionSummary {
   submissions: number;
 }
 
+/** Where one version was sent, oldest first. */
+export interface SentTo { positionId: string; company: string; title: string; submittedOn: string }
+
 export interface Resume {
   id: string;
   name: string;

@@ -6,13 +6,24 @@ import { Button, Dialog, Empty, Field, ResumeSheet, Select, useAction, useNotify
 /** Unsaved text survives moving between screens, until it is saved as a version or discarded. */
 const drafts = new Map<string, string>();
 
+/** The draft as it stands now, whichever screen holds it. */
+export const peekDraft = (key: string): string | undefined => drafts.get(key);
+
+/** Every screen showing a draft redraws when any of them changes it, so a late answer reaches the editor that is open now. */
+const watchers = new Set<() => void>();
+
 export function useDraft(key: string, saved: string) {
   const [, redraw] = useState(0);
+  useEffect(() => {
+    const watcher = () => redraw((n) => n + 1);
+    watchers.add(watcher);
+    return () => void watchers.delete(watcher);
+  }, []);
   const value = drafts.get(key) ?? saved;
   const set = (next: string) => {
     if (next === saved) drafts.delete(key);
     else drafts.set(key, next);
-    redraw((n) => n + 1);
+    watchers.forEach((watcher) => watcher());
   };
   const dirty = value !== saved;
   useEffect(() => {
@@ -59,7 +70,7 @@ export function ResumeEditor({ draftKey, saved, saveLabel, notePlaceholder, posi
   );
 }
 
-function Assistant({ resume, positionId, onAccept, onClose }: {
+export function Assistant({ resume, positionId, onAccept, onClose }: {
   resume: string; positionId: string | undefined; onAccept: (edit: SuggestedEdit) => void; onClose: () => void;
 }) {
   const [result, setResult] = useState<{ model: string; edits: SuggestedEdit[]; dropped: number } | null>(null);

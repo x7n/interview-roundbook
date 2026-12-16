@@ -234,3 +234,21 @@ test("a Markdown file that reuses its references until the draft would dwarf it 
   assert.equal(response.status, 422);
   assert.match((await response.json()).error, /reuses its link references/);
 });
+
+test("a new version keeps the file it was read from, and a version shows where it was sent", async (t) => {
+  const app = await startApp(t);
+  const first = await generalResume(app);
+  const { resumeId } = (await app.api<Resume[]>("GET", "/api/resumes"))[0]!.versions[0]!;
+  const imported = await (await importFile(app, "maya.md", MAYA_MD)).json();
+  const { versionId } = await app.api("POST", `/api/resumes/${resumeId}/versions`, { body: imported.text, parentId: first, fileId: imported.fileId, note: "Imported from maya.md" });
+  const versions = (await app.api<Resume[]>("GET", "/api/resumes"))[0]!.versions;
+  assert.deepEqual(versions.map((v) => [v.number, v.fileId]), [[1, null], [2, imported.fileId]]);
+  assert.equal(Buffer.from(await (await app.raw("GET", `/api/files/${versions[1]!.fileId}`)).arrayBuffer()).equals(MAYA_MD), true);
+  await assert.rejects(app.api("POST", `/api/resumes/${resumeId}/versions`, { body: "# Sam", fileId: "nope" }), { status: 404 });
+  assert.equal((await app.api<Resume[]>("GET", "/api/resumes"))[0]!.versions.length, 2);
+
+  const job = await position(app, { company: "Alder Labs", title: "Backend Engineer" });
+  await app.api("POST", `/api/positions/${job.id}/submissions`, { resumeVersionId: versionId, submittedOn: "2026-12-10", note: "" });
+  assert.deepEqual((await app.api("GET", `/api/versions/${versionId}`)).sentTo, [{ positionId: job.id, company: "Alder Labs", title: "Backend Engineer", submittedOn: "2026-12-10" }]);
+  assert.deepEqual((await app.api("GET", `/api/versions/${first}`)).sentTo, []);
+});
