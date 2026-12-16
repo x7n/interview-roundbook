@@ -393,6 +393,19 @@ function upgradeFrom3(db: DatabaseSync): void {
   db.exec("ALTER TABLE positions ADD COLUMN at_round TEXT REFERENCES rounds(id) ON DELETE SET NULL; PRAGMA user_version = 4");
 }
 
+/**
+ * Marks a job as edited. The time moves forward by at least a millisecond on every
+ * call, so two edits never leave the same value; a client holding an older value
+ * can tell something changed.
+ */
+export function touchPosition(db: DatabaseSync, positionId: string): void {
+  const current = get<{ updated_at: string }>(db, "SELECT updated_at FROM positions WHERE id = ?", positionId)?.updated_at;
+  const at = new Date();
+  const last = current ? Date.parse(current) : Number.NEGATIVE_INFINITY;
+  const next = at.getTime() > last ? at : new Date(last + 1);
+  run(db, "UPDATE positions SET updated_at = ? WHERE id = ?", next.toISOString(), positionId);
+}
+
 export const newId = (): string => randomUUID();
 export const now = (): string => new Date().toISOString();
 

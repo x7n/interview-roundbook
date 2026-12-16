@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type { Resume, ResumeVersionSummary, SentTo } from "../shared/types.ts";
-import { all, get, newId, now, run, tx } from "./db.ts";
+import { all, get, newId, now, run, touchPosition, tx } from "./db.ts";
 import { AppError, notFound } from "./errors.ts";
 import { assertPdf, renderResume } from "./pdf.ts";
 
@@ -211,7 +211,7 @@ export async function recordSubmission(
       run(db, "UPDATE positions SET status = 'Applied' WHERE id = ?", positionId);
       run(db, "INSERT INTO status_events (position_id, status, at) VALUES (?, 'Applied', ?)", positionId, now());
     }
-    run(db, "UPDATE positions SET updated_at = ? WHERE id = ?", now(), positionId);
+    touchPosition(db, positionId);
     return id;
   });
 }

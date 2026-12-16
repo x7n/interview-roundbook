@@ -6,7 +6,7 @@ import {
 } from "../shared/types.ts";
 import { wasApplied } from "../shared/applications.ts";
 import { roleFromTitle } from "../shared/roles.ts";
-import { all, get, newId, now, run, tx } from "./db.ts";
+import { all, get, newId, now, run, touchPosition, tx } from "./db.ts";
 import { companyNotes, preparedFor, replaceRoleRounds, roundsForRole } from "./companies.ts";
 import { AppError, notFound } from "./errors.ts";
 import { suggestQuestions, type NewRound } from "./rounds.ts";
@@ -39,8 +39,15 @@ export function positionRow(db: DatabaseSync, id: string): PositionRow {
   return row;
 }
 
+/** Refuses a move made from a view of the job that is no longer current. */
+export function assertCurrent(db: DatabaseSync, positionId: string, expected: string | undefined): void {
+  if (expected !== undefined && positionRow(db, positionId).updated_at !== expected) {
+    throw new AppError(409, "This job changed in another window. Reload to see where it is now.");
+  }
+}
+
 export function touch(db: DatabaseSync, positionId: string): void {
-  run(db, "UPDATE positions SET updated_at = ? WHERE id = ?", now(), positionId);
+  touchPosition(db, positionId);
 }
 
 /**

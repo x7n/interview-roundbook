@@ -59,7 +59,14 @@ export function Applications({ go }: { go: (path: string) => void }) {
   /** Runs one move, then keeps how to take it back: the job's state from before it, tied to the revision the move answered. */
   const move = (job: ApplicationJob, text: string, work: () => Promise<PositionDetail>, roundId: string | null = null) =>
     act(job.id, async () => {
-      const moved = await work();
+      let moved: PositionDetail;
+      try {
+        moved = await work();
+      } catch (error) {
+        // The job moved on elsewhere: show where it is now instead of leaving a stale row.
+        await data.reload();
+        throw error;
+      }
       setLast({
         text, jobId: job.id,
         undo: () => api("POST", `/api/positions/${job.id}/undo`, { status: job.status, atRound: job.atRound, roundId, expected: moved.updatedAt }),
@@ -67,11 +74,12 @@ export function Applications({ go }: { go: (path: string) => void }) {
       await data.reload();
     });
   const reverse = () => act("undo", async () => { await last!.undo(); setLast(null); await data.reload(); });
-  const setJobStatus = (id: string, to: string) => api<PositionDetail>("PATCH", `/api/positions/${id}`, { status: to });
-  const result = (roundId: string, body: object) => api<PositionDetail>("PUT", `/api/rounds/${roundId}/result`, body);
+  // Every move names the revision it was made from, so a row that is out of date cannot overwrite a newer edit.
+  const setJobStatus = (job: ApplicationJob, to: string) => api<PositionDetail>("PATCH", `/api/positions/${job.id}`, { status: to, expected: job.updatedAt });
+  const result = (job: ApplicationJob, roundId: string, body: object) => api<PositionDetail>("PUT", `/api/rounds/${roundId}/result`, { ...body, expected: job.updatedAt });
 
   const outcome = (job: ApplicationJob, to: "Offer" | "Rejected" | "Withdrawn", label = to) => (
-    <Button key={to} small disabled={!!busy} onClick={() => move(job, `${job.company} is now ${to}.`, () => setJobStatus(job.id, to))}>{label}</Button>
+    <Button key={to} small disabled={!!busy} onClick={() => move(job, `${job.company} is now ${to}.`, () => setJobStatus(job, to))}>{label}</Button>
   );
   /** The choices that close a job, offered wherever the job is shown after a move. */
   const outcomes = (job: ApplicationJob) => {
@@ -92,7 +100,7 @@ export function Applications({ go }: { go: (path: string) => void }) {
     if (at.waiting) {
       return (
         <span className="row">
-          <Button small disabled={unsure} onClick={() => move(job, `${job.company} heard back. It is now Interviewing.`, () => api("POST", `/api/positions/${job.id}/heard-back`))}>Heard back</Button>
+          <Button small disabled={unsure} onClick={() => move(job, `${job.company} heard back. It is now Interviewing.`, () => api<PositionDetail>("POST", `/api/positions/${job.id}/heard-back`, { expected: job.updatedAt }))}>Heard back</Button>
           {outcome(job, "Rejected")}{outcome(job, "Withdrawn")}
         </span>
       );
@@ -106,7 +114,7 @@ export function Applications({ go }: { go: (path: string) => void }) {
           onChange={(roundId) => {
             if (!roundId) return;
             const name = job.rounds.find((round) => round.id === roundId)!.name;
-            void move(job, `${job.company} is at ${name}.`, () => api("PUT", `/api/positions/${job.id}/stage`, { roundId }));
+            void move(job, `${job.company} is at ${name}.`, () => api<PositionDetail>("PUT", `/api/positions/${job.id}/stage`, { roundId, expected: job.updatedAt }));
           }}
         />
       );
@@ -115,8 +123,8 @@ export function Applications({ go }: { go: (path: string) => void }) {
     const round = job.rounds[at.at]!;
     return (
       <span className="row">
-        <Button small disabled={unsure} onClick={() => move(job, `${job.company} passed ${round.name}.`, () => result(round.id, { result: "passed" }), round.id)}>Passed</Button>
-        <Button small disabled={unsure} onClick={() => move(job, `${job.company} ended at ${round.name}.`, () => result(round.id, { result: "ended" }), round.id)}>Ended</Button>
+        <Button small disabled={unsure} onClick={() => move(job, `${job.company} passed ${round.name}.`, () => result(job, round.id, { result: "passed" }), round.id)}>Passed</Button>
+        <Button small disabled={unsure} onClick={() => move(job, `${job.company} ended at ${round.name}.`, () => result(job, round.id, { result: "ended" }), round.id)}>Ended</Button>
       </span>
     );
   };

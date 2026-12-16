@@ -123,9 +123,10 @@ export function path(
   });
   steps.push({ name: "Applied", state: !sent ? "todo" : at.waiting ? "now" : "done" });
   position.rounds.forEach((round, index) => {
-    const state: PathStep["state"] = index < at.passed ? "done" : index === at.endedAt ? "ended" : index === at.at ? "now" : "todo";
+    // A job that has not been applied for keeps any saved round, but none of them is where it is.
+    const state: PathStep["state"] = !sent ? "todo" : index < at.passed ? "done" : index === at.endedAt ? "ended" : index === at.at ? "now" : "todo";
     steps.push({ name: round.name, state });
   });
-  steps.push({ name: "Offer", state: at.state === "offer" ? "done" : at.allPassed ? "now" : "todo" });
+  steps.push({ name: "Offer", state: sent && at.state === "offer" ? "done" : sent && at.allPassed ? "now" : "todo" });
   return steps;
 }

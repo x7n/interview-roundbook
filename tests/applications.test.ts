@@ -137,6 +137,25 @@ test("an undo is refused once anything else has changed the job since the move",
   assert.deepEqual((await detail(app, job.id)).rounds.map((r) => r.result), ["passed", "passed", null]);
 });
 
+test("a move made from an out-of-date row is refused and changes nothing", async (t) => {
+  const app = await startApp(t);
+  const job = await position(app, { company: "Alder Labs", title: "Backend Engineer" });
+  await send(app, job.id);
+  const heard = await app.api<PositionDetail>("POST", `/api/positions/${job.id}/heard-back`, { expected: (await detail(app, job.id)).updatedAt });
+  const stale = heard.updatedAt;
+  // Another window records a pass; the older window then presses Ended on the same round.
+  await result(app, job.rounds[0]!.id, { result: "passed", expected: stale });
+  await assert.rejects(result(app, job.rounds[0]!.id, { result: "ended", expected: stale }), { status: 409 });
+  await assert.rejects(app.api("PATCH", `/api/positions/${job.id}`, { status: "Rejected", expected: stale }), { status: 409 });
+  await assert.rejects(app.api("PUT", `/api/positions/${job.id}/stage`, { roundId: job.rounds[1]!.id, expected: stale }), { status: 409 });
+  const after = await detail(app, job.id);
+  assert.deepEqual([after.status, after.rounds.map((r) => r.result)], ["Interviewing", ["passed", null, null]]);
+  // Two writes in the same millisecond still give different revisions.
+  const a = await result(app, job.rounds[1]!.id, { result: "passed" });
+  const b = await result(app, job.rounds[1]!.id, { result: "ended" });
+  assert.notEqual(a.updatedAt, b.updatedAt);
+});
+
 test("a job still waiting for an answer can be Rejected or Withdrawn without crediting a round", async (t) => {
   const app = await startApp(t);
   const job = await position(app, { company: "Alder Labs", title: "Backend Engineer" });
@@ -214,6 +233,10 @@ test("place and path read results the way the server saves them", () => {
   // A direct submission keeps its skipped prep steps skipped and waits at Applied.
   assert.deepEqual(current(steps("Applied", rounds(null, null), null, { 4: "skipped", 5: "skipped", 6: "done", 7: "now" })), ["Applied"]);
   assert.deepEqual(current(steps("Interested", rounds(null), null, { 4: "now" })), ["Match"]);
+  // A job set back to Interested keeps its saved round but is at no round and no Offer.
+  const back = rounds("passed", null);
+  assert.deepEqual(current(steps("Interested", back, back[1]!.id, { 4: "now" })), ["Match"]);
+  assert.deepEqual(current(steps("Interested", rounds("passed", "passed"), null, { 4: "now" })), ["Match"]);
   assert.deepEqual(current(steps("Interviewing", rounds("passed", null), null, { 4: "done", 5: "done", 6: "done" })), ["R1"]);
   assert.deepEqual(current(steps("Interviewing", rounds("passed", "passed"), null, { 4: "done", 5: "done", 6: "done" })), ["Offer"]);
 });
