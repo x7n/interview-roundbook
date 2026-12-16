@@ -58,6 +58,13 @@ test("a job goes from Interested to Offer and another ends at a round, with ever
   await page.reload();
   await expect(counts(page)).toHaveText(["2", "0", "2", "0"]);
   await expect(job(page, "Alder Labs")).toContainText("Applied Dec 10, 2026");
+  await expect(job(page, "Alder Labs")).toContainText("Sent General v1");
+  // Before an answer, a job can end without any round being credited.
+  const waiting = job(page, "Finch Works");
+  await expect(waiting.getByRole("button", { name: "Heard back" })).toBeVisible();
+  await expect(waiting.getByRole("button", { name: "Rejected", exact: true })).toBeVisible();
+  await expect(waiting.getByRole("button", { name: "Withdrawn", exact: true })).toBeVisible();
+  await expect(waiting.getByRole("button", { name: "Ended" })).toHaveCount(0);
   await agree(page);
 
   await job(page, "Alder Labs").getByRole("button", { name: "Heard back" }).click();
@@ -78,15 +85,18 @@ test("a job goes from Interested to Offer and another ends at a round, with ever
   await agree(page);
 
   // The final pass leaves the choice of outcome to the person, and undoing it puts the last round back as it was.
+  await tab(page, "Still going").click();
   await job(page, "Alder Labs").getByRole("button", { name: "Passed", exact: true }).click();
   for (const outcome of ["Offer", "Rejected", "Withdrawn"]) await expect(job(page, "Alder Labs").getByRole("button", { name: outcome, exact: true })).toBeVisible();
+  // The choices also stay in the move bar when the list changes under them.
+  await expect(page.getByRole("status").getByRole("button", { name: "Offer", exact: true })).toBeVisible();
   await expect(counts(page)).toHaveText(["2", "1", "2", "0"]);
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(job(page, "Alder Labs").getByRole("button", { name: "Passed", exact: true })).toBeVisible();
   await expect(job(page, "Alder Labs")).toContainText("Collaboration");
   await job(page, "Alder Labs").getByRole("button", { name: "Passed", exact: true }).click();
 
-  await job(page, "Alder Labs").getByRole("button", { name: "Offer", exact: true }).click();
+  await page.getByRole("status").getByRole("button", { name: "Offer", exact: true }).click();
   await expect(counts(page)).toHaveText(["2", "1", "1", "1"]);
   await agree(page);
   await page.getByRole("button", { name: "Undo" }).click();
@@ -96,10 +106,15 @@ test("a job goes from Interested to Offer and another ends at a round, with ever
   await expect(list(page).locator(".job")).toHaveText([/Alder Labs/]);
   await expect(list(page).locator(".job")).toContainText("Offer");
 
-  // The other job ends at its second round and is then marked Rejected.
+  // The other job ends at its second round; Undo reverses Ended itself, then it is marked Rejected.
   await tab(page, "Applied").click();
   await job(page, "Finch Works").getByRole("button", { name: "Heard back" }).click();
   await job(page, "Finch Works").getByRole("button", { name: "Passed", exact: true }).click();
+  await expect(counts(page)).toHaveText(["2", "2", "1", "1"]);
+  await job(page, "Finch Works").getByRole("button", { name: "Ended" }).click();
+  await expect(counts(page)).toHaveText(["2", "2", "0", "1"]);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(counts(page)).toHaveText(["2", "2", "1", "1"]);
   await job(page, "Finch Works").getByRole("button", { name: "Ended" }).click();
   await expect(counts(page)).toHaveText(["2", "2", "0", "1"]);
   const seen = await agree(page);
@@ -107,9 +122,9 @@ test("a job goes from Interested to Offer and another ends at a round, with ever
   await page.getByRole("button", { name: "System design", exact: true }).click();
   await expect(job(page, "Finch Works")).toContainText("Ended there: Ended at System design");
   await job(page, "Finch Works").getByRole("button", { name: "Rejected" }).click();
-  await expect(app.api<PositionDetail>("GET", `/api/positions/${finch.id}`)).resolves.toMatchObject({ status: "Rejected" });
+  await expect.poll(async () => (await app.api<PositionDetail>("GET", `/api/positions/${finch.id}`)).status).toBe("Rejected");
   await page.getByRole("button", { name: "Undo" }).click();
-  await expect(app.api<PositionDetail>("GET", `/api/positions/${finch.id}`)).resolves.toMatchObject({ status: "Interviewing" });
+  await expect.poll(async () => (await app.api<PositionDetail>("GET", `/api/positions/${finch.id}`)).status).toBe("Interviewing");
   await expect(counts(page)).toHaveText(["2", "2", "0", "1"]);
 });
 
@@ -140,9 +155,9 @@ test("the moves work by keyboard at phone width, stage numbers keep their labels
   await expect(page.getByRole("button", { name: "Rejected", exact: true })).toBeVisible();
   await agree(page);
 
-  for (const hash of ["applications", `position/${made.id}`]) {
+  for (const [hash, heading] of [["applications", "Applications"], [`position/${made.id}`, "Alder Labs"]]) {
     await page.goto(`${app.base}/#/${hash}`);
-    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   }
   // The path stays on one line, in a strip the keyboard can scroll.
@@ -176,7 +191,11 @@ test("a job already Interviewing says Stage not set until its round is picked, a
   await page.getByRole("link", { name: "Practice Screen" }).click();
   await expect(page).toHaveURL(new RegExp(`/position/${made.id}/practice/${made.rounds[0]!.id}`));
 
-  // At the last round the practice link follows it.
+  // At the middle round, then the last, the practice link follows the current round.
+  await app.api("PUT", `/api/rounds/${made.rounds[0]!.id}/result`, { result: "passed" });
+  await page.goto(`${app.base}/#/position/${made.id}`);
+  await expect(steps.nth(5)).toHaveText("System designnow");
+  await expect(page.getByRole("link", { name: "Practice System design" })).toHaveAttribute("href", `#/position/${made.id}/practice/${made.rounds[1]!.id}`);
   await app.api("PUT", `/api/rounds/${made.rounds[1]!.id}/result`, { result: "passed" });
   await page.goto(`${app.base}/#/position/${made.id}`);
   await expect(steps.nth(6)).toHaveText("Collaborationnow");
@@ -185,6 +204,16 @@ test("a job already Interviewing says Stage not set until its round is picked, a
   await page.goBack();
   await page.getByRole("link", { name: "Alder Labs page" }).click();
   await expect(page.getByRole("heading", { name: "Alder Labs", level: 1 })).toBeVisible();
+
+  // A job with no rounds has nothing to practice and says where to add them.
+  const bare = await position(app, { company: "Finch Works", title: "Backend Engineer" });
+  for (const round of bare.rounds) await app.api("DELETE", `/api/rounds/${round.id}`);
+  await app.api("PATCH", `/api/positions/${bare.id}`, { status: "Interviewing" });
+  await page.goto(`${app.base}/#/position/${bare.id}`);
+  await expect(page.getByText("Stage not set. Pick the round on Applications.")).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Practice / })).toHaveCount(0);
+  await page.goto(`${app.base}/#/applications`);
+  await expect(job(page, "Finch Works").getByRole("link", { name: "Add its rounds" })).toHaveAttribute("href", `#/position/${bare.id}/practice`);
 });
 
 test("filters keep company, role and status, Find openings opens, and the status history stays", async ({ page, t }) => {
@@ -220,6 +249,7 @@ test("filters keep company, role and status, Find openings opens, and the status
   // A focused address still opens the board row.
   await page.goto(`${app.base}/#/applications/${alder.id}`);
   await expect(page.getByRole("heading", { name: "Position board", level: 1 })).toBeVisible();
+  await expect(page.locator('.board-row[aria-pressed="true"]')).toContainText("Alder Labs");
 
   await page.goto(`${app.base}/#/position/${design.id}`);
   await page.getByRole("link", { name: "3 · Posting" }).click();

@@ -6,9 +6,9 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import type { BoardRow, CompanyDetail } from "../shared/types.ts";
+import type { Applications, BoardRow, CompanyDetail, PositionDetail } from "../shared/types.ts";
 import { Workspace } from "../server/workspace.ts";
-import { startApp, tempHome } from "./support.ts";
+import { position, startApp, tempHome } from "./support.ts";
 
 // A real version 1 workspace, written by the version 1 code: three openings at two
 // companies, answers, a diagram, notes, a practiced question, a submission and a PDF.
@@ -160,6 +160,39 @@ test("an upgrade that cannot finish leaves the file exactly as it was", (t) => {
   const db = new DatabaseSync(file, { readOnly: true });
   assert.equal((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 1);
   db.close();
+});
+
+test("a version 2 workspace keeps its jobs, dated results and status history when it gains the picked-round column", async (t) => {
+  const home = tempHome(t);
+  const first = await startApp(t, { home });
+  const job = await position(first, { company: "Alder Labs", title: "Backend Engineer" });
+  await first.api("PATCH", `/api/positions/${job.id}`, { status: "Applied" });
+  await first.api("PUT", `/api/rounds/${job.rounds[0]!.id}/result`, { result: "passed", on: "2026-12-10" });
+  await first.api("PUT", `/api/rounds/${job.rounds[1]!.id}/result`, { result: "ended", on: "2026-12-12" });
+  const keep = async (app: typeof first) => {
+    const { rounds, statusEvents, status, title } = await app.api<PositionDetail>("GET", `/api/positions/${job.id}`);
+    return { rounds: rounds.map((r) => [r.name, r.result, r.resultOn, r.implied]), statusEvents, status, title };
+  };
+  const before = await keep(first);
+  assert.deepEqual(before.rounds.slice(0, 2), [[job.rounds[0]!.name, "passed", "2026-12-10", false], [job.rounds[1]!.name, "ended", "2026-12-12", false]]);
+  const file = first.workspace.path;
+  await first.stop();
+
+  // Rebuild the file as version 2 had it: the same tables without the picked-round column.
+  const db = new DatabaseSync(file);
+  db.exec("PRAGMA foreign_keys = OFF");
+  const { sql } = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'positions'").get() as { sql: string };
+  const old = sql.replace(/\n[^\n]*\n\s*at_round TEXT[^\n]*,/, "").replace("CREATE TABLE positions", "CREATE TABLE positions_v2");
+  assert.ok(!old.includes("at_round"));
+  db.exec(`${old}; INSERT INTO positions_v2 SELECT id, company_id, posting_id, title, role, location, url, description, status, created_at, updated_at FROM positions;
+    DROP TABLE positions; ALTER TABLE positions_v2 RENAME TO positions; PRAGMA user_version = 2;`);
+  db.close();
+
+  const again = await startApp(t, { home });
+  assert.deepEqual(await keep(again), before);
+  assert.equal((again.workspace.db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 3);
+  const view = await again.api<Applications>("GET", "/api/applications");
+  assert.deepEqual(view.applied.map((j) => [j.id, j.atRound]), [[job.id, null]]);
 });
 
 test("an upgrade whose last step fails undoes the earlier step too", (t) => {

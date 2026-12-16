@@ -3,9 +3,9 @@ import { STAGES, type ApplicationJob, type PositionDetail, type Stage, type Stat
 type PlaceRound = { id: string; stage: Stage; result: "passed" | "ended" | null };
 
 /**
- * Where a job is on its path. A round with no result counts as passed when a
- * later round has one, the same rule the server uses to read rounds, so a list
- * built from raw results and one built from read rounds place a job alike.
+ * Where a job is on its path. Rounds come as the server reads them, where a
+ * round without a result of its own already counts as passed when a later round
+ * has one, so a passed round is simply one whose result is passed.
  */
 export interface Place {
   /** offer and ended are finished; going is still in the process. */
@@ -20,15 +20,16 @@ export interface Place {
   stageNotSet: boolean;
   /** Applied and not yet heard back. */
   waiting: boolean;
+  /** Every round has passed and the job is still going, so the person is asked for the outcome. */
+  allPassed: boolean;
   /** Passed its first round. An Offer set by hand with no recorded pass does not count. */
   pastFirst: boolean;
 }
 
 export function place(status: Status, rounds: PlaceRound[], atRound: string | null): Place {
   const last = rounds.findLastIndex((round) => round.result !== null);
-  const own = (index: number) => rounds[index]!.result;
   let passed = 0;
-  while (passed < rounds.length && (own(passed) === "passed" || (own(passed) === null && passed < last))) passed++;
+  while (passed < rounds.length && rounds[passed]!.result === "passed") passed++;
   const ended = rounds.findIndex((round) => round.result === "ended");
   const closed = status === "Rejected" || status === "Withdrawn";
   const state: Place["state"] = status === "Offer" ? "offer" : closed || ended >= 0 ? "ended" : "going";
@@ -45,6 +46,7 @@ export function place(status: Status, rounds: PlaceRound[], atRound: string | nu
     endedAt,
     stageNotSet: live && status === "Interviewing" && current === null && !(last >= 0 && next === null),
     waiting: live && status === "Applied" && current === null,
+    allPassed: live && rounds.length > 0 && passed === rounds.length,
     pastFirst: rounds.length > 0 && passed > 0,
   };
 }
@@ -124,7 +126,6 @@ export function path(
     const state: PathStep["state"] = index < at.passed ? "done" : index === at.endedAt ? "ended" : index === at.at ? "now" : "todo";
     steps.push({ name: round.name, state });
   });
-  const offerNext = at.state === "going" && position.rounds.length > 0 && at.passed === position.rounds.length;
-  steps.push({ name: "Offer", state: at.state === "offer" ? "done" : offerNext ? "now" : "todo" });
+  steps.push({ name: "Offer", state: at.state === "offer" ? "done" : at.allPassed ? "now" : "todo" });
   return steps;
 }

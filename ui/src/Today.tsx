@@ -41,7 +41,7 @@ export function Today() {
               <li key={row.id}>
                 <a className="company-link" href={`#/${row.kind === "position" ? "position" : "openings"}/${row.id}`}>
                   <span>{row.company}<small>{row.title}</small></span>
-                  <span>{PHASES[row.stage]}</span>
+                  <span>{row.ask === "offer" ? "Rounds passed: record the outcome" : row.ask === "ended" ? "A round ended: choose how it ended" : PHASES[row.stage]}</span>
                 </a>
               </li>
             ))}

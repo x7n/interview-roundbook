@@ -37,7 +37,7 @@ names.
 - **Applications** follows every job from the first match to the offer. Four counts (Applied, Past the first screen,
   Still going, Offers) sit above one row per kind of round with how many jobs moved on, are there now and ended
   there. Pressing a count or a stage lists exactly those jobs. On each job, **Heard back**, **Passed** and **Ended**
-  move it, and **Undo** takes the last move back. A job already marked Interviewing reads *Stage not set* until you
+  move it, and **Undo** takes the last move back unless the job has changed since. After the last round passes, or a round ends, the row offers how the job closed: Offer, Rejected or Withdrawn. A job still waiting for an answer can be Rejected or Withdrawn without crediting a round. A job closed as Rejected or Withdrawn counts as applied only if it has a submission, a recorded round result, or was once Applied, Interviewing or Offer. A job already marked Interviewing reads *Stage not set* until you
   pick its round. Jobs not applied for yet have their own list with the next step. The filters by company, role and
   status apply to all of it, and **Find openings** opens from the page. Counts and lists come from your own jobs;
   there are no sample jobs. The position board keeps its steps and rounds views at `#/board`.

@@ -168,6 +168,8 @@ export interface BoardRow {
   submitted: { on: string; document: string } | null;
   knownCompany: boolean;
   updatedAt: string;
+  /** What the person is asked next: the offer after the last round passed, or how it ended after a round ended. */
+  ask: "offer" | "ended" | null;
 }
 
 export interface Criterion {
@@ -233,6 +235,8 @@ export interface PositionDetail {
   rounds: Round[];
   /** The round the person picked as where the job is, used only while no round has a result. */
   atRound: string | null;
+  /** Changes with every edit to the job; an Undo is refused unless it still matches what the move answered. */
+  updatedAt: string;
   /** What the person is asked next: set Offer after the last round passed, or Rejected or Withdrawn after one ended. */
   statusAsk: "offer" | "ended" | null;
   criteria: Criterion[];
@@ -414,6 +418,7 @@ export interface ApplicationJob {
   sent: string | null;
   rounds: { id: string; name: string; stage: Stage; result: RoundResult | null }[];
   atRound: string | null;
+  updatedAt: string;
 }
 
 export interface Applications {

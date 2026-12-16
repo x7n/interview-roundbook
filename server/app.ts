@@ -127,7 +127,7 @@ export function createApp(workspace: Workspace, client = new PublicClient()): Se
   router.on("POST /api/positions/:id/undo", async ({ params, json }) => {
     const body = await json();
     undoMove(workspace.db, params.id!, {
-      status: line(body.status), movedTo: line(body.movedTo),
+      status: line(body.status), expected: line(body.expected),
       atRound: body.atRound === null ? null : line(body.atRound), roundId: body.roundId === null ? null : line(body.roundId),
     });
     return positionDetail(workspace.db, params.id!);

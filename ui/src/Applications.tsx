@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { place, tally, type Place } from "../../shared/applications.ts";
-import { STATUSES, type ApplicationJob, type Applications as Data, type BoardRow } from "../../shared/types.ts";
+import { STATUSES, type ApplicationJob, type Applications as Data, type BoardRow, type PositionDetail } from "../../shared/types.ts";
 import { api, useApi } from "./api.ts";
 import { Button, day, Empty, Failed, Select, useAction } from "./ui.tsx";
 
@@ -21,7 +21,8 @@ export function where(job: ApplicationJob, at: Place): string {
   return job.rounds.length > 0 && at.passed === job.rounds.length ? "All rounds passed" : "Applied";
 }
 
-interface Move { text: string; undo: () => Promise<unknown> }
+/** The last move: what to say, the job it moved, and how to take it back. */
+interface Move { text: string; jobId: string; undo: () => Promise<unknown> }
 
 export function Applications({ go }: { go: (path: string) => void }) {
   const data = useApi<Data>("/api/applications");
@@ -55,40 +56,44 @@ export function Applications({ go }: { go: (path: string) => void }) {
     return { title: shown.part === "all" ? row.name : `${row.name}: ${PART_WORDS[shown.part].toLowerCase()}`, jobs: from, parts };
   })();
 
-  const move = (name: string, text: string, work: () => Promise<unknown>, undo: () => Promise<unknown>) =>
-    act(name, async () => {
-      await work();
-      setLast({ text, undo });
+  /** Runs one move, then keeps how to take it back: the job's state from before it, tied to the revision the move answered. */
+  const move = (job: ApplicationJob, text: string, work: () => Promise<PositionDetail>, roundId: string | null = null) =>
+    act(job.id, async () => {
+      const moved = await work();
+      setLast({
+        text, jobId: job.id,
+        undo: () => api("POST", `/api/positions/${job.id}/undo`, { status: job.status, atRound: job.atRound, roundId, expected: moved.updatedAt }),
+      });
       await data.reload();
     });
   const reverse = () => act("undo", async () => { await last!.undo(); setLast(null); await data.reload(); });
-  const setJobStatus = (id: string, to: string) => api("PATCH", `/api/positions/${id}`, { status: to });
-  const result = (roundId: string, body: object) => api("PUT", `/api/rounds/${roundId}/result`, body);
-  /** Undo returns the job to how it stood before the move, in one write on the server. */
-  const takeBack = (job: ApplicationJob, movedTo: string, roundId: string | null = null) => () =>
-    api("POST", `/api/positions/${job.id}/undo`, { status: job.status, atRound: job.atRound, roundId, movedTo });
+  const setJobStatus = (id: string, to: string) => api<PositionDetail>("PATCH", `/api/positions/${id}`, { status: to });
+  const result = (roundId: string, body: object) => api<PositionDetail>("PUT", `/api/rounds/${roundId}/result`, body);
+
+  const outcome = (job: ApplicationJob, to: "Offer" | "Rejected" | "Withdrawn", label = to) => (
+    <Button key={to} small disabled={!!busy} onClick={() => move(job, `${job.company} is now ${to}.`, () => setJobStatus(job.id, to))}>{label}</Button>
+  );
+  /** The choices that close a job, offered wherever the job is shown after a move. */
+  const outcomes = (job: ApplicationJob) => {
+    const at = place(job.status, job.rounds, job.atRound);
+    if (at.allPassed) return <span className="row">{outcome(job, "Offer")}{outcome(job, "Rejected")}{outcome(job, "Withdrawn")}</span>;
+    if (at.state === "ended" && at.endedAt !== null && job.status !== "Rejected" && job.status !== "Withdrawn" && job.status !== "Offer") {
+      return <span className="row">{outcome(job, "Rejected")}{outcome(job, "Withdrawn")}</span>;
+    }
+    return null;
+  };
 
   const actions = (job: ApplicationJob) => {
     const at = place(job.status, job.rounds, job.atRound);
     const unsure = !!busy;
-    const outcome = (to: "Offer" | "Rejected" | "Withdrawn", label: string) => (
-      <Button small disabled={unsure} onClick={() => move(job.id, `${job.company} is now ${to}.`, () => setJobStatus(job.id, to), takeBack(job, to))}>{label}</Button>
-    );
-    if (at.state === "ended") {
-      // An ended round says where the process stopped; the person still says how it ended.
-      return at.endedAt !== null && job.status !== "Rejected" && job.status !== "Withdrawn" && job.status !== "Offer"
-        ? <span className="row">{outcome("Rejected", "Rejected")}{outcome("Withdrawn", "Withdrawn")}</span> : null;
-    }
+    const closing = outcomes(job);
+    if (closing) return closing;
     if (at.state !== "going") return null;
-    const end = (round: ApplicationJob["rounds"][number]) => (
-      <Button small disabled={unsure} onClick={() => move(job.id, `${job.company} ended at ${round.name}.`, () => result(round.id, { result: "ended" }), takeBack(job, "Interviewing", round.id))}>Ended</Button>
-    );
     if (at.waiting) {
       return (
         <span className="row">
-          <Button small disabled={unsure} onClick={() => move(job.id, `${job.company} heard back. It is now Interviewing.`,
-            () => api("POST", `/api/positions/${job.id}/heard-back`), takeBack(job, "Interviewing"))}>Heard back</Button>
-          {job.rounds.length > 0 && end(job.rounds[0]!)}
+          <Button small disabled={unsure} onClick={() => move(job, `${job.company} heard back. It is now Interviewing.`, () => api("POST", `/api/positions/${job.id}/heard-back`))}>Heard back</Button>
+          {outcome(job, "Rejected")}{outcome(job, "Withdrawn")}
         </span>
       );
     }
@@ -101,20 +106,21 @@ export function Applications({ go }: { go: (path: string) => void }) {
           onChange={(roundId) => {
             if (!roundId) return;
             const name = job.rounds.find((round) => round.id === roundId)!.name;
-            void move(job.id, `${job.company} is at ${name}.`, () => api("PUT", `/api/positions/${job.id}/stage`, { roundId }), takeBack(job, job.status));
+            void move(job, `${job.company} is at ${name}.`, () => api("PUT", `/api/positions/${job.id}/stage`, { roundId }));
           }}
         />
       );
     }
-    if (at.at === null) return <span className="row">{outcome("Offer", "Offer")}{outcome("Rejected", "Rejected")}{outcome("Withdrawn", "Withdrawn")}</span>;
+    if (at.at === null) return null;
     const round = job.rounds[at.at]!;
     return (
       <span className="row">
-        <Button small disabled={unsure} onClick={() => move(job.id, `${job.company} passed ${round.name}.`, () => result(round.id, { result: "passed" }), takeBack(job, "Interviewing", round.id))}>Passed</Button>
-        {end(round)}
+        <Button small disabled={unsure} onClick={() => move(job, `${job.company} passed ${round.name}.`, () => result(round.id, { result: "passed" }), round.id)}>Passed</Button>
+        <Button small disabled={unsure} onClick={() => move(job, `${job.company} ended at ${round.name}.`, () => result(round.id, { result: "ended" }), round.id)}>Ended</Button>
       </span>
     );
   };
+  const pending = last && all.applied.find((job) => job.id === last.jobId);
 
   const filtering = !!(company || role || status);
   const nothing = all.applied.length === 0 && all.notApplied.length === 0;
@@ -149,6 +155,7 @@ export function Applications({ go }: { go: (path: string) => void }) {
           {last && (
             <p className="move" role="status">
               <span>{last.text}</span> <Button small disabled={!!busy} onClick={reverse}>Undo</Button>
+              {pending && outcomes(pending)}
               <Button small tone="quiet" aria-label="Dismiss" onClick={() => setLast(null)}>×</Button>
             </p>
           )}

@@ -79,14 +79,15 @@ test("undo restores the whole state from before one move, including after the fi
     const d = await detail(app, job.id);
     return { status: d.status, atRound: d.atRound, results: d.rounds.map((r) => r.result), counts: await shape(app) };
   };
-  const undo = (before: { status: string; atRound: string | null }, movedTo: string, roundId: string | null) =>
-    app.api("POST", `/api/positions/${job.id}/undo`, { ...before, movedTo, roundId });
+  /** Takes back the move that answered `moved`, to the state the job had before it. */
+  const undo = (before: { status: string; atRound: string | null }, moved: PositionDetail, roundId: string | null) =>
+    app.api("POST", `/api/positions/${job.id}/undo`, { ...before, expected: moved.updatedAt, roundId });
 
   // Heard back, then undo.
   const applied = await state();
-  await app.api("POST", `/api/positions/${job.id}/heard-back`);
+  const heard = await app.api<PositionDetail>("POST", `/api/positions/${job.id}/heard-back`);
   assert.equal((await state()).status, "Interviewing");
-  await undo({ status: "Applied", atRound: null }, "Interviewing", null);
+  await undo({ status: "Applied", atRound: null }, heard, null);
   assert.deepEqual(await state(), applied);
 
   // Pass every round, then undo only the final pass.
@@ -95,25 +96,57 @@ test("undo restores the whole state from before one move, including after the fi
   await result(app, job.rounds[1]!.id, { result: "passed" });
   const beforeLast = await state();
   const last = job.rounds[2]!.id;
-  await result(app, last, { result: "passed" });
+  const finalPass = await result(app, last, { result: "passed" });
   assert.notDeepEqual(await state(), beforeLast);
-  await undo({ status: "Interviewing", atRound: beforeLast.atRound }, "Interviewing", last);
+  await undo({ status: "Interviewing", atRound: beforeLast.atRound }, finalPass, last);
   assert.deepEqual(await state(), beforeLast);
 
   // An outcome, then undo: back to Interviewing with nothing else touched.
   await result(app, last, { result: "passed" });
   const allPassed = await state();
-  await setStatus(app, job.id, "Offer");
+  const offer = await app.api<PositionDetail>("PATCH", `/api/positions/${job.id}`, { status: "Offer" });
   assert.equal((await state()).counts.offers, 1);
-  await undo({ status: "Interviewing", atRound: allPassed.atRound }, "Offer", null);
+  await undo({ status: "Interviewing", atRound: allPassed.atRound }, offer, null);
   assert.deepEqual(await state(), allPassed);
 
-  // A job that changed since the move is not rolled back from under the person.
-  await setStatus(app, job.id, "Rejected");
-  await assert.rejects(undo({ status: "Interviewing", atRound: null }, "Offer", null), { status: 409 });
-  await assert.rejects(undo({ status: "Nonsense", atRound: null }, "Rejected", null), { status: 400 });
-  await assert.rejects(undo({ status: "Interviewing", atRound: null }, "Rejected", "missing"), { status: 404 });
+  // Unknown values are refused and change nothing.
+  const closed = await app.api<PositionDetail>("PATCH", `/api/positions/${job.id}`, { status: "Rejected" });
+  await assert.rejects(undo({ status: "Nonsense", atRound: null }, closed, null), { status: 400 });
+  await assert.rejects(undo({ status: "Interviewing", atRound: null }, closed, "missing"), { status: 404 });
   assert.equal((await detail(app, job.id)).status, "Rejected");
+});
+
+test("an undo is refused once anything else has changed the job since the move", async (t) => {
+  const app = await startApp(t);
+  const job = await position(app, { company: "Alder Labs", title: "Backend Engineer" });
+  await send(app, job.id);
+  const undo = (moved: PositionDetail) => app.api("POST", `/api/positions/${job.id}/undo`, { status: "Applied", atRound: null, roundId: null, expected: moved.updatedAt });
+  const heard = await app.api<PositionDetail>("POST", `/api/positions/${job.id}/heard-back`);
+  // Another window picks a different round after the move.
+  await new Promise((resolve) => setTimeout(resolve, 3));
+  await app.api("PUT", `/api/positions/${job.id}/stage`, { roundId: job.rounds[1]!.id });
+  await assert.rejects(undo(heard), { status: 409 });
+  const after = await detail(app, job.id);
+  assert.deepEqual([after.status, after.atRound], ["Interviewing", job.rounds[1]!.id]);
+  // A pass recorded after the move is kept too.
+  await new Promise((resolve) => setTimeout(resolve, 3));
+  const passed = await result(app, job.rounds[0]!.id, { result: "passed" });
+  await new Promise((resolve) => setTimeout(resolve, 3));
+  await result(app, job.rounds[1]!.id, { result: "passed" });
+  await assert.rejects(undo(passed), { status: 409 });
+  assert.deepEqual((await detail(app, job.id)).rounds.map((r) => r.result), ["passed", "passed", null]);
+});
+
+test("a job still waiting for an answer can be Rejected or Withdrawn without crediting a round", async (t) => {
+  const app = await startApp(t);
+  const job = await position(app, { company: "Alder Labs", title: "Backend Engineer" });
+  await send(app, job.id);
+  await setStatus(app, job.id, "Rejected");
+  const view = (await load(app)).applied[0]!;
+  assert.deepEqual(view.rounds.map((r) => r.result), [null, null, null]);
+  const at = place(view.status, view.rounds, view.atRound);
+  assert.deepEqual([at.state, at.endedAt, at.at], ["ended", null, null]);
+  assert.deepEqual((await shape(app)).stages, []);
 });
 
 test("a job already Interviewing says Stage not set until a round is picked, and a pick is refused once results exist", async (t) => {
@@ -162,7 +195,10 @@ test("two rounds of one kind count the job once, by the last of them it reached"
 });
 
 test("place and path read results the way the server saves them", () => {
-  assert.deepEqual(place("Interviewing", rounds(null, "passed", null), null), { state: "going", passed: 2, at: 2, endedAt: null, stageNotSet: false, waiting: false, pastFirst: true });
+  assert.deepEqual(place("Interviewing", rounds("passed", "passed", null), null), { state: "going", passed: 2, at: 2, endedAt: null, stageNotSet: false, waiting: false, allPassed: false, pastFirst: true });
+  assert.equal(place("Interviewing", rounds("passed", "passed"), null).allPassed, true);
+  // A job set back to Interested with no pass is never asked for an outcome.
+  assert.equal(place("Interested", rounds(null, null), null).allPassed, false);
   assert.equal(place("Interviewing", rounds("passed", "ended"), null).endedAt, 1);
   assert.equal(place("Interviewing", rounds("passed", "passed"), null).stageNotSet, false);
   assert.equal(place("Rejected", rounds("passed", null), null).endedAt, 1);

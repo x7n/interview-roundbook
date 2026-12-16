@@ -304,17 +304,22 @@ export function applications(db: DatabaseSync): Applications {
   const applied: ApplicationJob[] = [];
   const notApplied: BoardRow[] = [];
   for (const position of all<PositionRow>(db, `${POSITIONS} ORDER BY p.updated_at DESC`)) {
-    const sent = get<{ id: string }>(db, "SELECT id FROM submissions WHERE position_id = ? LIMIT 1", position.id);
+    const first = get<{ sent_on: string; version: string | null; document: string }>(
+      db,
+      `SELECT s.submitted_on AS sent_on, s.resume_version_id AS version, f.name AS document FROM submissions s JOIN files f ON f.id = s.file_id
+       WHERE s.position_id = ? ORDER BY s.submitted_on, s.rowid LIMIT 1`,
+      position.id,
+    );
     const rounds = roundResults(db, position.id);
     const history = all<{ status: Status }>(db, "SELECT status FROM status_events WHERE position_id = ?", position.id).map((event) => event.status);
-    if (!wasApplied({ status: position.status, history, sent: !!sent, results: rounds.filter((round) => round.result).length })) {
+    if (!wasApplied({ status: position.status, history, sent: !!first, results: rounds.filter((round) => round.result).length })) {
       notApplied.push(boardRow(db, position));
       continue;
     }
-    const first = readSubmissions(db, position.id).at(-1);
     applied.push({
       id: position.id, companyId: position.company_id, company: position.company, title: position.title, role: position.role,
-      status: position.status, appliedOn: first?.submittedOn ?? null, sent: first ? (first.version ?? first.document) : null,
+      status: position.status, appliedOn: first?.sent_on ?? null, sent: first ? (first.version ? versionLabel(db, first.version) : first.document) : null,
+      updatedAt: position.updated_at,
       rounds: rounds.map(({ id, name, stage, result }) => ({ id, name, stage, result })),
       atRound: position.at_round,
     });
@@ -325,16 +330,16 @@ export function applications(db: DatabaseSync): Applications {
 /**
  * Takes back one move on the Applications page: the status and picked round the
  * job had before it, and the round the move gave a result to. All of it or none,
- * and refused unless the job is still as that move left it.
+ * and refused unless nothing has touched the job since the move's own answer.
  */
 export function undoMove(
   db: DatabaseSync, positionId: string,
-  before: { status: string; atRound: string | null; roundId: string | null; movedTo: string },
+  before: { status: string; atRound: string | null; roundId: string | null; expected: string },
 ): void {
   tx(db, () => {
     const position = positionRow(db, positionId);
     if (!(STATUSES as readonly string[]).includes(before.status)) throw new AppError(400, "Choose one of the listed statuses.");
-    if (position.status !== before.movedTo) throw new AppError(409, "This job changed since that move, so it cannot be undone. Change it from the job page.");
+    if (position.updated_at !== before.expected) throw new AppError(409, "This job changed since that move, so it cannot be undone. Change it from the job page.");
     if (before.atRound !== null && !get(db, "SELECT 1 FROM rounds WHERE id = ? AND position_id = ?", before.atRound, positionId)) throw notFound("This round");
     if (before.roundId !== null) {
       if (!get(db, "SELECT 1 FROM rounds WHERE id = ? AND position_id = ?", before.roundId, positionId)) throw notFound("This round");
@@ -474,6 +479,7 @@ function tailoredVersions(db: DatabaseSync, positionId: string) {
 }
 
 function boardRow(db: DatabaseSync, position: PositionRow): BoardRow {
+  const read = readRounds(db, position.id);
   const review = readReviews(db, position.id)[0];
   const submission = readSubmissions(db, position.id)[0];
   const tailored = tailoredVersions(db, position.id).at(-1);
@@ -481,9 +487,10 @@ function boardRow(db: DatabaseSync, position: PositionRow): BoardRow {
     kind: "position", id: position.id, company: position.company, title: position.title, role: position.role,
     location: position.location, status: position.status,
     ...workflow({ match: !!review, tailor: !!tailored, submit: !!submission }),
-    rounds: readRounds(db, position.id).map(({ id, name, stage, origin, questions }) => ({
+    rounds: read.map(({ id, name, stage, origin, questions }) => ({
       id, name, stage, origin, total: questions.length, practiced: questions.filter((q) => q.practicedAt).length,
     })),
+    ask: statusAsk(position.status, read),
     score: review ? { points: review.points, outOf: review.outOf, version: review.version } : null,
     tailored: tailored?.label ?? null,
     submitted: submission ? { on: submission.submittedOn, document: submission.document } : null,
@@ -499,7 +506,7 @@ function postingRows(db: DatabaseSync): BoardRow[] {
   ).map((posting): BoardRow => ({
     kind: "posting", id: posting.id, company: posting.company, title: posting.title, role: roleFromTitle(posting.title),
     location: posting.location, status: "Discovered", stage: 3, steps: { 3: "now", 4: "todo", 5: "todo", 6: "todo", 7: "todo" },
-    rounds: [], score: null, tailored: null, submitted: null, knownCompany: posting.known === 1, updatedAt: posting.first_seen_at,
+    rounds: [], ask: null, score: null, tailored: null, submitted: null, knownCompany: posting.known === 1, updatedAt: posting.first_seen_at,
   }));
 }
 
@@ -523,7 +530,7 @@ export function positionDetail(db: DatabaseSync, id: string): PositionDetail {
     url: position.url, description: position.description, status: position.status, createdAt: position.created_at,
     ...workflow({ match: reviews.length > 0, tailor: tailored.length > 0, submit: submissions.length > 0 }),
     statusEvents: all<{ status: Status; at: string }>(db, "SELECT status, at FROM status_events WHERE position_id = ? ORDER BY id DESC", id),
-    rounds, atRound: position.at_round, statusAsk: statusAsk(position.status, rounds),
+    rounds, atRound: position.at_round, updatedAt: position.updated_at, statusAsk: statusAsk(position.status, rounds),
     criteria: readCriteria(db, id),
     reviews, submissions, tailored,
     posting: posting && { id: posting.id, source: posting.source, availability: posting.availability, lastCheckedAt: posting.last_checked_at },
