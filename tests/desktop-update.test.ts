@@ -1,0 +1,67 @@
+// Intent: the approved desktop plan preserves records and attachment bytes across updates and failed activation.
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { openProfile } from "../desktop/profile.ts";
+import { recoverProfile } from "../desktop/recover.ts";
+import { importProfile } from "../desktop/stage.ts";
+import { updateProfile } from "../desktop/update.ts";
+import { tempHome } from "./support.ts";
+
+const fixture = readFileSync(fileURLToPath(new URL("./fixtures/workspace-v1.sql", import.meta.url)), "utf8");
+const attachmentHash = (db: DatabaseSync) => {
+  const row = db.prepare("SELECT bytes FROM files LIMIT 1").get() as { bytes: Uint8Array };
+  return createHash("sha256").update(row.bytes).digest("hex");
+};
+
+test("an update retains its prior generation and a failed activation leaves newer edits active", async (t) => {
+  const root = tempHome(t);
+  const original = join(root, "original.db");
+  const source = new DatabaseSync(original);
+  source.exec(fixture);
+  source.close();
+  const home = join(root, "desktop");
+  const initial = importProfile(original, home, "maya");
+  const first = openProfile(home, "maya");
+  const attachment = attachmentHash(first.workspace.db);
+  const answer = first.workspace.db.prepare("SELECT question_id, body FROM answers LIMIT 1").get() as { question_id: string; body: string };
+  first.close();
+  const updated = await updateProfile(home, "maya");
+  assert.equal(updated.previous, initial.generation);
+  const current = openProfile(home, "maya");
+  assert.equal(attachmentHash(current.workspace.db), attachment);
+  assert.equal((current.workspace.db.prepare("SELECT body FROM answers WHERE question_id = ?").get(answer.question_id) as { body: string }).body, answer.body);
+  current.workspace.db.prepare("UPDATE answers SET body = ? WHERE question_id = ?").run("An edit after the update", answer.question_id);
+  current.close();
+  const pointer = join(home, "profiles", "maya", "active.json");
+  const beforeFailure = readFileSync(pointer, "utf8");
+  await assert.rejects(updateProfile(home, "maya", () => { throw new Error("fixture activation interruption"); }), /fixture activation interruption/);
+  assert.equal(readFileSync(pointer, "utf8"), beforeFailure);
+  const afterFailure = openProfile(home, "maya");
+  assert.equal((afterFailure.workspace.db.prepare("SELECT body FROM answers WHERE question_id = ?").get(answer.question_id) as { body: string }).body, "An edit after the update");
+  assert.equal(attachmentHash(afterFailure.workspace.db), attachment);
+  afterFailure.close();
+  const prior = new DatabaseSync(join(home, "profiles", "maya", "generations", initial.generation, "profiles", "maya", "roundbook.db"), { readOnly: true });
+  assert.equal((prior.prepare("SELECT body FROM answers WHERE question_id = ?").get(answer.question_id) as { body: string }).body, answer.body);
+  assert.equal(attachmentHash(prior), attachment);
+  prior.close();
+  const newerPath = join(home, "profiles", "maya", "generations", updated.generation, "profiles", "maya", "roundbook.db");
+  const newer = new DatabaseSync(newerPath);
+  newer.exec("PRAGMA user_version = 999");
+  newer.close();
+  assert.throws(() => openProfile(home, "maya"), /compatible/);
+  const recovery = await recoverProfile(home, "maya", updated.snapshot);
+  assert.equal(recovery.preserved, updated.generation);
+  const recovered = openProfile(home, "maya");
+  assert.equal((recovered.workspace.db.prepare("SELECT body FROM answers WHERE question_id = ?").get(answer.question_id) as { body: string }).body, answer.body);
+  recovered.close();
+  const preserved = new DatabaseSync(newerPath, { readOnly: true });
+  assert.equal((preserved.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 999);
+  assert.equal((preserved.prepare("SELECT body FROM answers WHERE question_id = ?").get(answer.question_id) as { body: string }).body, "An edit after the update");
+  assert.equal(attachmentHash(preserved), attachment);
+  preserved.close();
+});

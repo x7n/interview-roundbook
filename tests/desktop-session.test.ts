@@ -5,7 +5,7 @@ import { createApp, listen } from "../server/app.ts";
 import { Workspace } from "../server/workspace.ts";
 import { tempHome } from "./support.ts";
 
-test("desktop session credential protects reads and writes without changing browser mode", async (t) => {
+test("desktop session credential protects reads and writes", async (t) => {
   const workspace = new Workspace(tempHome(t), "default");
   const server = createApp(workspace, undefined, "fixture-session-credential");
   const base = `http://127.0.0.1:${await listen(server, 0)}`;

@@ -191,7 +191,14 @@ would publish.
 npm run dev        # rebuild the interface as it changes; run npm start beside it
 npm run check      # types, catalog, private files and unit tests
 npm run test:e2e   # the seven steps in your installed Chrome
+npm run desktop:package  # build an Apple Silicon fixture app
+npm run desktop:make     # build the fixture app and DMG
 ```
+
+The desktop pilot is unfinished and is not a release. It creates a separate fixture-only directory on first launch.
+To use another disposable fixture directory, add a `.roundbook-desktop-fixture` file containing exactly
+`roundbook-fixture-only` followed by a newline, and set `ROUNDBOOK_DESKTOP_FIXTURE_HOME` to that directory's absolute
+path before starting the packaged app. Do not use a personal workspace as a fixture.
 
 `server/` holds the local server, `ui/` the interface, `shared/` what both use. Tests use invented people and
 companies on pages shaped like the real ones, and never contact a job site.

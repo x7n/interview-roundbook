@@ -17,7 +17,7 @@ function header(path: string): void {
   }
 }
 
-function verify(db: DatabaseSync): number {
+export function verifyWorkspace(db: DatabaseSync): number {
   db.exec("PRAGMA trusted_schema = OFF;");
   const application = db.prepare("PRAGMA application_id").get() as { application_id: number };
   const version = db.prepare("PRAGMA user_version").get() as { user_version: number };
@@ -73,7 +73,7 @@ export function snapshotSource(source: string, destination: string): { schema: n
     for (const suffix of ["-journal", "-wal", "-shm"]) {
       if (existsSync(source + suffix)) throw new Error("The source has SQLite journal files. Close the old application and use a fresh export.");
     }
-    const schema = verify(db);
+    const schema = verifyWorkspace(db);
     const before = fingerprints(db);
     closeSync(openSync(destination, "wx", 0o600));
     created = true;
@@ -82,7 +82,7 @@ export function snapshotSource(source: string, destination: string): { schema: n
     header(destination);
     const copy = new DatabaseSync(destination, { readOnly: true });
     try {
-      if (verify(copy) !== schema) throw new Error("The snapshot schema did not match the source.");
+      if (verifyWorkspace(copy) !== schema) throw new Error("The snapshot schema did not match the source.");
       const after = fingerprints(copy);
       if (before.size !== after.size || [...before].some(([table, hash]) => after.get(table) !== hash)) {
         throw new Error("The snapshot did not match the source workspace.");

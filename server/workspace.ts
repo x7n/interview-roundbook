@@ -73,7 +73,7 @@ export class Workspace {
     if (fresh) closeSync(openSync(this.path, "a", 0o600));
     const db = new DatabaseSync(this.path);
     try {
-      // Held until the process ends, so a second window cannot write to a file that a restore is replacing.
+      // Older Roundbooks do not take the separate writer guard, so they must also be excluded from the open database.
       db.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;");
     } catch {
       db.close();

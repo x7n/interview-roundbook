@@ -1,0 +1,68 @@
+// Intent: the approved desktop plan activates a verified staged copy and never silently starts empty after a failed import.
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { openProfile } from "../desktop/profile.ts";
+import { createEmptyProfile, importProfile } from "../desktop/stage.ts";
+import { SCHEMA_VERSION } from "../server/db.ts";
+import { tempHome } from "./support.ts";
+
+const fixture = readFileSync(fileURLToPath(new URL("./fixtures/workspace-v1.sql", import.meta.url)), "utf8");
+const hash = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
+
+test("a verified version 1 import retains its original snapshot and activates a migrated generation", (t) => {
+  const root = tempHome(t);
+  const source = join(root, "source.db");
+  const db = new DatabaseSync(source);
+  db.exec(fixture);
+  db.close();
+  const original = hash(source);
+  const home = join(root, "desktop");
+  const result = importProfile(source, home, "maya");
+  const profile = join(home, "profiles", "maya");
+  const pointer = JSON.parse(readFileSync(join(profile, "active.json"), "utf8"));
+  assert.equal(pointer.generation, result.generation);
+  assert.equal(result.schema, 1);
+  assert.equal(hash(source), original);
+  const snapshot = new DatabaseSync(join(profile, "snapshots", "original.roundbook-backup"), { readOnly: true });
+  assert.equal((snapshot.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 1);
+  snapshot.close();
+  const active = new DatabaseSync(join(profile, "generations", pointer.generation, "profiles", "maya", "roundbook.db"), { readOnly: true });
+  assert.equal((active.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, SCHEMA_VERSION);
+  assert.equal((active.prepare("SELECT count(*) AS n FROM positions").get() as { n: number }).n, 3);
+  active.close();
+  assert.throws(() => importProfile(source, home, "maya"), /already exists/);
+  assert.equal(hash(source), original);
+  const opened = openProfile(home, "maya");
+  assert.equal((opened.workspace.db.prepare("SELECT count(*) AS n FROM positions").get() as { n: number }).n, 3);
+  assert.throws(() => openProfile(home, "maya"), /already open/);
+  opened.close();
+});
+
+test("a new fixture profile opens only after its generation is active", (t) => {
+  const home = join(tempHome(t), "desktop");
+  createEmptyProfile(home, "new-profile");
+  const opened = openProfile(home, "new-profile");
+  assert.equal(opened.workspace.profile, "new-profile");
+  assert.equal((opened.workspace.db.prepare("SELECT count(*) AS n FROM positions").get() as { n: number }).n, 0);
+  opened.close();
+});
+
+test("an invalid import leaves no active pointer and refuses silent replacement", (t) => {
+  const root = tempHome(t);
+  const source = join(root, "foreign.db");
+  const db = new DatabaseSync(source);
+  db.exec("CREATE TABLE notes (body TEXT)");
+  db.close();
+  const home = join(root, "desktop");
+  const original = hash(source);
+  assert.throws(() => importProfile(source, home, "maya"), /compatible/);
+  assert.equal(hash(source), original);
+  assert.equal(existsSync(join(home, "profiles", "maya", "active.json")), false);
+  assert.throws(() => openProfile(home, "maya"));
+  assert.throws(() => importProfile(source, home, "maya"), /recovery/);
+});
