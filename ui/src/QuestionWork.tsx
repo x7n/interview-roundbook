@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { STAGES, type QuestionDetail, type Stage } from "../../shared/types.ts";
 import { api, useApi, useAutosave } from "./api.ts";
 import { Button, day, Failed, Saved } from "./ui.tsx";
@@ -7,11 +7,35 @@ import { Button, day, Failed, Saved } from "./ui.tsx";
 const Diagram = lazy(() => import("./Diagram.tsx"));
 const DRAWN_STAGES: Stage[] = ["system-design", "data-modeling"];
 
+/** The newest text typed for each note whose save or page refresh may still be on its way. It outlives any one editor, so reopening a note
+ * shows the last edit and a late refresh of older text cannot replace it. An entry goes once the page data holds the same text. */
+const newest = new Map<string, string>();
+/** Drops remembered text under a path: after a restore, or after the note's link is removed, so a re-added link starts empty. */
+export const forgetNotes = (prefix = "") => { for (const path of [...newest.keys()]) if (path.startsWith(prefix)) newest.delete(path); };
+const queued = new Map<string, Promise<unknown>>();
+/** Each editor queues its own saves, so an old editor's older edit can reach the server after a newer one from the reopened editor.
+ * Every write therefore sends the newest text at the moment it goes out, whichever editor queued it. */
+function enqueue(path: string): Promise<unknown> {
+  const next: Promise<unknown> = (queued.get(path) ?? Promise.resolve()).catch(() => {}).then(() => {
+    const body = newest.get(path);
+    return body === undefined ? undefined : api("PUT", path, { body });
+  }).finally(() => { if (queued.get(path) === next) queued.delete(path); });
+  queued.set(path, next);
+  return next;
+}
+
 export function AutosavedText({ label, hint, path, initial, placeholder, rows, onSaved }: {
   label: string; hint?: string; path: string; initial: string; placeholder: string; rows: number; onSaved?: () => void;
 }) {
-  const [value, setValue] = useState(initial);
-  const { state, change, flush } = useAutosave((body: string) => api("PUT", path, { body }).then(onSaved));
+  const [value, setValue] = useState(newest.get(path) ?? initial);
+  const { state, change, flush } = useAutosave((_body: string) => enqueue(path).then(onSaved));
+  // A note opened while its save or reload was still on its way mounts with the older text; take the newer one unless a draft is unsaved.
+  const draft = useRef(state);
+  draft.current = state;
+  useEffect(() => {
+    if (newest.get(path) === initial && !queued.has(path)) newest.delete(path);
+    if (!newest.has(path) && (draft.current === "idle" || draft.current === "saved")) setValue(initial);
+  }, [initial]);
   return (
     <div className="field">
       <div className="row between">
@@ -19,13 +43,17 @@ export function AutosavedText({ label, hint, path, initial, placeholder, rows, o
         <Saved state={state} />
       </div>
       {hint && <p className="hint">{hint}</p>}
-      <textarea id={path} rows={rows} value={value} placeholder={placeholder} onBlur={() => void flush()} onChange={(event) => { setValue(event.target.value); change(event.target.value); }} />
+      <textarea id={path} rows={rows} value={value} placeholder={placeholder} onBlur={() => void flush()} onChange={(event) => { newest.set(path, event.target.value); setValue(event.target.value); change(event.target.value); }} />
     </div>
   );
 }
 
 /** One question with its answer and diagram. Both belong to the question, so every round that uses it shows the same work. */
-export function QuestionWork({ id, actions, children, onChanged }: { id: string; actions?: ReactNode; children?: ReactNode; onChanged?: () => void }) {
+export function QuestionWork({ id, actions, children, onChanged, culture }: {
+  id: string; actions?: ReactNode; children?: ReactNode; onChanged?: () => void;
+  /** The company's culture text, shown above the answer when the question is a behavioral one. */
+  culture?: { company: string; text: string };
+}) {
   const question = useApi<QuestionDetail>(`/api/questions/${id}`);
   const [drawing, setDrawing] = useState(false);
   const q = question.data;
@@ -47,6 +75,12 @@ export function QuestionWork({ id, actions, children, onChanged }: { id: string;
           )}
         </p>
       </header>
+      {culture && culture.text && q.stages.includes("behavioral") && (
+        <aside className="culture-note" aria-label={`${culture.company} culture`}>
+          <b>{culture.company} culture and core values</b>
+          <p>{culture.text}</p>
+        </aside>
+      )}
       <AutosavedText
         label="Your answer" path={`/api/questions/${id}/answer`} initial={q.answer} rows={draws ? 8 : 11} onSaved={onChanged}
         hint={q.usedIn.length > 1 ? `Shared by the ${q.usedIn.length} rounds that use this question.` : undefined}

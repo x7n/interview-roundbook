@@ -44,6 +44,7 @@ export function Board({ focus, go }: { focus: string | undefined; go: (path: str
         </div>
         {rows.length > 0 && (
           <div className="filters">
+            <a className="btn btn-primary" href="#/openings">Find openings</a>
             <Select label="Company" value={company} onChange={setCompany} options={[[ALL, "All companies"], ...choices.companies]} />
             <Select label="Role" value={role} onChange={setRole} options={[[ALL, "All roles"], ...choices.roles]} />
             <Select label="Status" value={status} onChange={setStatus} options={[[ALL, "Any status"], "Discovered", ...STATUSES]} />
@@ -53,7 +54,7 @@ export function Board({ focus, go }: { focus: string | undefined; go: (path: str
       </header>
       {rows.length === 0 ? (
         <Empty title="No openings yet">
-          <p>Save a general résumé, then search public job pages and mark the roles that interest you. Each one becomes a row here.</p>
+          <p>Search public job pages and mark the roles that interest you. Each one becomes a row here. A general résumé, when you have one, is used to score the match; you can also prepare for a company on its Companies page with no opening.</p>
           <div className="row">
             <Button tone="primary" onClick={() => go("/openings")}>Find openings</Button>
             <Button onClick={() => go("/resume")}>Start with your résumé</Button>

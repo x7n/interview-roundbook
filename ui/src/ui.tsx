@@ -19,14 +19,14 @@ export function Field({ label, hint, children, className = "" }: { label: string
   );
 }
 
-export function Select({ label, value, onChange, options, hideLabel }: {
-  label: string; value: string; onChange: (value: string) => void; options: (string | [value: string, label: string])[]; hideLabel?: boolean;
+export function Select({ label, value, onChange, options, hideLabel, disabled }: {
+  label: string; disabled?: boolean; value: string; onChange: (value: string) => void; options: (string | [value: string, label: string])[]; hideLabel?: boolean;
 }) {
   const id = useId();
   return (
     <div className="field">
       <label htmlFor={id} className={hideLabel ? "sr" : ""}>{label}</label>
-      <select id={id} value={value} onChange={(event) => onChange(event.target.value)}>
+      <select id={id} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)}>
         {options.map((option) => {
           const [key, text] = typeof option === "string" ? [option, option] : option;
           return <option key={key} value={key}>{text}</option>;
@@ -176,12 +176,23 @@ export function ResumeSheet({ body }: { body: string }) {
 /** Asks once more in place before something is removed. */
 export function ConfirmButton({ ask, onConfirm, children, disabled }: { ask: string; onConfirm: () => void; children: ReactNode; disabled?: boolean }) {
   const [asking, setAsking] = useState(false);
-  if (!asking) return <Button tone="quiet" small disabled={disabled} onClick={() => setAsking(true)}>{children}</Button>;
+  if (!asking) return <Button tone="quiet" small disabled={disabled} data-keep-open onClick={() => setAsking(true)}>{children}</Button>;
   return (
     <span className="confirm" role="group" aria-label={ask}>
       <span>{ask}</span>
       <Button tone="danger" small autoFocus onClick={() => { setAsking(false); onConfirm(); }}>{children}</Button>
       <Button tone="quiet" small onClick={() => setAsking(false)}>Keep</Button>
     </span>
+  );
+}
+
+/** One menu for the tools of a round. It closes after a tool is used, so the page reads as before. */
+export function Menu({ label, children }: { label: string; children: ReactNode }) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  return (
+    <details className="menu" ref={ref} onKeyDown={(event) => { if (event.key === "Escape") { ref.current!.open = false; ref.current!.querySelector("summary")?.focus(); } }}>
+      <summary className="btn btn-quiet btn-small">{label}</summary>
+      <div className="menu-items" onClick={(event) => { if ((event.target as HTMLElement).closest("button:not([data-keep-open])")) ref.current!.open = false; }}>{children}</div>
+    </details>
   );
 }

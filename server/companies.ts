@@ -49,9 +49,9 @@ const required = (value: string, what: string): string => {
 
 export function listCompanies(db: DatabaseSync): CompanySummary[] {
   const roles = Map.groupBy(all<{ company_id: string; name: string }>(db, "SELECT company_id, name FROM company_roles ORDER BY rowid"), (r) => r.company_id);
-  return all<{ id: string; name: string; culture: string; jobs: number; questions: number; practiced: number }>(
+  return all<{ id: string; name: string; culture: string; added: number; jobs: number; questions: number; practiced: number }>(
     db,
-    `SELECT c.id, c.name, c.culture,
+    `SELECT c.id, c.name, c.culture, c.rowid AS added,
        (SELECT count(*) FROM positions p WHERE p.company_id = c.id) AS jobs,
        (SELECT count(*) FROM company_questions q WHERE q.company_id = c.id) AS questions,
        (SELECT count(*) FROM company_questions q WHERE q.company_id = c.id AND q.practiced_at IS NOT NULL) AS practiced

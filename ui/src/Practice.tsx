@@ -3,7 +3,7 @@ import { STAGES, type PositionDetail, type QuestionSummary, type Round, type Sta
 import { api, useApi } from "./api.ts";
 import { QuestionForm } from "./QuestionForm.tsx";
 import { AutosavedText, QuestionWork } from "./QuestionWork.tsx";
-import { Button, ConfirmButton, Dialog, Empty, Field, ORIGIN, Segmented, Select, useAction, useNotify } from "./ui.tsx";
+import { Button, ConfirmButton, Menu, Dialog, Empty, Field, ORIGIN, Segmented, Select, useAction, useNotify } from "./ui.tsx";
 
 type SetPosition = (position: PositionDetail) => void;
 
@@ -73,7 +73,7 @@ export function Practice({ position, set, reload, roundId, questionId, go }: {
         <>
           <div className="row between round-tools">
             <p className={`origin origin-${round.origin}`}>{ORIGIN[round.origin]}</p>
-            <div className="row">
+            <Menu label="Round tools">
               {round.origin !== "own" && (
                 <Button tone="quiet" small disabled={!!busy} onClick={() => act("confirm", async () => set(await api("PATCH", `/api/rounds/${round.id}`, {})))}>Confirm round</Button>
               )}
@@ -84,19 +84,15 @@ export function Practice({ position, set, reload, roundId, questionId, go }: {
                 ask="Your answers stay in the question bank." disabled={!!busy}
                 onConfirm={() => act("remove", async () => { set(await api("DELETE", `/api/rounds/${round.id}`)); go(at); })}
               >Delete round</ConfirmButton>
-              {replaceAsk === null ? (
-                <Button
-                  tone="quiet" small disabled={!!busy}
-                  onClick={() => reuse()}
-                >Reuse for {position.company}</Button>
-              ) : (
-                <span className="confirm" role="group" aria-label={replaceAsk.message}>
-                  <span>{replaceAsk.message}</span>
-                  <Button tone="danger" small autoFocus disabled={!!busy} onClick={() => reuse(replaceAsk.confirm)}>Replace</Button>
-                  <Button tone="quiet" small onClick={() => setReplaceAsk(null)}>Keep</Button>
-                </span>
-              )}
-            </div>
+              <Button tone="quiet" small disabled={!!busy} onClick={() => reuse()}>Reuse for {position.company}</Button>
+            </Menu>
+            {replaceAsk !== null && (
+              <span className="confirm" role="group" aria-label={replaceAsk.message}>
+                <span>{replaceAsk.message}</span>
+                <Button tone="danger" small autoFocus disabled={!!busy} onClick={() => reuse(replaceAsk.confirm)}>Replace</Button>
+                <Button tone="quiet" small onClick={() => setReplaceAsk(null)}>Keep</Button>
+              </span>
+            )}
           </div>
           <div className="practice">
             <div className="question-list">
@@ -117,6 +113,7 @@ export function Practice({ position, set, reload, roundId, questionId, go }: {
             {question ? (
               <QuestionWork
                 key={question.id} id={question.id} onChanged={() => void reload()}
+                culture={{ company: position.company, text: position.companyCulture }}
                 actions={
                   <Button
                     tone={question.practicedAt ? "plain" : "primary"} disabled={!!busy} aria-pressed={!!question.practicedAt}
@@ -189,6 +186,7 @@ function QuestionPicker({ round, role, onPick, onClose }: { round: Round; role: 
   const [text, setText] = useState("");
   const questions = useApi<QuestionSummary[]>("/api/questions");
   const { busy, act } = useAction();
+  const [error, setError] = useState("");
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
   const used = new Set(round.questions.map((q) => q.id));
   const shown = (questions.data ?? []).filter(
@@ -199,18 +197,19 @@ function QuestionPicker({ round, role, onPick, onClose }: { round: Round; role: 
     <Dialog title={`Add a question to ${round.name}`} onClose={onClose} wide>
       <Segmented label="Where the question comes from" value={mode} onChange={setMode} options={[["bank", "From the bank"], ["new", "Write your own"]]} />
       {mode === "new" ? (
-        <QuestionForm stage={round.stage} role={role} onSaved={(question) => act("pick", () => onPick(question.id))} />
+        <QuestionForm stage={round.stage} role={role} onSaved={(question) => onPick(question.id)} />
       ) : (
         <div className="stack">
           <div className="filters">
             <Field label="Search" className="grow">{(id) => <input id={id} type="search" value={text} autoFocus onChange={(event) => setText(event.target.value)} />}</Field>
             <Select label="Interview stage" value={stage} onChange={setStage} options={[["", "Any stage"], ...Object.entries(STAGES)] as [string, string][]} />
           </div>
+          {error && <p className="failed" role="alert">{error}</p>}
           <ul className="pick-list">
             {shown.map((q) => (
               <li key={q.id}>
                 <div><p>{q.prompt}</p><small className="muted">{[q.roles.join(", "), q.topics.join(", "), q.hasAnswer ? "answered" : ""].filter(Boolean).join(" · ")}</small></div>
-                <Button small disabled={!!busy} onClick={() => act("pick", () => onPick(q.id))}>Add</Button>
+                <Button small disabled={!!busy} onClick={() => act("pick", async () => { setError(""); try { await onPick(q.id); } catch (failure) { setError((failure as Error).message); } })}>Add</Button>
               </li>
             ))}
             {questions.data && shown.length === 0 && <li className="muted">No other question fits. Write your own instead.</li>}

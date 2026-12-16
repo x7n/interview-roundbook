@@ -13,12 +13,13 @@ test("one opening goes from a general résumé to a practiced round", async ({ p
   await useBoards(app, "https://job-boards.greenhouse.io/alderlabs", "https://jobs.ashbyhq.com/reedhealth");
   await page.goto(app.base);
 
-  await page.getByRole("button", { name: "Start with your résumé" }).click();
+  await page.getByRole("link", { name: "Upload a résumé" }).click();
   await page.getByLabel("Résumé text").fill(RESUME);
   await page.getByRole("button", { name: "Save as version 1" }).click();
   await expect(page.getByRole("heading", { name: "General v1" })).toBeVisible();
 
-  await page.getByRole("link", { name: "2 · Find openings" }).click();
+  await page.getByRole("link", { name: "Applications" }).click();
+  await page.getByRole("button", { name: "Find openings" }).click();
   await page.getByLabel("Role", { exact: true }).first().fill("Engineer");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page.getByText(/^Checked \d+ sources\. 3 openings match\.$/)).toBeVisible();
@@ -65,7 +66,7 @@ test("one opening goes from a general résumé to a practiced round", async ({ p
   await page.getByRole("button", { name: "Mark practiced" }).click();
   await expect(page.getByRole("button", { name: "✓ Practiced" })).toBeVisible();
 
-  await page.getByRole("link", { name: "3–7 · Position board" }).click();
+  await page.getByRole("link", { name: "Applications" }).click();
   await expect(now).toHaveText("Practice: Now");
   await expect(page.getByLabel("Application status")).toHaveValue("Applied");
   await expect(page.getByText("1 of 9 questions practiced.")).toBeVisible();
@@ -80,7 +81,7 @@ test("the board filters by company and role and lists every interview process", 
   await add("Alder Labs", "Backend Engineer");
   await add("Finch Works", "Backend Engineer");
   await add("Finch Works", "Product Designer");
-  await page.goto(app.base);
+  await page.goto(`${app.base}/#/applications`);
   await expect(page.locator(".board-row")).toHaveCount(3);
   await page.getByRole("button", { name: "Rounds", exact: true }).click();
   await page.getByLabel("Role", { exact: true }).selectOption("Backend Engineer");

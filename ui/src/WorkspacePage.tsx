@@ -1,6 +1,7 @@
+import { forgetNotes } from "./QuestionWork.tsx";
 import { useState } from "react";
 import type { AiStatus, Prompt, Workspace } from "../../shared/types.ts";
-import { api, useApi } from "./api.ts";
+import { api, settleSaves, useApi } from "./api.ts";
 import { Button, ConfirmButton, Field, Select, useAction, useNotify } from "./ui.tsx";
 
 export function WorkspacePage({ info, reload }: { info: Workspace | null; reload: () => Promise<void> }) {
@@ -25,7 +26,7 @@ export function WorkspacePage({ info, reload }: { info: Workspace | null; reload
           </dl>
           <p className="muted small">Another profile has its own folder and sees none of this. Start one with <code>npm start -- --profile name</code>.</p>
         </section>
-        <Backup onRestored={async () => { await reload(); setRestored(restored + 1); }} />
+        <Backup onRestored={async () => { forgetNotes(); await reload(); setRestored(restored + 1); }} />
         <LocalModel key={`model-${restored}`} />
         <Prompts key={`prompts-${restored}`} />
       </div>
@@ -50,6 +51,7 @@ function Backup({ onRestored }: { onRestored: () => Promise<void> }) {
           <ConfirmButton
             ask={`Replace this profile with ${file.name}?`} disabled={!!busy}
             onConfirm={() => act("restore", async () => {
+              await settleSaves();
               const { keptAs } = await api("POST", "/api/restore", file);
               await onRestored();
               setFile(null);

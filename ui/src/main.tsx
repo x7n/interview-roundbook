@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client";
 import type { Workspace } from "../../shared/types.ts";
 import { useApi, useRoute } from "./api.ts";
 import { Bank } from "./Bank.tsx";
+import { Companies, CompanyPage } from "./Companies.tsx";
+import { Today } from "./Today.tsx";
 import { Board } from "./Board.tsx";
 import { Openings } from "./Openings.tsx";
 import { Position } from "./Position.tsx";
@@ -19,42 +21,46 @@ declare global {
 // The drawing editor reads this once, while it is being loaded. Set any later, it asks a public host for its fonts.
 window.EXCALIDRAW_ASSET_PATH = "/";
 
-const STEPS: [path: string, step: string, name: string][] = [
-  ["resume", "1", "General résumé"],
-  ["openings", "2", "Find openings"],
-  ["board", "3–7", "Position board"],
+/** Draws in a 20-unit box with the stroke the menu styles set. */
+const PLACES: { path: string; name: string; icon: string; pages: string[] }[] = [
+  { path: "today", name: "Today", icon: "M4 5h12v11H4zM4 8.5h12M7 3v3M13 3v3", pages: ["today"] },
+  { path: "applications", name: "Applications", icon: "M3 7h14v9H3zM7.5 7V4.5h5V7M3 11h14", pages: ["applications", "board", "position", "openings"] },
+  { path: "companies", name: "Companies", icon: "M5 17V4h7v13M12 8h3v9M2.5 17h15M8 7h1M8 10h1M8 13h1", pages: ["companies"] },
+  { path: "questions", name: "Question bank", icon: "M10 17.5a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15zM7.8 7.8a2.3 2.3 0 1 1 3.3 2c-.8.4-1.1.9-1.1 1.7M10 14h.01", pages: ["questions"] },
+  { path: "resume", name: "Résumé", icon: "M5 2.5h7l3 3v12H5zM12 2.5v3h3M7.5 9h5M7.5 12h5M7.5 15h3", pages: ["resume"] },
+  { path: "workspace", name: "Workspace", icon: "M3 7.5 10 4l7 3.5v8L10 19l-7-3.5zM3 7.5 10 11l7-3.5M10 11v8", pages: ["workspace"] },
 ];
 
 function App() {
   const [route, go] = useRoute();
   const workspace = useApi<Workspace>("/api/workspace");
-  const page = route[0] ?? "board";
-  const section = page === "position" ? "board" : page;
-  const link = (path: string, body: React.ReactNode) => (
-    <a key={path} href={`#/${path}`} aria-current={section === path ? "page" : undefined}>{body}</a>
-  );
+  const page = route[0] ?? "today";
+  const profile = workspace.data && workspace.data.profile !== "default" ? workspace.data.profile : null;
   return (
-    <>
-      <header className="top">
-        <a className="brand" href="#/board"><i className="mark" aria-hidden="true" />Roundbook</a>
-        <nav aria-label="Job search steps" className="steps-nav">
-          {STEPS.map(([path, step, name]) => link(path, <><span className="step-number">{step} · </span>{name}</>))}
-        </nav>
-        <nav aria-label="Library" className="library-nav">
-          {link("questions", "Question bank")}
-          {link("workspace", workspace.data && workspace.data.profile !== "default" ? `Workspace · ${workspace.data.profile}` : "Workspace")}
-        </nav>
-      </header>
-      <main>
-        {workspace.error && <Failed message={workspace.error} />}
-        {page === "board" && <Board focus={route[1]} go={go} />}
-        {page === "position" && route[1] && <Position key={route[1]} id={route[1]} rest={route.slice(2)} go={go} />}
-        {page === "openings" && <Openings go={go} />}
-        {page === "resume" && <Resumes versionId={route[1]} go={go} />}
-        {page === "questions" && <Bank questionId={route[1]} go={go} />}
-        {page === "workspace" && <WorkspacePage info={workspace.data} reload={workspace.reload} />}
-      </main>
-    </>
+    <div className="shell">
+      <nav className="side-menu" aria-label="Roundbook">
+        <a className="brand" href="#/today"><i className="mark" aria-hidden="true" /><span>Roundbook</span></a>
+        {PLACES.map(({ path, name, icon, pages }) => (
+          <a key={path} className={`place${path === "workspace" ? " last" : ""}`} href={`#/${path}`} aria-current={pages.includes(page) ? "page" : undefined} title={path === "workspace" && profile ? `${name} · ${profile}` : undefined}>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d={icon} /></svg>
+            <span>{name}{path === "workspace" && profile && <small> · {profile}</small>}</span>
+          </a>
+        ))}
+      </nav>
+      <div className="content">
+        <main>
+          {workspace.error && <Failed message={workspace.error} />}
+          {page === "today" && <Today />}
+          {(page === "applications" || page === "board") && <Board focus={route[1]} go={go} />}
+          {page === "position" && route[1] && <Position key={route[1]} id={route[1]} rest={route.slice(2)} go={go} />}
+          {page === "openings" && <Openings go={go} />}
+          {page === "companies" && (route[1] ? <CompanyPage key={route[1]} id={route[1]} go={go} /> : <Companies go={go} />)}
+          {page === "resume" && <Resumes versionId={route[1]} go={go} />}
+          {page === "questions" && <Bank questionId={route[1]} go={go} />}
+          {page === "workspace" && <WorkspacePage info={workspace.data} reload={workspace.reload} />}
+        </main>
+      </div>
+    </div>
   );
 }
 

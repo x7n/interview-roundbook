@@ -57,9 +57,9 @@ export interface QuestionSummary {
   retired: boolean;
   hasAnswer: boolean;
   hasDiagram: boolean;
-  usedIn: { positionId: string; company: string; title: string; roundId: string; round: string }[];
-  /** Companies that hold this question, with or without a job. */
-  heldBy: { companyId: string; company: string }[];
+  usedIn: { positionId: string; company: string; title: string; roundId: string; round: string; practicedAt: string | null; note: string }[];
+  /** Companies that hold this question, with or without a job, and the process rounds that place it. */
+  heldBy: { companyId: string; company: string; practicedAt: string | null; note: string; rounds: { roundId: string; round: string; roles: string }[] }[];
 }
 
 export interface QuestionDetail extends QuestionSummary {
@@ -125,6 +125,8 @@ export interface CompanySummary {
   id: string;
   name: string;
   hasCulture: boolean;
+  /** Counts up with each company added, so the newest has the highest. */
+  added: number;
   roles: string[];
   jobs: number;
   questions: number;
@@ -214,6 +216,8 @@ export interface PositionDetail {
   id: string;
   company: string;
   companyId: string;
+  /** The company's culture text, for the behavioral guide above an answer. */
+  companyCulture: string;
   title: string;
   role: string;
   location: string;
