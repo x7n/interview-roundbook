@@ -5,15 +5,19 @@ import { useRef, useState } from "react";
 import { api, useApi, useAutosave } from "./api.ts";
 import { Button, Failed, Saved, useNotify } from "./ui.tsx";
 
-export default function Diagram({ questionId, onSaved }: { questionId: string; onSaved: () => void }) {
-  const path = `/api/questions/${questionId}/diagram`;
+export default function Diagram({ path, title, file, onSaved }: {
+  path: string; title: string; /** The name a saved copy takes. */ file: string; /** drawn is false once the canvas is emptied. */ onSaved: (drawn: boolean) => void;
+}) {
   const scene = useApi<ExcalidrawInitialDataState | null>(path);
   const [wide, setWide] = useState(false);
   const editor = useRef<ExcalidrawImperativeAPI | null>(null);
   const version = useRef<number | null>(null);
   const background = useRef<string | undefined>(undefined);
   const notify = useNotify();
-  const { state, change } = useAutosave((drawing: string) => api("PUT", path, JSON.parse(drawing)).then(onSaved), 800);
+  const { state, change } = useAutosave((drawing: string) => {
+    const next = JSON.parse(drawing) as { elements: unknown[] };
+    return api("PUT", path, next).then(() => onSaved(next.elements.length > 0));
+  }, 800);
 
   const exportFile = () => {
     const current = editor.current;
@@ -21,7 +25,7 @@ export default function Diagram({ questionId, onSaved }: { questionId: string; o
     const text = serializeAsJSON(current.getSceneElements(), current.getAppState(), current.getFiles(), "local");
     const link = document.createElement("a");
     link.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-    link.download = "diagram.excalidraw";
+    link.download = `${file}.excalidraw`;
     link.click();
     URL.revokeObjectURL(link.href);
   };
@@ -39,9 +43,9 @@ export default function Diagram({ questionId, onSaved }: { questionId: string; o
 
   if (scene.error) return <Failed message={scene.error} />;
   return (
-    <section className={`diagram${wide ? " diagram-wide" : ""}`} aria-label="Architecture diagram">
+    <section className={`diagram${wide ? " diagram-wide" : ""}`} aria-label={title}>
       <header className="row between">
-        <h3>Architecture diagram</h3>
+        <h3>{title}</h3>
         <div className="row">
           <Saved state={state} />
           <label className="btn btn-quiet btn-small file-button">
@@ -52,7 +56,8 @@ export default function Diagram({ questionId, onSaved }: { questionId: string; o
           <Button tone="quiet" small aria-pressed={wide} onClick={() => setWide(!wide)}>{wide ? "Exit full size" : "Full size"}</Button>
         </div>
       </header>
-      <div className="canvas">
+      {/* The editor re-measures its place only on scroll and resize, so content growing above it would offset the pointer. */}
+      <div className="canvas" onPointerEnter={() => editor.current?.refresh()} onPointerDownCapture={() => editor.current?.refresh()}>
         {scene.ready && (
           <Excalidraw
             theme="light"

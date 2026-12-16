@@ -130,6 +130,7 @@ export function syncCatalog(db: DatabaseSync, catalog: Catalog): { updated: bool
         `DELETE FROM questions WHERE id = ?
            AND NOT EXISTS (SELECT 1 FROM answers WHERE question_id = questions.id)
            AND NOT EXISTS (SELECT 1 FROM diagrams WHERE question_id = questions.id)
+           AND NOT EXISTS (SELECT 1 FROM design_parts WHERE question_id = questions.id)
            AND NOT EXISTS (SELECT 1 FROM position_notes WHERE question_id = questions.id)
            AND NOT EXISTS (SELECT 1 FROM round_questions WHERE question_id = questions.id)
            AND NOT EXISTS (SELECT 1 FROM process_round_questions WHERE question_id = questions.id)

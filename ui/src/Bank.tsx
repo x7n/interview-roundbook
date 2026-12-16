@@ -78,7 +78,7 @@ export function Bank({ questionId, go }: { questionId: string | undefined; go: (
             actions={selected.origin === "private" && (
               <div className="row">
                 <Button small onClick={() => setDialog("edit")}>Edit</Button>
-                <ConfirmButton ask="This deletes the question with its answer, diagram and practice history, and takes it out of every company and job, with their notes and practiced marks for it." onConfirm={() => act("delete", async () => { await api("DELETE", `/api/questions/${encodeURIComponent(selected.id)}`); await questions.reload(); go("/questions"); })}>Delete</ConfirmButton>
+                <ConfirmButton ask="This deletes the question with its answer, design steps, diagrams and practice history, and takes it out of every company and job, with their notes and practiced marks for it." onConfirm={() => act("delete", async () => { await api("DELETE", `/api/questions/${encodeURIComponent(selected.id)}`); await questions.reload(); go("/questions"); })}>Delete</ConfirmButton>
               </div>
             )}
           >

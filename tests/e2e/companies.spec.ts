@@ -602,19 +602,19 @@ test("a company with no job keeps its question findable in the bank, its answer 
   const row = page.getByRole("link", { name: /Design a rate limiter\./ });
   await expect(row).toBeVisible();
   await row.click();
-  await expect(page.getByLabel("Your answer")).toHaveValue("Token bucket per key.");
+  await expect(page.getByLabel("Your earlier answer")).toHaveValue("Token bucket per key.");
   await expect(page.getByLabel("Architecture diagram")).toBeVisible();
   await diagramLoaded(from);
   // Company prep and job practice open the same saved answer and diagram.
   from = loaded.length;
   await page.goto(`${app.base}/#/companies/${id}`);
   await page.getByRole("button", { name: `${detail.processes[0]!.rounds.indexOf(design) + 1}. ${design.name}` }).click();
-  await expect(page.getByLabel("Your answer")).toHaveValue("Token bucket per key.");
+  await expect(page.getByLabel("Your earlier answer")).toHaveValue("Token bucket per key.");
   await expect(page.getByLabel("Architecture diagram")).toBeVisible();
   await diagramLoaded(from);
   from = loaded.length;
   await page.goto(`${app.base}/#/position/${alder.id}/practice/${round.id}/${qid}`);
-  await expect(page.getByLabel("Your answer")).toHaveValue("Token bucket per key.");
+  await expect(page.getByLabel("Your earlier answer")).toHaveValue("Token bucket per key.");
   await expect(page.getByLabel("Architecture diagram")).toBeVisible();
   await diagramLoaded(from);
 });

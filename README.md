@@ -59,7 +59,8 @@ names.
 6. **Submit.** Roundbook never applies for you. Send the PDF yourself, then record the date. The exact file is
    kept and cannot change later.
 7. **Practice by round.** Open a round, answer its questions and draw on an
-   [Excalidraw](https://github.com/excalidraw/excalidraw) canvas.
+   [Excalidraw](https://github.com/excalidraw/excalidraw) canvas. A system design question is answered in
+   [steps](#system-design-questions).
 
 The position board shows every opening on one row with its next step marked, and filters by company, role and
 status. Its Rounds view lists the interview rounds of each job. A company's own interview process, which needs no
@@ -80,8 +81,24 @@ the process, so it asks first, naming those roles, whenever the company's rounds
 changed. Only a role still showing its unedited starting point is replaced without asking. If the rounds or roles
 change before you answer, it asks again.
 
-An answer and its diagram belong to the question, so they appear at every company that asks it. Each position
-also has its own note for what to adapt.
+An answer, design steps and diagrams belong to the question, so they appear at every company that asks it. Each
+position also has its own note for what to adapt.
+
+## System design questions
+
+A system design question has six steps on one page in place of the single answer box. The steps and suggested
+times follow [Hello Interview's delivery framework](https://www.hellointerview.com/learn/system-design/in-a-hurry/delivery);
+the prompts are Roundbook's own. Every step is optional and saves as you type.
+
+1. **Requirements**: functional and non-functional requirements as checklists. Edit or remove a line, and tick it
+   once your design answers it. An out-of-scope list can be added.
+2. **Core entities**
+3. **API**
+4. **Data flow**: optional. Add it to get a text box and a drawing of its own.
+5. **High-level design**: the architecture diagram and notes, with your API calls beside them.
+6. **Deep dives**: with your non-functional requirements above.
+
+An answer written before the steps existed stays whole above them, as **Your earlier answer**.
 
 ## Markdown résumés
 
@@ -108,7 +125,7 @@ the PDF you sent.
 
 | Private, only on your computer | Public, in this repository |
 | --- | --- |
-| Answers, diagrams, notes and your own questions | The question catalog in [`catalog/`](catalog/README.md) |
+| Answers, design steps, diagrams, notes and your own questions | The question catalog in [`catalog/`](catalog/README.md) |
 | Résumés, sent PDFs, match scores and prompts | The app's code |
 | Positions, statuses and saved openings | |
 

@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { ANY_ROLE, STAGES, type RoundOrigin, type Stage } from "../shared/types.ts";
-import { all } from "./db.ts";
+import { all, HAS_ANSWER, HAS_DIAGRAM } from "./db.ts";
 import { AppError } from "./errors.ts";
 
 export interface NewRound {
@@ -22,8 +22,8 @@ export function checkStage(value: string): Stage {
 export function suggestQuestions(db: DatabaseSync, stage: Stage, role: string, taken: Set<string>): string[] {
   const rows = all<{ id: string; roles: string; prepared: number }>(
     db,
-    `SELECT q.id, q.roles, EXISTS (SELECT 1 FROM answers a WHERE a.question_id = q.id AND a.body != '')
-         OR EXISTS (SELECT 1 FROM diagrams d WHERE d.question_id = q.id)
+    `SELECT q.id, q.roles, ${HAS_ANSWER}
+         OR ${HAS_DIAGRAM}
          OR EXISTS (SELECT 1 FROM round_questions r WHERE r.question_id = q.id) AS prepared
      FROM questions q, json_each(q.stages) s WHERE s.value = ? AND q.retired = 0 ORDER BY q.rowid`,
     stage,

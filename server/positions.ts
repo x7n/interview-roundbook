@@ -6,7 +6,7 @@ import {
 } from "../shared/types.ts";
 import { wasApplied } from "../shared/applications.ts";
 import { roleFromTitle } from "../shared/roles.ts";
-import { all, get, newId, now, run, touchPosition, tx } from "./db.ts";
+import { all, get, HAS_ANSWER, HAS_DIAGRAM, newId, now, run, touchPosition, tx } from "./db.ts";
 import { companyNotes, preparedFor, replaceRoleRounds, roundsForRole } from "./companies.ts";
 import { AppError, notFound } from "./errors.ts";
 import { suggestQuestions, type NewRound } from "./rounds.ts";
@@ -427,9 +427,9 @@ export function readRounds(db: DatabaseSync, positionId: string): Round[] {
   }>(
     db,
     `SELECT rq.round_id AS roundId, q.id, q.prompt, q.origin, q.stages, q.retired, rq.practiced_at AS practicedAt,
-       coalesce(a.body, '') != '' AS hasAnswer, d.question_id IS NOT NULL AS hasDiagram, coalesce(n.body, '') AS note
+       ${HAS_ANSWER} AS hasAnswer, ${HAS_DIAGRAM} AS hasDiagram, coalesce(n.body, '') AS note
      FROM round_questions rq JOIN rounds r ON r.id = rq.round_id JOIN questions q ON q.id = rq.question_id
-     LEFT JOIN answers a ON a.question_id = q.id LEFT JOIN diagrams d ON d.question_id = q.id
+     
      LEFT JOIN position_notes n ON n.question_id = q.id AND n.position_id = r.position_id
      WHERE r.position_id = ? ORDER BY rq.ord`,
     positionId,

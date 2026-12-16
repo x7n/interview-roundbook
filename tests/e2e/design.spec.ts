@@ -1,0 +1,153 @@
+// Intent: a system design question is answered in Hello Interview's steps on one
+// page. Requirements are a checklist to edit, remove and tick off, out of scope
+// is optional, and an added data flow has a drawing editor of its own.
+import type { Locator, Page } from "@playwright/test";
+import type { CompanyDetail, QuestionDetail } from "../../shared/types.ts";
+import { position, SCENE, startApp, type App } from "../support.ts";
+import { drawQueue, expect, test } from "./browser.ts";
+
+const QUESTION = "design-webhook-delivery";
+const bank = (app: App) => `${app.base}/#/questions/${QUESTION}`;
+const saved = (app: App) => app.api<QuestionDetail>("GET", `/api/questions/${QUESTION}`);
+const texts = (list: Locator) => list.getByRole("textbox").evaluateAll((all) => all.map((e) => (e as HTMLTextAreaElement).value));
+const group = (page: Page, name: string) => page.getByRole("group", { name, exact: true });
+
+test("requirements are added, edited, ticked off and removed, and every view of the question shows them", async ({ page, t }) => {
+  const app = await startApp(t);
+  const alder = await position(app, { company: "Alder Labs", title: "Backend Engineer" });
+  await page.goto(bank(app));
+  await expect(page.getByRole("link", { name: "Hello Interview's delivery framework" })).toHaveAttribute(
+    "href", "https://www.hellointerview.com/learn/system-design/in-a-hurry/delivery",
+  );
+  await expect(page.getByLabel("Your answer")).toHaveCount(0);
+  await expect(page.getByLabel("Your earlier answer")).toHaveCount(0);
+
+  const functional = group(page, "Functional requirements");
+  await functional.getByRole("button", { name: "Add functional requirement" }).press("Enter");
+  await page.keyboard.type("Customers register a URL");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Customers resend failed deliveries");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Customers see a chart");
+  await functional.getByLabel("Functional requirements 1").fill("Customers register a URL for events");
+  await functional.getByRole("checkbox", { name: "Answered: Customers register a URL for events" }).press("Space");
+  await functional.getByRole("button", { name: "Remove Customers see a chart" }).click();
+  await expect(functional.getByText("1 of 2 answered")).toBeVisible();
+
+  const slow = group(page, "Non-functional requirements");
+  await slow.getByRole("button", { name: "Add non-functional requirement" }).click();
+  await page.keyboard.type("Never lose an accepted event");
+  await expect(page.getByRole("complementary", { name: "Show how you meet each one" })).toContainText("Never lose an accepted event");
+
+  await expect(group(page, "Out of scope")).toHaveCount(0);
+  await page.getByRole("button", { name: "Add out of scope" }).click();
+  await page.keyboard.type("Billing");
+  await page.getByLabel("API", { exact: true }).fill("POST /events");
+  await expect(page.getByRole("complementary", { name: "Draw the path for each call" })).toContainText("POST /events");
+  // Leave at once, before the save's delay has passed.
+  await page.getByRole("link", { name: "Workspace" }).click();
+
+  const company = await app.api<CompanyDetail>("GET", `/api/companies/${alder.companyId}`);
+  const round = company.processes[0]!.rounds.find((r) => r.stage === "system-design")!;
+  await app.api("PUT", `/api/process-rounds/${round.id}/questions/${QUESTION}`);
+  const openOnCompany = async () => {
+    await page.goto(`${app.base}/#/companies/${alder.companyId}`);
+    await page.reload();
+    await page.getByRole("button", { name: `${company.processes[0]!.rounds.indexOf(round) + 1}. ${round.name}` }).click();
+  };
+  const jobRound = alder.rounds.find((r) => r.stage === "system-design")!;
+  const openInJob = async () => {
+    await page.goto(`${app.base}/#/position/${alder.id}/practice/${jobRound.id}/${QUESTION}`);
+    await page.reload();
+  };
+  const openInBank = async () => {
+    await page.goto(bank(app));
+    await page.reload();
+  };
+  for (const open of [openOnCompany, openInJob, openInBank]) {
+    await open();
+    await expect(page.getByRole("heading", { name: "Design a webhook delivery service." })).toBeVisible();
+    await expect.poll(() => texts(functional)).toEqual(["Customers register a URL for events", "Customers resend failed deliveries"]);
+    await expect(functional.getByRole("checkbox").first()).toBeChecked();
+    await expect(functional.getByRole("checkbox").last()).not.toBeChecked();
+    await expect.poll(() => texts(slow)).toEqual(["Never lose an accepted event"]);
+    await expect.poll(() => texts(group(page, "Out of scope"))).toEqual(["Billing"]);
+    await expect(page.getByLabel("API", { exact: true })).toHaveValue("POST /events");
+  }
+});
+
+test("a data flow is added with its own drawing, kept apart from the architecture diagram", async ({ page, t }) => {
+  const app = await startApp(t);
+  await page.goto(bank(app));
+  const flow = page.getByRole("region", { name: "Data flow diagram" });
+  const architecture = page.getByRole("region", { name: "Architecture diagram" });
+  await expect(architecture).toBeVisible();
+  await expect(flow).toHaveCount(0);
+  await expect(page.getByLabel("Data flow", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Add data flow" }).click();
+  await page.getByLabel("Data flow", { exact: true }).fill("Event, queue, worker, customer");
+  await drawQueue(page, flow);
+  await expect(flow.getByText("Saved on this computer")).toBeVisible();
+
+  // Lines added above move the canvas without scrolling or resizing it; a shape must still land under the pointer.
+  await architecture.locator("canvas").last().scrollIntoViewIfNeeded();
+  const canvas = architecture.locator("canvas").last();
+  const draw = async () => {
+    const box = (await canvas.boundingBox())!;
+    await page.keyboard.press("r");
+    await page.mouse.move(box.x + 300, box.y + 150);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 420, box.y + 230, { steps: 4 });
+    await page.mouse.up();
+  };
+  await canvas.click({ position: { x: 600, y: 300 } });
+  await draw();
+  await page.getByLabel("API", { exact: true }).evaluate((e) => { (e as HTMLElement).style.height = `${e.clientHeight + 90}px`; });
+  await draw();
+  await expect(architecture.getByText("Saved on this computer")).toBeVisible();
+
+  const boxes = async (address: string) => (await app.api<{ elements: { type: string; x: number; y: number }[] }>("GET", `/api/questions/${QUESTION}/${address}`)).elements.filter((e) => e.type === "rectangle");
+  await expect.poll(async () => (await boxes("diagram")).length).toBe(2);
+  const [first, second] = await boxes("diagram");
+  expect([Math.round(second!.x - first!.x), Math.round(second!.y - first!.y)]).toEqual([0, 0]);
+  expect(await boxes("flow-diagram")).toHaveLength(2);
+
+  await page.reload();
+  await expect(page.getByLabel("Data flow", { exact: true })).toHaveValue("Event, queue, worker, customer");
+  await expect(flow.locator("canvas").last()).toBeVisible();
+});
+
+test("an earlier answer stays whole above the steps, and other stages keep one answer box", async ({ page, t }) => {
+  const app = await startApp(t);
+  const earlier = "Accept events through an API.\n\nKeep a log of failures.";
+  await app.api("PUT", `/api/questions/${QUESTION}/answer`, { body: earlier });
+  await app.api("PUT", `/api/questions/${QUESTION}/diagram`, SCENE);
+  await page.goto(bank(app));
+  await expect(page.getByLabel("Your earlier answer")).toHaveValue(earlier);
+  await expect(page.getByRole("navigation", { name: "Design steps" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Architecture diagram" })).toHaveCount(1);
+  expect((await saved(app)).answer).toBe(earlier);
+
+  for (const stages of [["behavioral"], ["data-modeling"]]) {
+    const own = await app.api<QuestionDetail>("POST", "/api/questions", { prompt: `A ${stages[0]} question`, stages });
+    await page.goto(`${app.base}/#/questions/${encodeURIComponent(own.id)}`);
+    // The bank read its list before this question was added.
+    await page.reload();
+    await expect(page.getByRole("heading", { name: `A ${stages[0]} question` })).toBeVisible();
+    await expect(page.getByLabel("Your answer")).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Design steps" })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Architecture diagram" })).toHaveCount(stages[0] === "data-modeling" ? 1 : 0);
+  }
+});
+
+test("the steps fit a phone, and a step's button moves to it", async ({ page, t }) => {
+  const app = await startApp(t);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(bank(app));
+  await group(page, "Functional requirements").getByRole("button", { name: "Add functional requirement" }).click();
+  await page.keyboard.type("Customers register a URL for the events they want to receive from us");
+  await page.getByRole("navigation", { name: "Design steps" }).getByRole("button", { name: /Deep dives/ }).press("Enter");
+  await expect(page.getByRole("region", { name: "6. Deep dives" })).toBeFocused();
+  await expect(page.getByRole("heading", { name: "6. Deep dives" })).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
