@@ -1,4 +1,4 @@
-// Intent: answers and hand-drawn architecture diagrams are saved on this
+// Intent: written work and hand-drawn architecture diagrams are saved on this
 // computer, stay editable, and belong to the question, so another company that
 // asks it shows the same work. Rounds and questions can be added at any time.
 import { readFileSync } from "node:fs";
@@ -8,7 +8,7 @@ import { drawQueue, expect, test } from "./browser.ts";
 
 const designRound = (detail: PositionDetail) => detail.rounds.find((round) => round.stage === "system-design")!;
 
-test("an answer and a drawn diagram are there after a reload and at another company", async ({ page, t }) => {
+test("design notes and a drawn diagram are there after a reload and at another company", async ({ page, t }) => {
   const app = await startApp(t);
   const alder = await position(app, { company: "Alder Labs", title: "Backend Engineer" });
   const finch = await position(app, { company: "Finch Works", title: "Backend Engineer" });
@@ -17,7 +17,7 @@ test("an answer and a drawn diagram are there after a reload and at another comp
   const at = (p: PositionDetail) => `${app.base}/#/position/${p.id}/practice/${designRound(p).id}/${encodeURIComponent(question.id)}`;
 
   await page.goto(at(alder));
-  await page.getByLabel("Your answer").fill("Store the event, then deliver it.");
+  await page.getByLabel("Design notes").fill("Store the event, then deliver it.");
   await page.getByLabel("Note for Alder Labs").fill("Ask about ordering.");
   await drawQueue(page);
   const diagram = page.getByRole("region", { name: "Architecture diagram" });
@@ -25,7 +25,7 @@ test("an answer and a drawn diagram are there after a reload and at another comp
 
   await page.goto(at(finch));
   await page.reload();
-  await expect(page.getByLabel("Your answer")).toHaveValue("Store the event, then deliver it.");
+  await expect(page.getByLabel("Design notes")).toHaveValue("Store the event, then deliver it.");
   await expect(page.getByLabel("Note for Finch Works")).toHaveValue("");
   const copy = page.waitForEvent("download");
   await diagram.getByRole("button", { name: "Save a copy" }).click();

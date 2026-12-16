@@ -3,7 +3,7 @@ import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 
 // "RBOK": marks a file as a Roundbook workspace, so a restore can refuse any other database.
 export const APPLICATION_ID = 0x52424f4b;
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 const GOAL_TABLES = `
 -- One open goal at most. A step date left null is a suggestion that follows offer_by; a saved one stays put.
@@ -35,6 +35,24 @@ CREATE TABLE goal_steps (
   due TEXT NOT NULL,
   done_on TEXT
 ) STRICT;`;
+
+// A system design question's steps, one row for each part that holds something. "flow-diagram" is the data flow's
+// Excalidraw scene; the architecture drawing stays in diagrams.
+const DESIGN_TABLES = `
+CREATE TABLE design_parts (
+  question_id TEXT NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+  part TEXT NOT NULL,
+  body TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (question_id, part)
+) STRICT;`;
+
+/** SQL for whether question `q` holds written work: its answer or any design step. */
+export const HAS_ANSWER = `(EXISTS (SELECT 1 FROM answers a WHERE a.question_id = q.id AND a.body != '')
+  OR EXISTS (SELECT 1 FROM design_parts p WHERE p.question_id = q.id AND p.part != 'flow-diagram'))`;
+/** SQL for whether question `q` holds a drawing. */
+export const HAS_DIAGRAM = `(EXISTS (SELECT 1 FROM diagrams d WHERE d.question_id = q.id)
+  OR EXISTS (SELECT 1 FROM design_parts p WHERE p.question_id = q.id AND p.part = 'flow-diagram'))`;
 
 const SCHEMA = `
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
@@ -302,6 +320,7 @@ export function openDatabase(db: DatabaseSync): void {
   tx(db, () => {
     db.exec(SCHEMA);
     db.exec(GOAL_TABLES);
+    db.exec(DESIGN_TABLES);
     for (const [kind, name, body] of PROMPTS) {
       run(db, "INSERT INTO prompts (id, kind, name, body) VALUES (?, ?, ?, ?)", newId(), kind, name, body);
     }
@@ -310,7 +329,7 @@ export function openDatabase(db: DatabaseSync): void {
 }
 
 /** Each entry upgrades a workspace saved at that version to the next one. */
-const UPGRADES: Record<number, (db: DatabaseSync) => void> = { 1: upgradeFrom1, 2: upgradeFrom2, 3: upgradeFrom3 };
+const UPGRADES: Record<number, (db: DatabaseSync) => void> = { 1: upgradeFrom1, 2: upgradeFrom2, 3: upgradeFrom3, 4: upgradeFrom4 };
 
 /**
  * Runs the steps one version at a time inside one transaction, so a failure in a
@@ -404,6 +423,12 @@ export function touchPosition(db: DatabaseSync, positionId: string): void {
   const last = current ? Date.parse(current) : Number.NEGATIVE_INFINITY;
   const next = at.getTime() > last ? at : new Date(last + 1);
   run(db, "UPDATE positions SET updated_at = ? WHERE id = ?", next.toISOString(), positionId);
+}
+
+/** Version 4 to 5: adds the design steps, which start empty. Answers and drawings are not touched. */
+function upgradeFrom4(db: DatabaseSync): void {
+  db.exec(DESIGN_TABLES);
+  db.exec("PRAGMA user_version = 5");
 }
 
 export const newId = (): string => randomUUID();

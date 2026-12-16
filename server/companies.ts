@@ -4,7 +4,7 @@ import {
   type CompanyDetail, type CompanyProcess, type CompanyRole, type CompanySummary, type RoundOrigin, type RoundQuestion, type Stage, type Status,
 } from "../shared/types.ts";
 import { templateFor } from "../shared/roles.ts";
-import { all, get, newId, now, run, tx } from "./db.ts";
+import { all, get, newId, now, run, tx, HAS_ANSWER, HAS_DIAGRAM } from "./db.ts";
 import { AppError, notFound } from "./errors.ts";
 import { sameContent, sameRounds, suggestQuestions, type NewRound } from "./rounds.ts";
 
@@ -107,9 +107,8 @@ function companyQuestions(db: DatabaseSync, companyId: string): (RoundQuestion &
   return all<QuestionRow & { ord: number }>(
     db,
     `SELECT q.id, q.prompt, q.origin, q.stages, q.retired, cq.practiced_at AS practicedAt, cq.note AS note, cq.ord AS ord,
-       coalesce(a.body, '') != '' AS hasAnswer, d.question_id IS NOT NULL AS hasDiagram
+       ${HAS_ANSWER} AS hasAnswer, ${HAS_DIAGRAM} AS hasDiagram
      FROM company_questions cq JOIN questions q ON q.id = cq.question_id
-     LEFT JOIN answers a ON a.question_id = q.id LEFT JOIN diagrams d ON d.question_id = q.id
      WHERE cq.company_id = ? ORDER BY cq.ord`,
     companyId,
   ).map((q) => ({ ...q, stages: JSON.parse(q.stages) as Stage[], retired: q.retired === 1, hasAnswer: q.hasAnswer === 1, hasDiagram: q.hasDiagram === 1 }));

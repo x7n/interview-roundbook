@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
-import { ANY_ROLE, type QuestionDetail, type QuestionSummary, type Stage } from "../shared/types.ts";
-import { all, get, newId, now, run } from "./db.ts";
+import { ANY_ROLE, DESIGN_LISTS, DESIGN_PARTS, type DesignPart, type QuestionDetail, type QuestionSummary, type Stage } from "../shared/types.ts";
+import { all, get, HAS_ANSWER, HAS_DIAGRAM, newId, now, run } from "./db.ts";
 import { AppError, notFound } from "./errors.ts";
 import { checkStage } from "./rounds.ts";
 
@@ -20,8 +20,7 @@ interface QuestionRow {
 }
 
 const QUESTIONS = `
-  SELECT q.*, EXISTS (SELECT 1 FROM answers a WHERE a.question_id = q.id AND a.body != '') AS has_answer,
-    EXISTS (SELECT 1 FROM diagrams d WHERE d.question_id = q.id) AS has_diagram
+  SELECT q.*, ${HAS_ANSWER} AS has_answer, ${HAS_DIAGRAM} AS has_diagram
   FROM questions q`;
 
 type Held = Omit<QuestionSummary["heldBy"][number], "rounds"> & { question_id: string; rounds?: QuestionSummary["heldBy"][number]["rounds"] };
@@ -77,7 +76,16 @@ export function questionDetail(db: DatabaseSync, id: string): QuestionDetail {
   const row = get<QuestionRow>(db, `${QUESTIONS} WHERE q.id = ?`, id);
   if (!row) throw notFound("This question");
   const answer = get<{ body: string; updated_at: string }>(db, "SELECT body, updated_at FROM answers WHERE question_id = ?", id);
+  const parts = new Map(all<{ part: string; body: string }>(db, "SELECT part, body FROM design_parts WHERE question_id = ? AND part != 'flow-diagram'", id).map((p) => [p.part, p.body]));
+  const drawn = get<{ architecture: number; flow: number }>(
+    db,
+    `SELECT EXISTS (SELECT 1 FROM diagrams WHERE question_id = ?) AS architecture,
+       EXISTS (SELECT 1 FROM design_parts WHERE question_id = ? AND part = 'flow-diagram') AS flow`,
+    id, id,
+  )!;
   return {
+    design: Object.fromEntries(DESIGN_PARTS.map((part) => [part, parts.get(part) ?? ""])) as Record<DesignPart, string>,
+    drawings: { architecture: drawn.architecture === 1, flow: drawn.flow === 1 },
     ...summary(row, all<Use>(db, `${USES} WHERE rq.question_id = ?`, id), withRounds(all<Held>(db, `${HELD_BY} WHERE cq.question_id = ?`, id), all<Placed>(db, `${PLACED} WHERE prq.question_id = ? ${PLACED_ORDER}`, id))),
     answer: answer?.body ?? "",
     answeredAt: answer?.updated_at ?? null,
@@ -147,23 +155,64 @@ export function saveAnswer(db: DatabaseSync, id: string, body: string): void {
   );
 }
 
-export function readDiagram(db: DatabaseSync, id: string): string | null {
-  requireQuestion(db, id);
-  return get<{ scene: string }>(db, "SELECT scene FROM diagrams WHERE question_id = ?", id)?.scene ?? null;
+function requirements(body: string): { text: string }[] {
+  let list: unknown;
+  try {
+    list = JSON.parse(body);
+  } catch {
+    list = null;
+  }
+  const sound = Array.isArray(list) && list.every((r) => typeof r?.id === "string" && typeof r.text === "string" && typeof r.done === "boolean");
+  if (!sound) throw new AppError(400, "The request could not be read.");
+  return list as { text: string }[];
 }
 
-/** Stores the editable Excalidraw scene with its images. An emptied canvas removes it. */
-export function saveDiagram(db: DatabaseSync, id: string, scene: { elements?: unknown; type?: unknown }): void {
-  requireQuestion(db, id);
-  if (scene.type !== "excalidraw" || !Array.isArray(scene.elements)) throw new AppError(400, "That is not an Excalidraw drawing.");
-  if (scene.elements.length === 0) {
-    run(db, "DELETE FROM diagrams WHERE question_id = ?", id);
+function savePart(db: DatabaseSync, id: string, part: DesignPart | "flow-diagram", body: string | null): void {
+  if (body === null) {
+    run(db, "DELETE FROM design_parts WHERE question_id = ? AND part = ?", id, part);
     return;
   }
   run(
     db,
-    `INSERT INTO diagrams (question_id, scene, updated_at) VALUES (?, ?, ?)
-     ON CONFLICT (question_id) DO UPDATE SET scene = excluded.scene, updated_at = excluded.updated_at`,
-    id, JSON.stringify(scene), now(),
+    `INSERT INTO design_parts (question_id, part, body, updated_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT (question_id, part) DO UPDATE SET body = excluded.body, updated_at = excluded.updated_at`,
+    id, part, body, now(),
   );
+}
+
+/** Saves one part as sent. A part with nothing written, or only blank requirements, is removed. */
+export function saveDesignPart(db: DatabaseSync, id: string, part: string, body: string): void {
+  requireQuestion(db, id);
+  if (!(DESIGN_PARTS as readonly string[]).includes(part)) throw notFound("This step");
+  const list = (DESIGN_LISTS as readonly string[]).includes(part);
+  const empty = body.trim() === "" || (list && requirements(body).every((r) => r.text.trim() === ""));
+  savePart(db, id, part as DesignPart, empty ? null : body);
+}
+
+/** architecture: the question's diagram. flow: the data flow's own one. */
+export type Drawing = "architecture" | "flow";
+
+export function readDiagram(db: DatabaseSync, id: string, drawing: Drawing): string | null {
+  requireQuestion(db, id);
+  const row = drawing === "flow"
+    ? get<{ scene: string }>(db, "SELECT body AS scene FROM design_parts WHERE question_id = ? AND part = 'flow-diagram'", id)
+    : get<{ scene: string }>(db, "SELECT scene FROM diagrams WHERE question_id = ?", id);
+  return row?.scene ?? null;
+}
+
+/** Stores the editable Excalidraw scene with its images. An emptied canvas removes it. */
+export function saveDiagram(db: DatabaseSync, id: string, drawing: Drawing, scene: { elements?: unknown; type?: unknown }): void {
+  requireQuestion(db, id);
+  if (scene.type !== "excalidraw" || !Array.isArray(scene.elements)) throw new AppError(400, "That is not an Excalidraw drawing.");
+  const body = scene.elements.length === 0 ? null : JSON.stringify(scene);
+  if (drawing === "flow") savePart(db, id, "flow-diagram", body);
+  else if (body === null) run(db, "DELETE FROM diagrams WHERE question_id = ?", id);
+  else {
+    run(
+      db,
+      `INSERT INTO diagrams (question_id, scene, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT (question_id) DO UPDATE SET scene = excluded.scene, updated_at = excluded.updated_at`,
+      id, body, now(),
+    );
+  }
 }

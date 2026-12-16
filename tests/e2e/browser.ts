@@ -1,4 +1,4 @@
-import { expect, test as base, type Page } from "@playwright/test";
+import { expect, test as base, type Locator, type Page } from "@playwright/test";
 import type { Cleanup } from "../support.ts";
 
 /**
@@ -30,8 +30,8 @@ export { expect };
 export const row = (page: Page, company: string) => page.locator(".board-row", { hasText: company });
 
 /** Draws two labeled boxes joined by an arrow, with the editor's own keys. */
-export async function drawQueue(page: Page): Promise<void> {
-  const canvas = page.locator(".excalidraw canvas").last();
+export async function drawQueue(page: Page, within: Locator = page.locator("body")): Promise<void> {
+  const canvas = within.locator(".excalidraw canvas").last();
   await canvas.scrollIntoViewIfNeeded();
   const box = (await canvas.boundingBox())!;
   const drag = async (key: string, from: [number, number], to: [number, number]) => {

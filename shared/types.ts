@@ -62,7 +62,23 @@ export interface QuestionSummary {
   heldBy: { companyId: string; company: string; practicedAt: string | null; note: string; rounds: { roundId: string; round: string; roles: string }[] }[];
 }
 
+/** The system design parts written as a checklist of requirements, stored as a JSON list. */
+export const DESIGN_LISTS = ["functional", "non-functional", "out-of-scope"] as const;
+export const DESIGN_TEXTS = ["entities", "api", "flow", "high-level", "deep-dives"] as const;
+export const DESIGN_PARTS = [...DESIGN_LISTS, ...DESIGN_TEXTS] as const;
+export type DesignPart = (typeof DESIGN_PARTS)[number];
+
+export interface Requirement {
+  id: string;
+  text: string;
+  /** Checked off once the design answers it. */
+  done: boolean;
+}
+
 export interface QuestionDetail extends QuestionSummary {
+  /** Each part as saved, empty when nothing is. */
+  design: Record<DesignPart, string>;
+  drawings: { architecture: boolean; flow: boolean };
   answer: string;
   answeredAt: string | null;
   practiced: { at: string; company: string; round: string }[];

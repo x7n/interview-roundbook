@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { STAGES, type QuestionDetail, type Stage } from "../../shared/types.ts";
 import { api, useApi, useAutosave } from "./api.ts";
+import { DesignSteps, SavedDesign } from "./DesignSteps.tsx";
 import { Button, day, Failed, Saved } from "./ui.tsx";
 
 // The drawing editor is large, so it loads only when a question shows one.
@@ -24,9 +25,8 @@ function enqueue(path: string): Promise<unknown> {
   return next;
 }
 
-export function AutosavedText({ label, hint, path, initial, placeholder, rows, onSaved }: {
-  label: string; hint?: string; path: string; initial: string; placeholder: string; rows: number; onSaved?: () => void;
-}) {
+/** One saved text, shown as typed and saved shortly after. */
+export function useNote(path: string, initial: string, onSaved?: () => void) {
   const [value, setValue] = useState(newest.get(path) ?? initial);
   const { state, change, flush } = useAutosave((_body: string) => enqueue(path).then(onSaved));
   // A note opened while its save or reload was still on its way mounts with the older text; take the newer one unless a draft is unsaved.
@@ -36,6 +36,13 @@ export function AutosavedText({ label, hint, path, initial, placeholder, rows, o
     if (newest.get(path) === initial && !queued.has(path)) newest.delete(path);
     if (!newest.has(path) && (draft.current === "idle" || draft.current === "saved")) setValue(initial);
   }, [initial]);
+  return { value, state, flush, set: (next: string) => { newest.set(path, next); setValue(next); change(next); } };
+}
+
+export function AutosavedText({ label, hint, path, initial, placeholder, rows, onSaved }: {
+  label: string; hint?: string; path: string; initial: string; placeholder: string; rows: number; onSaved?: () => void;
+}) {
+  const { value, state, flush, set } = useNote(path, initial, onSaved);
   return (
     <div className="field">
       <div className="row between">
@@ -43,7 +50,7 @@ export function AutosavedText({ label, hint, path, initial, placeholder, rows, o
         <Saved state={state} />
       </div>
       {hint && <p className="hint">{hint}</p>}
-      <textarea id={path} rows={rows} value={value} placeholder={placeholder} onBlur={() => void flush()} onChange={(event) => { newest.set(path, event.target.value); setValue(event.target.value); change(event.target.value); }} />
+      <textarea id={path} rows={rows} value={value} placeholder={placeholder} onBlur={() => void flush()} onChange={(event) => set(event.target.value)} />
     </div>
   );
 }
@@ -59,7 +66,11 @@ export function QuestionWork({ id, actions, children, onChanged, culture }: {
   const q = question.data;
   if (question.error) return <Failed message={question.error} />;
   if (!q) return null;
-  const draws = drawing || q.hasDiagram || q.stages.some((stage) => DRAWN_STAGES.includes(stage));
+  const designs = q.stages.includes("system-design");
+  const answers = !designs || q.stages.includes("behavioral");
+  const draws = !designs && (drawing || q.drawings.architecture || q.stages.some((stage) => DRAWN_STAGES.includes(stage)));
+  // Step work written before the question's stage was changed.
+  const left = !designs && (q.drawings.flow || Object.values(q.design).some(Boolean));
   const practiced = q.practiced.slice(0, 5);
   return (
     <article className="work">
@@ -81,18 +92,23 @@ export function QuestionWork({ id, actions, children, onChanged, culture }: {
           <p>{culture.text}</p>
         </aside>
       )}
-      <AutosavedText
-        label="Your answer" path={`/api/questions/${id}/answer`} initial={q.answer} rows={draws ? 8 : 11} onSaved={onChanged}
-        hint={q.usedIn.length > 1 ? `Shared by the ${q.usedIn.length} rounds that use this question.` : undefined}
-        placeholder="Situation, what you did, the result. Or the outline you would say out loud."
-      />
-      {draws ? (
+      {answers && (
+        <AutosavedText
+          label="Your answer" path={`/api/questions/${id}/answer`} initial={q.answer} rows={draws ? 8 : 11} onSaved={onChanged}
+          hint={q.usedIn.length > 1 ? `Shared by the ${q.usedIn.length} rounds that use this question.` : undefined}
+          placeholder="Situation, what you did, the result. Or the outline you would say out loud."
+        />
+      )}
+      {designs ? (
+        <DesignSteps question={q} earlier={!answers} onChanged={onChanged} />
+      ) : draws ? (
         <Suspense fallback={<div className="diagram"><h3>Architecture diagram</h3><div className="canvas" /></div>}>
-          <Diagram questionId={id} onSaved={() => onChanged?.()} />
+          <Diagram path={`/api/questions/${id}/diagram`} title="Architecture diagram" file="diagram" onSaved={() => onChanged?.()} />
         </Suspense>
       ) : (
         <Button small onClick={() => setDrawing(true)}>Add a diagram</Button>
       )}
+      {left && <SavedDesign question={q} onChanged={onChanged} />}
       {children}
       {practiced.length > 0 && (
         <details>

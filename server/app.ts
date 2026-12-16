@@ -32,7 +32,7 @@ import {
   saveAsCompanyProcess, saveNote, setPracticed, setResult, setStage, undoMove, unlinkQuestion, updatePosition, updateRound,
 } from "./positions.ts";
 import {
-  addQuestion, listQuestions, questionDetail, readDiagram, removeQuestion, saveAnswer, saveDiagram, updateQuestion, type QuestionInput,
+  addQuestion, listQuestions, questionDetail, readDiagram, removeQuestion, saveAnswer, saveDesignPart, saveDiagram, updateQuestion, type QuestionInput,
 } from "./questions.ts";
 import {
   addVersion, createResume, isMarkdownName, listResumes, readFile, readMarkdown, recordSubmission, renameResume, saveTailored, storeMarkdown, storePdf,
@@ -339,12 +339,15 @@ export function createApp(workspace: Workspace, client = new PublicClient()): Se
   });
   router.on("DELETE /api/questions/:id", ({ params }) => removeQuestion(workspace.db, params.id!));
   router.on("PUT /api/questions/:id/answer", async ({ params, json }) => saveAnswer(workspace.db, params.id!, str((await json()).body)));
-  router.on("GET /api/questions/:id/diagram", ({ params, res }) => {
-    const scene = readDiagram(workspace.db, params.id!);
-    res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
-    res.end(scene ?? "null");
-  });
-  router.on("PUT /api/questions/:id/diagram", async ({ params, json }) => saveDiagram(workspace.db, params.id!, await json(40 * MB)));
+  router.on("PUT /api/questions/:id/design/:part", async ({ params, json }) => saveDesignPart(workspace.db, params.id!, params.part!, str((await json()).body)));
+  for (const [address, drawing] of [["diagram", "architecture"], ["flow-diagram", "flow"]] as const) {
+    router.on(`GET /api/questions/:id/${address}`, ({ params, res }) => {
+      const scene = readDiagram(workspace.db, params.id!, drawing);
+      res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
+      res.end(scene ?? "null");
+    });
+    router.on(`PUT /api/questions/:id/${address}`, async ({ params, json }) => saveDiagram(workspace.db, params.id!, drawing, await json(40 * MB)));
+  }
 
   // Public catalog: one download, nothing sent
   router.on("POST /api/catalog/refresh", async () => {
