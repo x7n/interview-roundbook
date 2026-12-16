@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
   STATUSES,
-  type BoardRow, type Criterion, type MatchReview, type PositionDetail, type Round, type RoundQuestion, type RoundResult,
+  type ApplicationJob, type Applications, type BoardRow, type Criterion, type MatchReview, type PositionDetail, type Round, type RoundQuestion, type RoundResult,
   type Stage, type Status, type StepState, type Submission,
 } from "../shared/types.ts";
 import { roleFromTitle } from "../shared/roles.ts";
@@ -25,6 +25,7 @@ interface PositionRow {
   url: string | null;
   description: string;
   status: Status;
+  at_round: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -264,6 +265,51 @@ export function setResult(
   });
 }
 
+/**
+ * The employer answered an application. The job moves to Interviewing at its
+ * first round; with no rounds it still moves and has no round to name. The
+ * person can pick a different round while no round has a result.
+ */
+export function heardBack(db: DatabaseSync, positionId: string): void {
+  tx(db, () => {
+    const position = positionRow(db, positionId);
+    if (position.status !== "Applied") throw new AppError(409, "Only a job that is Applied can be marked as heard back.");
+    const first = get<{ id: string }>(db, "SELECT id FROM rounds WHERE position_id = ? ORDER BY ord LIMIT 1", positionId);
+    setStatus(db, positionId, "Interviewing");
+    run(db, "UPDATE positions SET at_round = ? WHERE id = ?", first?.id ?? null, positionId);
+    touch(db, positionId);
+  });
+}
+
+/** Names the round a job is at. Results decide that once any exist, so the pick is refused then. */
+export function setStage(db: DatabaseSync, positionId: string, roundId: string | null): void {
+  tx(db, () => {
+    positionRow(db, positionId);
+    if (roundId !== null && !get(db, "SELECT 1 FROM rounds WHERE id = ? AND position_id = ?", roundId, positionId)) throw notFound("This round");
+    if (get(db, "SELECT 1 FROM rounds WHERE position_id = ? AND result IS NOT NULL", positionId)) {
+      throw new AppError(409, "A round already has a result, so the next round without one is where this job is. Clear a result to move it back.");
+    }
+    run(db, "UPDATE positions SET at_round = ? WHERE id = ?", roundId, positionId);
+    touch(db, positionId);
+  });
+}
+
+/** Every job, split into those applied for and those not yet, each with what its place on the path is read from. */
+export function applications(db: DatabaseSync): Applications {
+  const jobs = all<PositionRow>(db, `${POSITIONS} ORDER BY p.updated_at DESC`).map((position): ApplicationJob => {
+    const sent = readSubmissions(db, position.id).at(-1);
+    return {
+      id: position.id, companyId: position.company_id, company: position.company, title: position.title, role: position.role,
+      status: position.status, appliedOn: sent?.submittedOn ?? null, sent: sent ? (sent.version ?? sent.document) : null,
+      rounds: readRounds(db, position.id).map(({ id, name, stage, result }) => ({ id, name, stage, result })),
+      atRound: position.at_round,
+    };
+  });
+  const applied = jobs.filter((job) => job.status !== "Interested" || job.appliedOn !== null);
+  const ids = new Set(applied.map((job) => job.id));
+  return { applied, notApplied: board(db).filter((row) => !ids.has(row.id)) };
+}
+
 function statusAsk(status: Status, rounds: Round[]): PositionDetail["statusAsk"] {
   if (status === "Interviewing" && rounds.length > 0 && rounds.at(-1)!.result === "passed") return "offer";
   if (status === "Interviewing" && rounds.some((round) => round.result === "ended")) return "ended";
@@ -433,7 +479,7 @@ export function positionDetail(db: DatabaseSync, id: string): PositionDetail {
     url: position.url, description: position.description, status: position.status, createdAt: position.created_at,
     ...workflow({ match: reviews.length > 0, tailor: tailored.length > 0, submit: submissions.length > 0 }),
     statusEvents: all<{ status: Status; at: string }>(db, "SELECT status, at FROM status_events WHERE position_id = ? ORDER BY id DESC", id),
-    rounds, statusAsk: statusAsk(position.status, rounds),
+    rounds, atRound: position.at_round, statusAsk: statusAsk(position.status, rounds),
     criteria: readCriteria(db, id),
     reviews, submissions, tailored,
     posting: posting && { id: posting.id, source: posting.source, availability: posting.availability, lastCheckedAt: posting.last_checked_at },

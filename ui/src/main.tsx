@@ -5,6 +5,7 @@ import { useApi, useRoute } from "./api.ts";
 import { Bank } from "./Bank.tsx";
 import { Companies, CompanyPage } from "./Companies.tsx";
 import { Today } from "./Today.tsx";
+import { Applications } from "./Applications.tsx";
 import { Board } from "./Board.tsx";
 import { Openings } from "./Openings.tsx";
 import { Position } from "./Position.tsx";
@@ -51,7 +52,8 @@ function App() {
         <main>
           {workspace.error && <Failed message={workspace.error} />}
           {page === "today" && <Today />}
-          {(page === "applications" || page === "board") && <Board focus={route[1]} go={go} />}
+          {page === "applications" && <Applications go={go} />}
+          {page === "board" && <Board focus={route[1]} go={go} />}
           {page === "position" && route[1] && <Position key={route[1]} id={route[1]} rest={route.slice(2)} go={go} />}
           {page === "openings" && <Openings go={go} />}
           {page === "companies" && (route[1] ? <CompanyPage key={route[1]} id={route[1]} go={go} /> : <Companies go={go} />)}

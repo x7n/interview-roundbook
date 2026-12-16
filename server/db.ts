@@ -3,7 +3,7 @@ import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 
 // "RBOK": marks a file as a Roundbook workspace, so a restore can refuse any other database.
 export const APPLICATION_ID = 0x52424f4b;
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 const GOAL_TABLES = `
 -- One open goal at most. A step date left null is a suggestion that follows offer_by; a saved one stays put.
@@ -143,6 +143,8 @@ CREATE TABLE positions (
   url TEXT,
   description TEXT NOT NULL,
   status TEXT NOT NULL,
+  /** The round the person says the job is at, used only while no round has a result. */
+  at_round TEXT REFERENCES rounds(id) ON DELETE SET NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 ) STRICT;
@@ -308,7 +310,7 @@ export function openDatabase(db: DatabaseSync): void {
 }
 
 /** Each entry upgrades a workspace saved at that version to the next one, in a transaction of its own. */
-const UPGRADES: Record<number, (db: DatabaseSync) => void> = { 1: upgradeFrom1, 2: upgradeFrom2 };
+const UPGRADES: Record<number, (db: DatabaseSync) => void> = { 1: upgradeFrom1, 2: upgradeFrom2, 3: upgradeFrom3 };
 
 function upgrade(db: DatabaseSync, from: number): void {
   for (let version = from; version < SCHEMA_VERSION; version++) {
@@ -323,6 +325,13 @@ function upgradeFrom2(db: DatabaseSync): void {
   tx(db, () => {
     db.exec(GOAL_TABLES);
     db.exec("PRAGMA user_version = 3");
+  });
+}
+
+/** Version 3 to 4: adds the round a person picked for a job already interviewing. */
+function upgradeFrom3(db: DatabaseSync): void {
+  tx(db, () => {
+    db.exec("ALTER TABLE positions ADD COLUMN at_round TEXT REFERENCES rounds(id) ON DELETE SET NULL; PRAGMA user_version = 4");
   });
 }
 

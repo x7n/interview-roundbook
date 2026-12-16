@@ -28,8 +28,8 @@ import { draftCriteria, saveCriteria, saveReview, type Assessment } from "./matc
 import { assertPdf, readResumePdf, undrawable } from "./pdf.ts";
 import { checkStage } from "./rounds.ts";
 import {
-  addRound, board, linkQuestion, markInterested, orderRounds, positionDetail, positionRow, readCriteria, removePosition, removeRound,
-  saveAsCompanyProcess, saveNote, setPracticed, setResult, unlinkQuestion, updatePosition, updateRound,
+  addRound, applications, board, heardBack, linkQuestion, markInterested, orderRounds, positionDetail, positionRow, readCriteria, removePosition, removeRound,
+  saveAsCompanyProcess, saveNote, setPracticed, setResult, setStage, unlinkQuestion, updatePosition, updateRound,
 } from "./positions.ts";
 import {
   addQuestion, listQuestions, questionDetail, readDiagram, removeQuestion, saveAnswer, saveDiagram, updateQuestion, type QuestionInput,
@@ -119,6 +119,16 @@ export function createApp(workspace: Workspace, client = new PublicClient()): Se
 
   // Board and positions
   router.on("GET /api/board", () => board(workspace.db));
+  router.on("GET /api/applications", () => applications(workspace.db));
+  router.on("POST /api/positions/:id/heard-back", ({ params }) => {
+    heardBack(workspace.db, params.id!);
+    return positionDetail(workspace.db, params.id!);
+  });
+  router.on("PUT /api/positions/:id/stage", async ({ params, json }) => {
+    const body = await json();
+    setStage(workspace.db, params.id!, body.roundId === null ? null : line(body.roundId));
+    return positionDetail(workspace.db, params.id!);
+  });
   router.on("GET /api/positions/:id", ({ params }) => positionDetail(workspace.db, params.id!));
   router.on("PATCH /api/positions/:id", async ({ params, json }) => {
     const body = await json();
