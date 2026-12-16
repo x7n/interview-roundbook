@@ -106,6 +106,8 @@ test("a job goes from Interested to Offer and another ends at a round, with ever
   await tab(page, "Offers").click();
   await expect(list(page).locator(".job")).toHaveText([/Alder Labs/]);
   await expect(list(page).locator(".job")).toContainText("Offer");
+  // A stage where nothing ended draws no Ended segment.
+  await expect(page.locator(".bar-ended")).toHaveCount(0);
 
   // The other job ends at its second round; Undo reverses Ended itself, then it is marked Rejected.
   await tab(page, "Applied").click();
@@ -129,6 +131,7 @@ test("a job goes from Interested to Offer and another ends at a round, with ever
   await job(page, "Finch Works").getByRole("button", { name: "Ended" }).click();
   await expect(counts(page)).toHaveText(["2", "2", "0", "1"]);
   const seen = await agree(page);
+  await expect(page.locator(".bar-ended")).toHaveCount(1);
   expect(seen["System design: 1 ended there"]).toBe(1);
   await page.getByRole("button", { name: "System design", exact: true }).click();
   await expect(job(page, "Finch Works")).toContainText("Ended there: Ended at System design");

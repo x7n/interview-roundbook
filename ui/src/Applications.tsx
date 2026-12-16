@@ -196,7 +196,7 @@ export function Applications({ go }: { go: (path: string) => void }) {
                       </button>
                     ))}
                     <span className="bar" aria-hidden="true">
-                      {(["movedOn", "there", "ended"] as const).map((part) => <i key={part} className={`bar-${part}`} style={{ width: `${(row[part].length / total) * 100}%` }} />)}
+                      {(["movedOn", "there", "ended"] as const).filter((part) => row[part].length > 0).map((part) => <i key={part} className={`bar-${part}`} style={{ width: `${(row[part].length / total) * 100}%` }} />)}
                     </span>
                   </div>
                 );
