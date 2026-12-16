@@ -618,3 +618,16 @@ test("a company with no job keeps its question findable in the bank, its answer 
   await expect(page.getByLabel("Architecture diagram")).toBeVisible();
   await diagramLoaded(from);
 });
+
+test("a long profile name wraps inside the phone menu rail instead of being clipped", async ({ page, t }) => {
+  const app = await startApp(t, { profile: "p".repeat(40) });
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto(`${app.base}/#/today`);
+  await expect(page.getByRole("heading", { name: "Today", level: 1 })).toBeVisible();
+  const rail = await menu(page).evaluate((nav) => ({
+    clipped: [nav, ...nav.querySelectorAll("a.place, a.place span")].filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent?.trim().slice(0, 20)),
+  }));
+  expect(rail.clipped, "menu parts wider than their box").toEqual([]);
+  await expect(menu(page).getByRole("link", { name: /^Workspace/ })).toContainText("p".repeat(40));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+});
