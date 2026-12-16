@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { STAGES, type QuestionDetail, type Stage } from "../../shared/types.ts";
 import { api, useApi, useAutosave } from "./api.ts";
-import { DesignSteps } from "./DesignSteps.tsx";
+import { DesignSteps, SavedDesign } from "./DesignSteps.tsx";
 import { Button, day, Failed, Saved } from "./ui.tsx";
 
 // The drawing editor is large, so it loads only when a question shows one.
@@ -67,10 +67,10 @@ export function QuestionWork({ id, actions, children, onChanged, culture }: {
   if (question.error) return <Failed message={question.error} />;
   if (!q) return null;
   const designs = q.stages.includes("system-design");
-  // Step work stays in view even if the question's stage is changed later.
-  const steps = designs || q.drawings.flow || Object.values(q.design).some(Boolean);
   const answers = !designs || q.stages.includes("behavioral");
-  const draws = !steps && (drawing || q.hasDiagram || q.stages.some((stage) => DRAWN_STAGES.includes(stage)));
+  const draws = !designs && (drawing || q.drawings.architecture || q.stages.some((stage) => DRAWN_STAGES.includes(stage)));
+  // Step work written before the question's stage was changed.
+  const left = !designs && (q.drawings.flow || Object.values(q.design).some(Boolean));
   const practiced = q.practiced.slice(0, 5);
   return (
     <article className="work">
@@ -99,7 +99,7 @@ export function QuestionWork({ id, actions, children, onChanged, culture }: {
           placeholder="Situation, what you did, the result. Or the outline you would say out loud."
         />
       )}
-      {steps ? (
+      {designs ? (
         <DesignSteps question={q} earlier={!answers} onChanged={onChanged} />
       ) : draws ? (
         <Suspense fallback={<div className="diagram"><h3>Architecture diagram</h3><div className="canvas" /></div>}>
@@ -108,6 +108,7 @@ export function QuestionWork({ id, actions, children, onChanged, culture }: {
       ) : (
         <Button small onClick={() => setDrawing(true)}>Add a diagram</Button>
       )}
+      {left && <SavedDesign question={q} onChanged={onChanged} />}
       {children}
       {practiced.length > 0 && (
         <details>

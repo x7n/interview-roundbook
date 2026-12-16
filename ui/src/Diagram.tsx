@@ -12,6 +12,7 @@ export default function Diagram({ path, title, file, onSaved }: {
   const scene = useApi<ExcalidrawInitialDataState | null>(path);
   const [wide, setWide] = useState(false);
   const [clearing, setClearing] = useState(false);
+  const [viewing, setViewing] = useState(false);
   const canvas = useRef<HTMLDivElement>(null);
   const editor = useRef<ExcalidrawImperativeAPI | null>(null);
   const version = useRef<number | null>(null);
@@ -77,13 +78,16 @@ export default function Diagram({ path, title, file, onSaved }: {
       {/* The editor re-measures its place only on scroll and resize, so content growing above it would offset the pointer. */}
       {/*
         * Excalidraw keeps one "clear canvas" confirmation for every editor on the page, so confirming it could clear the
-        * other drawing. Its menu item and its key are replaced with a confirmation of this editor's own.
+        * other drawing. Its menu item and its key are replaced with a confirmation of this editor's own, which keeps
+        * Excalidraw's rules for when clearing is offered: not in view mode, while linking elements or in a text box.
         */}
       <div
         className="canvas" ref={canvas}
         onPointerEnter={() => editor.current?.refresh()} onPointerDownCapture={() => editor.current?.refresh()}
         onKeyDownCapture={(event) => {
           if (!(event.metaKey || event.ctrlKey) || (event.key !== "Backspace" && event.key !== "Delete")) return;
+          const appState = editor.current?.getAppState();
+          if (appState?.viewModeEnabled || appState?.openDialog?.name === "elementLinkSelector") return;
           // In a text box the key deletes text.
           if ((event.target as HTMLElement).closest("input, textarea, [contenteditable]")) return;
           event.preventDefault();
@@ -99,6 +103,7 @@ export default function Diagram({ path, title, file, onSaved }: {
             aiEnabled={false}
             validateEmbeddable={false}
             onChange={(elements, appState, files) => {
+              setViewing(appState.viewModeEnabled);
               const next = getSceneVersion(elements);
               // The editor also reports pointer moves and selection, which are not edits.
               if (next === version.current && appState.viewBackgroundColor === background.current) return;
@@ -110,7 +115,7 @@ export default function Diagram({ path, title, file, onSaved }: {
           >
             <MainMenu>
               <MainMenu.DefaultItems.SaveAsImage />
-              <MainMenu.Item onSelect={() => setClearing(true)}>Clear canvas</MainMenu.Item>
+              {!viewing && <MainMenu.Item onSelect={() => setClearing(true)}>Clear canvas</MainMenu.Item>}
               <MainMenu.DefaultItems.ChangeCanvasBackground />
             </MainMenu>
           </Excalidraw>

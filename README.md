@@ -98,7 +98,8 @@ the prompts are Roundbook's own. Every step is optional and saves as you type.
 5. **High-level design**: the architecture diagram and notes, with your API calls beside the diagram, or above it where the window is narrow.
 6. **Deep dives**: with your non-functional requirements above.
 
-An answer written before the steps existed stays whole above them, as **Your earlier answer**.
+An answer written before the steps existed stays whole above them, as **Your earlier answer**. A question moved to
+another stage gets that stage's answer box and diagram; its design steps stay below, under **Saved design steps**.
 
 ## Markdown résumés
 

@@ -197,6 +197,22 @@ test("clearing one drawing leaves the other, from the menu and from the key, and
   await expect.poll(() => count("flow-diagram")).toBe(0);
   expect(await count("diagram")).toBe(drawn.architecture);
 
+  // View mode offers no clearing, by menu or by key.
+  const toggleViewMode = async () => {
+    await architecture.locator("canvas").last().click({ position: { x: 600, y: 420 } });
+    await page.keyboard.press("Alt+r");
+  };
+  await toggleViewMode();
+  await architecture.getByTestId("main-menu-trigger").click();
+  await expect(page.getByTestId("dropdown-menu")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Clear canvas" }).or(page.getByRole("menuitem", { name: "Clear canvas" }))).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await architecture.locator("canvas").last().click({ position: { x: 600, y: 420 } });
+  await page.keyboard.press("ControlOrMeta+Backspace");
+  await expect(dialogs).toHaveCount(0);
+  expect(await count("diagram")).toBe(drawn.architecture);
+  await toggleViewMode();
+
   // Emptied, both optional sections stay until the question is opened again.
   await page.getByRole("button", { name: "Add out of scope" }).click();
   await page.keyboard.type("Billing");
@@ -290,10 +306,26 @@ test("changing a question's stage changes its editors without reopening it", asy
     await dialog.getByLabel("Interview stage").selectOption(stage);
     await dialog.getByRole("button", { name: "Save question" }).click();
   };
+  const steps = page.getByRole("navigation", { name: "Design steps" });
   await change("system-design");
-  await expect(page.getByRole("navigation", { name: "Design steps" })).toBeVisible();
+  await expect(steps).toBeVisible();
   await expect(page.getByLabel("Your answer")).toHaveCount(0);
+  await page.getByLabel("API", { exact: true }).fill("POST /limits");
+  await page.getByRole("button", { name: "Add data flow" }).click();
+  const flow = page.getByRole("region", { name: "Data flow diagram" });
+  await drawQueue(page, flow);
+  await expect(flow.getByText("Saved on this computer")).toBeVisible();
+
   await change("behavioral");
   await expect(page.getByLabel("Your answer")).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Design steps" })).toHaveCount(0);
+  await expect(steps).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Architecture diagram" })).toHaveCount(0);
+  await expect(page.getByLabel("API", { exact: true })).toHaveCount(0);
+  await page.getByText("Saved design steps").click();
+  await expect(page.getByText("POST /limits")).toBeVisible();
+  await expect(flow.locator("canvas").last()).toBeVisible();
+
+  await change("system-design");
+  await expect(page.getByLabel("API", { exact: true })).toHaveValue("POST /limits");
+  await expect(flow.locator("canvas").last()).toBeVisible();
 });

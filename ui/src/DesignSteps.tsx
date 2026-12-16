@@ -1,5 +1,5 @@
 import { lazy, Suspense, useRef, useState } from "react";
-import { DESIGN_PARTS, type DesignPart, type QuestionDetail, type Requirement } from "../../shared/types.ts";
+import { DESIGN_LISTS, DESIGN_PARTS, type DesignPart, type QuestionDetail, type Requirement } from "../../shared/types.ts";
 import { AutosavedText, useNote } from "./QuestionWork.tsx";
 import { Button, Saved } from "./ui.tsx";
 
@@ -162,6 +162,40 @@ export function DesignSteps({ question, earlier, onChanged }: {
         </section>
       ))}
     </div>
+  );
+}
+
+const PART_NAMES: Record<DesignPart, string> = {
+  functional: "Functional requirements", "non-functional": "Non-functional requirements", "out-of-scope": "Out of scope",
+  entities: "Core entities", api: "API", flow: "Data flow", "high-level": "Design notes", "deep-dives": "Deep dives",
+};
+
+/**
+ * What was written in the steps of a question that has since moved to another stage, to read and copy from. The
+ * architecture drawing is not here: it is the question's diagram, which the stage's own editor shows.
+ */
+export function SavedDesign({ question, onChanged }: { question: QuestionDetail; onChanged: (() => void) | undefined }) {
+  // The editor cannot measure itself inside a closed disclosure, so it loads on opening.
+  const [opened, setOpened] = useState(false);
+  return (
+    <details className="prep" onToggle={(event) => { if (event.currentTarget.open) setOpened(true); }}>
+      <summary>Saved design steps</summary>
+      <div className="stack">
+        {DESIGN_PARTS.filter((part) => question.design[part]).map((part) => (
+          <div key={part} className="saved-part">
+            <h4>{PART_NAMES[part]}</h4>
+            {(DESIGN_LISTS as readonly string[]).includes(part)
+              ? <ul>{written(read(question.design[part])).map((r) => <li key={r.id}>{r.done && <span aria-label="Answered">✓ </span>}{r.text}</li>)}</ul>
+              : <p>{question.design[part]}</p>}
+          </div>
+        ))}
+        {opened && question.drawings.flow && (
+          <Suspense fallback={<div className="diagram"><h3>Data flow diagram</h3><div className="canvas" /></div>}>
+            <Diagram path={`/api/questions/${question.id}/flow-diagram`} title="Data flow diagram" file="data-flow" onSaved={() => onChanged?.()} />
+          </Suspense>
+        )}
+      </div>
+    </details>
   );
 }
 
