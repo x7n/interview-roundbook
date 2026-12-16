@@ -624,10 +624,11 @@ test("a long profile name wraps inside the phone menu rail instead of being clip
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto(`${app.base}/#/today`);
   await expect(page.getByRole("heading", { name: "Today", level: 1 })).toBeVisible();
+  // The profile name loads separately from the page, so wait for it before measuring the rail.
+  await expect(menu(page).getByRole("link", { name: /^Workspace/ })).toContainText("p".repeat(40));
   const rail = await menu(page).evaluate((nav) => ({
     clipped: [nav, ...nav.querySelectorAll("a.place, a.place span")].filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent?.trim().slice(0, 20)),
   }));
   expect(rail.clipped, "menu parts wider than their box").toEqual([]);
-  await expect(menu(page).getByRole("link", { name: /^Workspace/ })).toContainText("p".repeat(40));
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 });
