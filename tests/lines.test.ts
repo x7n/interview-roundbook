@@ -74,10 +74,21 @@ test("an untitled job holding text is written with an invisible title, so it sta
   assert.equal(textOf(removeLines(reread, 6)), "# Sam Lee\n\n## Experience\n### One | 2020\n- a");
 });
 
-test("a plain-text line that starts with a heading, name or bullet mark is reported", () => {
+test("a plain-text line that starts with a heading, name or bullet mark stays plain text and reported through a reread", () => {
   const lines = replaceLine(parseLines("# Sam Lee\n\n## Notes\nGo"), 3, { text: "# Not a name" });
   assert.deepEqual(ambiguous(lines), [3]);
-  assert.deepEqual(ambiguous(replaceLine(lines, 3, { text: "Not a #name" })), []);
+  const text = textOf(lines);
+  assert.equal(text, `# Sam Lee\n\n## Notes\n${UNTITLED}# Not a name`);
+  assert.deepEqual(parseResume(text).map((block) => block.kind), ["name", "section", "text"]);
+  const reread = parseLines(text);
+  assert.deepEqual(ambiguous(reread), [3]);
+  assert.equal(reread[3]!.text, "# Not a name");
+  assert.deepEqual(ambiguous(replaceLine(reread, 3, { text: "Not a #name" })), []);
+});
+
+test("a draft marker never reaches a saved version: an untitled job with nothing under it is dropped", () => {
+  assert.equal(cleaned(`# Sam Lee\n\n## Experience\n### ${UNTITLED}`), "# Sam Lee\n\n## Experience");
+  assert.equal(cleaned(`# Sam Lee\n\n## Experience\n### ${UNTITLED}\n- `), "# Sam Lee\n\n## Experience\n-");
 });
 
 test("lines are read the way the PDF reads them: a bare mark is text, and existing text is never dropped", () => {

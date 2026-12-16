@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { ambiguous, blankLine, groupEnd, insertAfter, isEmpty, parseLines, removeLines, replaceLine, textOf, type Line } from "../../shared/lines.ts";
+import { blankLine, groupEnd, insertAfter, isEmpty, parseLines, removeLines, replaceLine, textOf, type Line } from "../../shared/lines.ts";
 import { Button, ConfirmButton } from "./ui.tsx";
 
 type Field = "main" | "aside";
@@ -8,10 +8,9 @@ interface Place { line: number; field: Field; end?: boolean }
 /**
  * A résumé shown as one box per line, each edited where it stands. Enter adds a line, and Backspace in an empty one
  * removes it. The lines live here, so a line the person has not filled in yet keeps its place and kind; only the
- * text they have written goes to `onChange`. `onBlocked` is true while a text row starts with a mark that would read
- * back as a name, heading or bullet.
+ * text they have written goes to `onChange`.
  */
-export function ResumeLines({ value, onChange, onBlocked }: { value: string; onChange: (next: string) => void; onBlocked: (blocked: boolean) => void }) {
+export function ResumeLines({ value, onChange }: { value: string; onChange: (next: string) => void }) {
   const [lines, setLines] = useState(() => parseLines(value));
   const emitted = useRef(value);
   // Text that changed elsewhere (the text box, an upload, Discard) replaces the lines; text this editor wrote does not.
@@ -30,13 +29,6 @@ export function ResumeLines({ value, onChange, onBlocked }: { value: string; onC
     box?.focus();
     if (box && target.end) box.setSelectionRange(box.value.length, box.value.length);
   });
-  const confusing = ambiguous(lines);
-  const blocked = confusing.length > 0;
-  useEffect(() => {
-    onBlocked(blocked);
-    return () => onBlocked(false);
-  }, [blocked]);
-
   const commit = (next: Line[], to?: Place) => {
     focus.current = to ?? null;
     const text = textOf(next);
@@ -114,11 +106,6 @@ export function ResumeLines({ value, onChange, onBlocked }: { value: string; onC
   });
   return (
     <div className="lines" ref={root}>
-      {blocked && (
-        <p className="warning" role="alert">
-          A text line starts with a mark Roundbook reads as a name, heading or bullet. Reword it before saving, or it would be read as one.
-        </p>
-      )}
       {rows}
       <div><Button small onClick={addSection}>+ Add section</Button></div>
     </div>

@@ -9,13 +9,21 @@ const drafts = new Map<string, string>();
 /** The draft as it stands now, whichever screen holds it. */
 export const peekDraft = (key: string): string | undefined => drafts.get(key);
 
+/** Every screen showing a draft redraws when any of them changes it, so a late answer reaches the editor that is open now. */
+const watchers = new Set<() => void>();
+
 export function useDraft(key: string, saved: string) {
   const [, redraw] = useState(0);
+  useEffect(() => {
+    const watcher = () => redraw((n) => n + 1);
+    watchers.add(watcher);
+    return () => void watchers.delete(watcher);
+  }, []);
   const value = drafts.get(key) ?? saved;
   const set = (next: string) => {
     if (next === saved) drafts.delete(key);
     else drafts.set(key, next);
-    redraw((n) => n + 1);
+    watchers.forEach((watcher) => watcher());
   };
   const dirty = value !== saved;
   useEffect(() => {
