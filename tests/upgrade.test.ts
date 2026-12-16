@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import type { Applications, BoardRow, CompanyDetail, PositionDetail } from "../shared/types.ts";
+import { today } from "../server/goal.ts";
 import { Workspace } from "../server/workspace.ts";
 import { position, startApp, tempHome } from "./support.ts";
 
@@ -162,6 +163,19 @@ test("an upgrade that cannot finish leaves the file exactly as it was", (t) => {
   db.close();
 });
 
+/** Takes a current file back to the layout an earlier version saved: no picked-round column, and before version 3 no goal. */
+function asVersion(file: string, to: 2 | 3): void {
+  const db = new DatabaseSync(file);
+  db.exec("PRAGMA foreign_keys = OFF");
+  const { sql } = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'positions'").get() as { sql: string };
+  const old = sql.replace(/\n[^\n]*\n\s*at_round TEXT[^\n]*,/, "").replace("CREATE TABLE positions", "CREATE TABLE positions_old");
+  assert.ok(!old.includes("at_round"));
+  if (to === 2) db.exec("DROP TABLE goal_steps; DROP TABLE goal_targets; DROP TABLE goal;");
+  db.exec(`${old}; INSERT INTO positions_old SELECT id, company_id, posting_id, title, role, location, url, description, status, created_at, updated_at FROM positions;
+    DROP TABLE positions; ALTER TABLE positions_old RENAME TO positions; PRAGMA user_version = ${to};`);
+  db.close();
+}
+
 test("a version 2 workspace keeps its jobs, dated results and status history when it gains the picked-round column", async (t) => {
   const home = tempHome(t);
   const first = await startApp(t, { home });
@@ -178,21 +192,46 @@ test("a version 2 workspace keeps its jobs, dated results and status history whe
   const file = first.workspace.path;
   await first.stop();
 
-  // Rebuild the file as version 2 had it: the same tables without the picked-round column.
-  const db = new DatabaseSync(file);
-  db.exec("PRAGMA foreign_keys = OFF");
-  const { sql } = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'positions'").get() as { sql: string };
-  const old = sql.replace(/\n[^\n]*\n\s*at_round TEXT[^\n]*,/, "").replace("CREATE TABLE positions", "CREATE TABLE positions_v2");
-  assert.ok(!old.includes("at_round"));
-  db.exec(`${old}; INSERT INTO positions_v2 SELECT id, company_id, posting_id, title, role, location, url, description, status, created_at, updated_at FROM positions;
-    DROP TABLE positions; ALTER TABLE positions_v2 RENAME TO positions; PRAGMA user_version = 2;`);
-  db.close();
+  asVersion(file, 2);
 
   const again = await startApp(t, { home });
   assert.deepEqual(await keep(again), before);
-  assert.equal((again.workspace.db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 3);
+  assert.equal(version(again.workspace.db), 4);
   const view = await again.api<Applications>("GET", "/api/applications");
   assert.deepEqual(view.applied.map((j) => [j.id, j.atRound]), [[job.id, null]]);
+});
+
+// Intent: moving the Applications upgrade after the job goal's loses neither: a saved goal survives it, on opening and on restore.
+test("a version 3 workspace keeps its job goal and applications when it is opened or restored", async (t) => {
+  const home = tempHome(t);
+  const first = await startApp(t, { home });
+  const job = await position(first, { company: "Alder Labs", title: "Backend Engineer" });
+  await first.api("PATCH", `/api/positions/${job.id}`, { status: "Applied" });
+  await first.api("PUT", `/api/rounds/${job.rounds[0]!.id}/result`, { result: "passed", on: "2026-12-10" });
+  const day = (days: number) => new Date(Date.parse(`${today()}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+  await first.api("PUT", "/api/goal", { offerBy: day(70), startBy: day(100), targets: [{ company: "Alder Labs", role: "Backend Engineer" }] });
+  await first.api("POST", "/api/goal/steps", { text: "Ask a friend for a mock interview", step: "practice" });
+  const keep = async (app: typeof first) => ({
+    goal: await app.api("GET", "/api/goal"),
+    rounds: (await app.api<PositionDetail>("GET", `/api/positions/${job.id}`)).rounds.map((r) => [r.name, r.result, r.resultOn]),
+    applied: (await app.api<Applications>("GET", "/api/applications")).applied.map((j) => [j.id, j.status, j.atRound]),
+  });
+  const before = await keep(first);
+  assert.deepEqual(before.applied, [[job.id, "Interviewing", null]]);
+  const file = first.workspace.path;
+  await first.stop();
+  asVersion(file, 3);
+  const saved = readFileSync(file);
+
+  const opened = await startApp(t, { home });
+  assert.equal(version(opened.workspace.db), 4);
+  assert.deepEqual(await keep(opened), before);
+  assert.equal(readdirSync(opened.workspace.dir).filter((name) => name.startsWith("before-upgrade-v3-")).length, 1);
+
+  const other = await startApp(t);
+  assert.equal((await other.raw("POST", "/api/restore", { body: new Uint8Array(saved) })).status, 200);
+  assert.equal(version(other.workspace.db), 4);
+  assert.deepEqual(await keep(other), before);
 });
 
 test("an upgrade whose last step fails undoes the earlier step too", (t) => {
