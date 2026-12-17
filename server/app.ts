@@ -20,6 +20,7 @@ import { addOwnStep, markReached, readGoal, removeGoal, removeOwnStep, saveGoal,
 import { importResearch, readResearch, removeResearch } from "./research.ts";
 import { all, get, getMeta, newId, run, setMeta } from "./db.ts";
 import { PublicClient } from "./discovery/client.ts";
+import { companyList, saveCompanyList } from "./discovery/company-list.ts";
 import {
   addBoard, addPastedPosting, addPostingByUrl, checkPosting, listPostings, listSources, postingDetail, postingRow, removeSource, Searches,
   setSourceEnabled, setTriage,
@@ -380,6 +381,35 @@ export function createApp(workspace: AppWorkspace, client = new PublicClient(), 
   });
   router.on("PUT /api/sources/:id", async ({ params, json }) => setSourceEnabled(workspace.db, params.id!, (await json()).enabled === true));
   router.on("DELETE /api/sources/:id", ({ params }) => removeSource(workspace.db, params.id!));
+  router.on("GET /api/search/companies", () => companyList(workspace.db));
+  router.on("PUT /api/search/companies", async ({ json }) => saveCompanyList(workspace.db, (await json()).companies));
+  router.on("POST /api/search/preview", async ({ json }) => {
+    const body = await json();
+    if (!Array.isArray(body.sourceIds) || !body.sourceIds.every((id: unknown) => typeof id === "string")) {
+      throw new AppError(400, "Choose the sources to search.");
+    }
+    const query: SearchQuery = { role: line(body.role), location: line(body.location), keywords: line(body.keywords) };
+    const roleList = (value: unknown): string[] => {
+      if (!Array.isArray(value) || value.length > 100 || !value.every((role) => typeof role === "string" && role.length <= 200)) throw new AppError(400, "Choose valid roles.");
+      return value.map(line).filter(Boolean);
+    };
+    const roles = body.roles === undefined ? (query.role ? [query.role] : []) : roleList(body.roles);
+    const sourceRoles: Record<string, string[]> = Object.create(null);
+    if (body.sourceRoles !== undefined) {
+      if (!body.sourceRoles || typeof body.sourceRoles !== "object" || Array.isArray(body.sourceRoles)) throw new AppError(400, "Choose valid company roles.");
+      for (const [id, selected] of Object.entries(body.sourceRoles)) {
+        if (!body.sourceIds.includes(id)) throw new AppError(400, "A role refers to an unselected source.");
+        sourceRoles[id] = roleList(selected);
+      }
+    }
+    return searches.preview(database, query, body.sourceIds, roles, sourceRoles);
+  });
+  router.on("POST /api/search/manual-preview", async ({ json }) => {
+    const body = await json();
+    return searches.previewManual(database, { url: line(body.url), company: line(body.company), title: line(body.title), location: line(body.location), description: str(body.description) });
+  });
+  router.on("POST /api/search/preview/:id/save", ({ params }) => searches.savePreview(workspace.db, params.id!));
+  router.on("POST /api/search/preview/:id/save-group", async ({ params, json }) => searches.savePreview(workspace.db, params.id!, strings((await json()).alternateIds)));
   router.on("POST /api/search", async ({ json }) => {
     const body = await json();
     const query: SearchQuery = { role: line(body.role), location: line(body.location), keywords: line(body.keywords) };

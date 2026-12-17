@@ -71,6 +71,7 @@ export function markInterested(db: DatabaseSync, postingId: string): string {
     const posting = postingRow(db, postingId);
     const existing = get<{ id: string }>(db, "SELECT id FROM positions WHERE posting_id = ?", postingId);
     if (existing) return existing.id;
+    if (posting.availability === "closed") throw new AppError(409, "This posting is closed and cannot be marked Interested.");
 
     let company = get<{ id: string }>(db, "SELECT id FROM companies WHERE name = ?", posting.company);
     if (!company) {

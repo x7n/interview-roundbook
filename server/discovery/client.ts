@@ -182,7 +182,7 @@ export class PublicClient {
     if (cached && !options.fresh && Date.now() - cached.at < CACHE_MS) return cached.response;
     let url = new URL(address);
     for (let hop = 0; hop < 5; hop += 1) {
-      if (url.protocol !== "https:") throw new AccessDenied("Only public https pages can be opened.");
+      if (url.protocol !== "https:" || url.username || url.password) throw new AccessDenied("Only public https pages without sign-in credentials can be opened.");
       const rules = await this.#rules(url.origin);
       if (!allowsPath(rules, url.pathname + url.search)) {
         throw new AccessDenied(`${url.host} asks automated readers not to open this page.`);

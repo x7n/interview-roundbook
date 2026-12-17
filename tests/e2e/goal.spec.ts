@@ -34,7 +34,7 @@ test("setup saves two companies and positions and source changes reach Goal", as
   await expect(page.locator(".goal-timeline").getByRole("button", { name: /Research/ })).toContainText("1 of 4");
   await page.locator(".goal-targets li").filter({ hasText: "Northwind" }).filter({ hasText: "Backend Engineer" }).getByRole("link", { name: "No opening yet" }).click();
   await expect(page.getByLabel("Role", { exact: true }).first()).toHaveValue("Backend Engineer");
-  await expect(page.getByLabel("Keywords")).toHaveValue("Northwind");
+  await expect(page.getByLabel("Company", { exact: true })).toHaveValue("Northwind");
   await page.getByRole("button", { name: "Add an opening" }).click();
   await page.getByRole("button", { name: "Paste the text" }).click();
   const dialog = page.getByRole("dialog");
@@ -42,8 +42,8 @@ test("setup saves two companies and positions and source changes reach Goal", as
   await dialog.getByLabel("Job title").fill("Backend Engineer");
   await dialog.getByLabel("Location").fill("Remote");
   await dialog.getByLabel("Description").fill("Build reliable checkout services with TypeScript and PostgreSQL.");
-  await dialog.getByRole("button", { name: "Add opening", exact: true }).click();
-  await page.getByRole("button", { name: "Mark Interested", exact: true }).click();
+  await dialog.getByRole("button", { name: "Preview opening", exact: true }).click();
+  await dialog.getByRole("button", { name: "Mark Interested", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Position board" })).toBeVisible();
   const jobs = await app.api<Applications>("GET", "/api/applications");
   const made = jobs.notApplied.find((job) => job.company === "Northwind" && job.kind === "position")!;

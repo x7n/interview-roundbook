@@ -132,12 +132,118 @@ export function savePosting(db: DatabaseSync, raw: RawPosting, searchId: string 
   return id;
 }
 
+export async function previewSearch(db: DatabaseSync, client: PublicClient, query: SearchQuery, sourceIds: string[], roles: string[], sourceRoles: Record<string, string[]>) {
+  if (sourceIds.length === 0 || new Set(sourceIds).size !== sourceIds.length) {
+    throw new AppError(400, "Choose at least one source without duplicates.");
+  }
+  const available = listSources(db);
+  const sources = sourceIds.map((id) => available.find((source) => source.id === id));
+  if (sources.some((source) => !source)) throw new AppError(400, "A selected source no longer exists.");
+  const selected = sources as BoardSource[];
+  if (selected.some((source) => source.kind === "index") && selected.some((source) => source.kind !== "index")) {
+    throw new AppError(400, "Search employer boards and discovery feeds separately.");
+  }
+  const results = await Promise.all(selected.map(async (source) => {
+    try {
+      const result = await readSource(client, source, query, true);
+      const selectedRoles = sourceRoles[source.id] ?? roles;
+      return {
+        id: source.id, name: source.name, state: "done" as const, message: "", read: result.postings.length,
+        checkedAt: now(), postings: result.postings.filter((posting) => posting.title && posting.company &&
+          !(Object.hasOwn(sourceRoles, source.id) && selectedRoles.length === 0) &&
+          (selectedRoles.length ? selectedRoles : [""]).some((role) => matchesQuery({ ...query, role }, posting))),
+      };
+    } catch (error) {
+      return { id: source.id, name: source.name, state: error instanceof AccessDenied ? "blocked" as const : "failed" as const,
+        message: reason(error), read: 0, checkedAt: null, postings: [] };
+    }
+  }));
+  return { query, sources: results };
+}
+
 export class Searches {
   readonly #runs = new Map<string, SearchRun>();
+  readonly #previews = new Map<string, { posting: RawPosting; db: DatabaseSync; checkedAt: string | null }>();
   readonly #pending = new Set<Promise<void>>();
   readonly #client: PublicClient;
   constructor(client: PublicClient) {
     this.#client = client;
+  }
+
+  async preview(database: () => DatabaseSync, query: SearchQuery, sourceIds: string[], roles: string[], sourceRoles: Record<string, string[]>) {
+    const db = database();
+    const result = await previewSearch(db, this.#client, query, sourceIds, roles, sourceRoles);
+    if (database() !== db) throw new AppError(409, "The workspace was restored during this search. Search again.");
+    setMeta(db, "last_search", JSON.stringify({ id: newId(), ...query, roles }));
+    return { ...result, sources: result.sources.map((source) => ({ ...source, postings: source.postings.map((posting) => {
+      const id = newId();
+      if (this.#previews.size >= 10_000) this.#previews.delete(this.#previews.keys().next().value!);
+      this.#previews.set(id, { posting, db, checkedAt: source.checkedAt });
+      return { ...posting, id };
+    }) })) };
+  }
+
+  async previewManual(database: () => DatabaseSync, input: { url: string; company: string; title: string; location: string; description: string }) {
+    const db = database();
+    let posting: RawPosting;
+    if (input.company && input.title) {
+      const url = input.url ? canonicalUrl(input.url) : null;
+      if (input.url && !url?.startsWith("https://")) throw new AppError(400, "Enter a public HTTPS address.");
+      posting = { source: "pasted", externalId: null, url, company: input.company, title: input.title, location: input.location,
+        remote: /\bremote\b/i.test(input.location), description: tidy(input.description), postedAt: null };
+    } else {
+      const url = canonicalUrl(input.url);
+      if (!url?.startsWith("https://")) throw new AppError(400, "Enter the full HTTPS address of the posting.");
+      let found: Fetched;
+      try {
+        found = await fetchPosting(this.#client, url, listSources(db));
+      } catch (error) {
+        throw new AppError(502, `That page could not be read. ${reason(error)} You can paste its text instead.`);
+      }
+      if (found.state === "closed") throw new AppError(410, "That posting is closed.");
+      if (found.state !== "open" || !found.posting.title || !found.posting.company) throw new AppError(422, "That page could not be read. Paste its text instead.");
+      posting = found.posting;
+    }
+    if (database() !== db) throw new AppError(409, "The workspace was restored during this preview. Preview again.");
+    const id = newId();
+    if (this.#previews.size >= 10_000) this.#previews.delete(this.#previews.keys().next().value!);
+    const checkedAt = input.company && input.title ? null : now();
+    this.#previews.set(id, { posting, db, checkedAt });
+    return { ...posting, id, checkedAt };
+  }
+
+  savePreview(db: DatabaseSync, id: string, alternateIds: string[] = []): PostingDetail {
+    const preview = this.#previews.get(id);
+    if (!preview || preview.db !== db) throw notFound("This preview");
+    const { posting } = preview;
+    if (alternateIds.length > 100) throw new AppError(400, "Too many references for one posting.");
+    const alternatives = alternateIds.map((alternateId) => {
+      const alternate = this.#previews.get(alternateId);
+      if (!alternate || alternate.db !== db) throw notFound("This preview");
+      return alternate;
+    });
+    const linked = [posting];
+    const remaining = alternatives.map((alternative) => alternative.posting);
+    while (remaining.length) {
+      const index = remaining.findIndex((other) => linked.some((item) =>
+        (item.url && item.url === other.url) || (item.requisitionId && item.source === other.source && item.requisitionId === other.requisitionId && item.company.trim().toLowerCase() === other.company.trim().toLowerCase())));
+      if (index < 0) throw new AppError(400, "These previews do not identify the same posting.");
+      linked.push(remaining.splice(index, 1)[0]!);
+    }
+    const saved = tx(db, () => {
+      const savedId = savePosting(db, posting, null, "reviewing");
+      if (posting.source === "pasted") run(db, "UPDATE postings SET availability = 'unverified' WHERE id = ? AND source = 'pasted'", savedId);
+      const key = `posting_sources:${savedId}`;
+      const previous = JSON.parse(getMeta(db, key) ?? "[]") as { source: string; url: string | null; checkedAt: string | null }[];
+      for (const item of [preview, ...alternatives]) {
+        const existing = previous.find((ref) => ref.source === item.posting.source && ref.url === item.posting.url);
+        if (existing) existing.checkedAt = item.checkedAt;
+        else previous.push({ source: item.posting.source, url: item.posting.url, checkedAt: item.checkedAt });
+      }
+      setMeta(db, key, JSON.stringify(previous));
+      return savedId;
+    });
+    return postingDetail(db, saved);
   }
 
   async settle(): Promise<void> {
@@ -206,7 +312,7 @@ function closeMissing(db: DatabaseSync, source: string, listed: Set<string>): vo
   }
 }
 
-type Fetched = { state: "open"; posting: RawPosting | null } | { state: "closed" };
+type Fetched = { state: "open"; posting: RawPosting } | { state: "closed" } | { state: "unverified" };
 
 async function fetchPosting(client: PublicClient, url: string, boards: BoardSource[]): Promise<Fetched> {
   const board = boardFromUrl(url);
@@ -230,30 +336,33 @@ async function fetchPosting(client: PublicClient, url: string, boards: BoardSour
     return { state: "open", posting: board.kind === "greenhouse" ? fromGreenhouse(id, name, job) : fromLever(id, name, job) };
   }
   const response = await client.get(url, { fresh: true });
-  if (response.status === 404 || response.status === 410) return { state: "closed" };
+  if (response.status === 404 || response.status === 410) return { state: "unverified" };
   if (response.status !== 200) throw new Error(`The site answered with status ${response.status}.`);
-  return { state: "open", posting: fromJobPage(response.body, url) };
+  const posting = fromJobPage(response.body, url);
+  return posting ? { state: "open", posting } : { state: "unverified" };
 }
 
 /** Reads one posting again: open, confirmed closed, or unverified when the site gives no clear answer. */
 export async function checkPosting(database: () => DatabaseSync, client: PublicClient, id: string): Promise<PostingDetail> {
-  const before = postingRow(database(), id);
+  const db = database();
+  const before = postingRow(db, id);
   if (!before.url) throw new AppError(400, "This posting was pasted in, so there is no page to check.");
   let state: Availability;
   let description = "";
   try {
-    const found = await fetchPosting(client, before.url, listSources(database()));
+    const found = await fetchPosting(client, before.url, listSources(db));
     state = found.state;
     if (found.state === "open") description = found.posting?.description ?? "";
   } catch {
     state = "unverified";
   }
+  if (database() !== db) throw new AppError(409, "The workspace was restored during this check. Check again.");
   run(
-    database(),
-    "UPDATE postings SET availability = ?, last_checked_at = ?, description = CASE WHEN ? = '' THEN description ELSE ? END WHERE id = ?",
-    state, now(), description, description, id,
+    db,
+    "UPDATE postings SET availability = ?, last_checked_at = CASE WHEN ? = 'unverified' THEN last_checked_at ELSE ? END, description = CASE WHEN ? = '' THEN description ELSE ? END WHERE id = ?",
+    state, state, now(), description, description, id,
   );
-  return postingDetail(database(), id);
+  return postingDetail(db, id);
 }
 
 export async function addPostingByUrl(database: () => DatabaseSync, client: PublicClient, address: string): Promise<PostingDetail> {
@@ -266,7 +375,7 @@ export async function addPostingByUrl(database: () => DatabaseSync, client: Publ
     throw new AppError(502, `That page could not be read. ${reason(error)} You can paste the posting's text instead.`);
   }
   if (found.state === "closed") throw new AppError(410, "That posting is closed: its page no longer exists.");
-  if (!found.posting?.title || !found.posting.company) {
+  if (found.state !== "open" || !found.posting.title || !found.posting.company) {
     throw new AppError(422, "That page doesn't publish its job details in a readable form. Paste the posting's text instead.");
   }
   const db = database();
@@ -333,7 +442,8 @@ export function listPostings(db: DatabaseSync): PostingSummary[] {
 export function postingDetail(db: DatabaseSync, id: string): PostingDetail {
   const row = get<SummaryRow>(db, `${SUMMARY} WHERE p.id = ?`, id);
   if (!row) throw notFound("This posting");
-  return { ...summary(row, lastSearch(db)?.id), description: row.description, employerRounds: employerRounds(row.description) };
+  return { ...summary(row, lastSearch(db)?.id), description: row.description, employerRounds: employerRounds(row.description),
+    sourceReferences: JSON.parse(getMeta(db, `posting_sources:${id}`) ?? "[]") as { source: string; url: string | null; checkedAt: string | null }[] };
 }
 
 export function setTriage(db: DatabaseSync, ids: string[], triage: Exclude<Triage, "interested">): void {

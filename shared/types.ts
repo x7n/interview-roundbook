@@ -293,6 +293,7 @@ export interface PostingSummary {
 export interface PostingDetail extends PostingSummary {
   description: string;
   employerRounds: string[];
+  sourceReferences: { source: string; url: string | null; checkedAt: string | null }[];
 }
 
 export interface Source {
@@ -308,6 +309,7 @@ export interface SearchQuery {
   role: string;
   location: string;
   keywords: string;
+  roles?: string[];
 }
 
 export interface SearchRun {
