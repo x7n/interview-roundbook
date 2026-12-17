@@ -9,7 +9,8 @@ Your work is kept in one private folder on your computer. There is no account an
 ## Install and run on an Apple Silicon Mac
 
 Build from a clean checkout of the reviewed source. The build needs Git, [Node.js](https://nodejs.org) 24.2 or later,
-npm and a C compiler. No administrator access is needed.
+npm and a C compiler. No administrator access is needed. Review the [desktop build advisories](#desktop-build-advisories)
+before installing dependencies or packaging the app.
 
 ```shell
 git clone https://github.com/x7n/interview-roundbook.git
@@ -227,15 +228,20 @@ helper, so they require a C compiler. The packaged apps bundle the helpers and d
 permission to reserve SQLite's writer lock but does not write to the source. Use a fresh export for a read-only source
 or one in WAL mode.
 
+### Desktop build advisories
+
+The development lockfile has high-severity advisories in the Forge native rebuild and DMG-maker dependency chains.
+These tools run when packaging the personal and fixture apps; the production dependency audit is clean. The supplied
+dirty development-bundle inventory did not contain the five audited package names, but it is not a final app artifact
+and does not establish what a future package contains. Until a supported upstream dependency chain clears the
+advisories, build only from trusted source and lockfile inputs, review changes before running install or packaging
+commands, and do not use untrusted archives or project sources in the build environment. This is build-tool exposure,
+not evidence of a runtime vulnerability in either app; final-artifact reachability remains unverified.
+
+### Fixture pilot
+
 The separate Apple Silicon desktop pilot is fixture-only and unfinished; it is not the personal app. It creates a
 separate fixture-only directory on first launch. There is no signed, notarized or published desktop installer.
-The development lockfile has high-severity advisories in the Forge native rebuild and DMG-maker dependency chains.
-These tools run during packaging; the production dependency audit is clean. The supplied dirty development-bundle
-inventory did not contain the five audited package names, but it is not a final app artifact and does not establish
-what a future package contains. Until a supported upstream dependency chain clears the advisories, build only from
-trusted source and lockfile inputs, review changes before running install or packaging commands, and do not use
-untrusted archives or project sources in the build environment. This is build-tool exposure, not evidence of a runtime
-vulnerability in the fixture app; final-artifact reachability remains unverified.
 
 To use another disposable fixture directory, add a `.roundbook-desktop-fixture` file containing exactly
 `roundbook-fixture-only` followed by a newline, and set `ROUNDBOOK_DESKTOP_FIXTURE_HOME` to that directory's absolute
