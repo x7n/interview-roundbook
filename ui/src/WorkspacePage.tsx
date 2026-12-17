@@ -44,7 +44,7 @@ function Backup({ onRestored }: { onRestored: () => Promise<void> }) {
       <p>One file holds your résumés, sent PDFs, positions, answers, diagrams, scores and prompts. It is not encrypted, so keep it somewhere private.</p>
       <div><a className="btn btn-primary" href="/api/backup">Download a backup</a></div>
       <h3>Restore</h3>
-      <p className="muted">This replaces everything in this profile. Your current work is saved first, beside it in the same folder.</p>
+      <p className="muted">This replaces everything in this profile. Your current work is saved first, and the result names the saved copy.</p>
       <Field label="Backup file">{(id) => <input id={id} type="file" accept=".roundbook-backup" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />}</Field>
       {file && (
         <div>

@@ -2,12 +2,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { openProfile } from "../desktop/profile.ts";
+import { openProfile, UpdateRequired } from "../desktop/profile.ts";
 import { recoverProfile } from "../desktop/recover.ts";
 import { importProfile } from "../desktop/stage.ts";
 import { switchGeneration } from "../desktop/switch-generation.ts";
@@ -19,6 +19,22 @@ const attachmentHash = (db: DatabaseSync) => {
   const row = db.prepare("SELECT bytes FROM files LIMIT 1").get() as { bytes: Uint8Array };
   return createHash("sha256").update(row.bytes).digest("hex");
 };
+
+function interruptWriter(database: string, question: string) {
+  const digest = () => createHash("sha256").update(readFileSync(database)).digest("hex");
+  const before = digest();
+  const child = spawnSync(process.execPath, ["--input-type=module", "-e", `
+    import { DatabaseSync } from 'node:sqlite';
+    const db = new DatabaseSync(process.env.FIXTURE_DB);
+    db.exec('PRAGMA cache_size = 1; BEGIN IMMEDIATE');
+    db.prepare('UPDATE answers SET body = ? WHERE question_id = ?').run('Uncommitted edit', process.env.QUESTION);
+    db.prepare('UPDATE positions SET description = ? WHERE id = (SELECT id FROM positions ORDER BY id LIMIT 1)').run('Extended job description. '.repeat(100000));
+    process.kill(process.pid, 'SIGKILL');
+  `], { env: { ...process.env, FIXTURE_DB: database, QUESTION: question } });
+  assert.equal(child.signal, "SIGKILL");
+  assert.equal(readFileSync(database + "-journal")[0], 0xd9);
+  assert.notEqual(digest(), before);
+}
 
 test("an update retains its prior generation and a failed activation leaves newer edits active", async (t) => {
   const root = tempHome(t);
@@ -118,6 +134,28 @@ test("a recovery cannot replace an unreadable active pointer", async (t) => {
   assert.equal(readFileSync(pointer, "utf8"), before);
 });
 
+test("an older active schema requires a staged update and keeps saved answers", async (t) => {
+  const root = tempHome(t);
+  const source = join(root, "version-4.db");
+  const old = new DatabaseSync(source);
+  old.exec(readFileSync(fileURLToPath(new URL("./fixtures/workspace-v4.sql", import.meta.url)), "utf8"));
+  const answers = old.prepare("SELECT question_id, body FROM answers ORDER BY question_id").all();
+  old.close();
+  const home = join(root, "desktop");
+  const created = await importProfile(source, home, "maya");
+  const database = join(home, "profiles", "maya", "generations", created.generation, "profiles", "maya", "roundbook.db");
+  copyFileSync(source, database);
+  assert.throws(() => openProfile(home, "maya"), UpdateRequired);
+  const result = await updateProfile(home, "maya");
+  assert.notEqual(result.generation, created.generation);
+  const opened = openProfile(home, "maya");
+  try { assert.deepEqual(opened.workspace.db.prepare("SELECT question_id, body FROM answers ORDER BY question_id").all(), answers); }
+  finally { opened.close(); }
+  const snapshot = new DatabaseSync(join(home, "profiles", "maya", "snapshots", result.snapshot), { readOnly: true });
+  try { assert.equal((snapshot.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 4); }
+  finally { snapshot.close(); }
+});
+
 test("a compatible release keeps the same generation and first retains a verified snapshot", async (t) => {
   const root = tempHome(t);
   const sourcePath = join(root, "original.db");
@@ -141,7 +179,68 @@ test("a compatible release keeps the same generation and first retains a verifie
   snapshot.close();
 });
 
-test("an interrupted writer is rolled back before opening or snapshotting an app-owned generation", async (t) => {
+test("an interrupted writer is rolled back before opening an app-owned generation", async (t) => {
+  const root = tempHome(t);
+  const original = join(root, "original.db");
+  const source = new DatabaseSync(original);
+  source.exec(fixture);
+  source.close();
+  const home = join(root, "desktop");
+  const created = await importProfile(original, home, "maya");
+  const database = join(home, "profiles", "maya", "generations", created.generation, "profiles", "maya", "roundbook.db");
+  const before = new DatabaseSync(database, { readOnly: true });
+  const answer = before.prepare("SELECT question_id, body FROM answers LIMIT 1").get() as { question_id: string; body: string };
+  const position = before.prepare("SELECT id, description FROM positions ORDER BY id LIMIT 1").get() as { id: string; description: string };
+  before.close();
+  interruptWriter(database, answer.question_id);
+  const reopened = openProfile(home, "maya");
+  assert.equal((reopened.workspace.db.prepare("SELECT body FROM answers WHERE question_id = ?").get(answer.question_id) as { body: string }).body, answer.body);
+  assert.equal((reopened.workspace.db.prepare("SELECT description FROM positions WHERE id = ?").get(position.id) as { description: string }).description, position.description);
+  reopened.close();
+});
+
+test("an interrupted writer is rolled back before updating an app-owned generation", async (t) => {
+  const root = tempHome(t);
+  const original = join(root, "original.db");
+  const source = new DatabaseSync(original);
+  source.exec(fixture);
+  source.close();
+  const home = join(root, "desktop");
+  const created = await importProfile(original, home, "maya");
+  const database = join(home, "profiles", "maya", "generations", created.generation, "profiles", "maya", "roundbook.db");
+  const before = new DatabaseSync(database, { readOnly: true });
+  const answer = before.prepare("SELECT question_id, body FROM answers LIMIT 1").get() as { question_id: string; body: string };
+  const position = before.prepare("SELECT id, description FROM positions ORDER BY id LIMIT 1").get() as { id: string; description: string };
+  before.close();
+  interruptWriter(database, answer.question_id);
+  await updateProfile(home, "maya");
+  const updated = openProfile(home, "maya");
+  assert.equal((updated.workspace.db.prepare("SELECT body FROM answers WHERE question_id = ?").get(answer.question_id) as { body: string }).body, answer.body);
+  assert.equal((updated.workspace.db.prepare("SELECT description FROM positions WHERE id = ?").get(position.id) as { description: string }).description, position.description);
+  updated.close();
+});
+
+test("an interrupted writer is rolled back before switching to a saved generation", async (t) => {
+  const root = tempHome(t);
+  const original = join(root, "original.db");
+  const source = new DatabaseSync(original);
+  source.exec(fixture);
+  source.close();
+  const home = join(root, "desktop");
+  const created = await importProfile(original, home, "maya");
+  await updateProfile(home, "maya");
+  const database = join(home, "profiles", "maya", "generations", created.generation, "profiles", "maya", "roundbook.db");
+  const before = new DatabaseSync(database, { readOnly: true });
+  const answer = before.prepare("SELECT question_id, body FROM answers LIMIT 1").get() as { question_id: string; body: string };
+  before.close();
+  interruptWriter(database, answer.question_id);
+  switchGeneration(home, "maya", created.generation);
+  const reopened = openProfile(home, "maya");
+  assert.equal((reopened.workspace.db.prepare("SELECT body FROM answers WHERE question_id = ?").get(answer.question_id) as { body: string }).body, answer.body);
+  reopened.close();
+});
+
+test("a cold SQLite journal does not block an app-owned generation update", async (t) => {
   const root = tempHome(t);
   const original = join(root, "original.db");
   const source = new DatabaseSync(original);
@@ -153,21 +252,16 @@ test("an interrupted writer is rolled back before opening or snapshotting an app
   const before = new DatabaseSync(database, { readOnly: true });
   const answer = before.prepare("SELECT question_id, body FROM answers LIMIT 1").get() as { question_id: string; body: string };
   before.close();
-  const interrupted = spawnSync(process.execPath, ["--input-type=module", "-e", `
+  const committed = spawnSync(process.execPath, ["--input-type=module", "-e", `
     import { DatabaseSync } from 'node:sqlite';
     const db = new DatabaseSync(process.env.FIXTURE_DB);
-    db.exec('BEGIN IMMEDIATE');
-    db.prepare('UPDATE answers SET body = ? WHERE question_id = ?').run('Uncommitted edit', process.env.QUESTION);
+    db.exec('PRAGMA journal_mode = PERSIST; BEGIN IMMEDIATE');
+    db.prepare('UPDATE answers SET body = ? WHERE question_id = ?').run('Temporary edit', process.env.QUESTION);
+    db.prepare('UPDATE answers SET body = ? WHERE question_id = ?').run(process.env.ORIGINAL, process.env.QUESTION);
+    db.exec('COMMIT');
     process.kill(process.pid, 'SIGKILL');
-  `], { env: { ...process.env, FIXTURE_DB: database, QUESTION: answer.question_id } });
-  assert.equal(interrupted.signal, "SIGKILL");
-  assert.equal(existsSync(database + "-journal"), true);
-  const reopened = openProfile(home, "maya");
-  assert.equal((reopened.workspace.db.prepare("SELECT body FROM answers WHERE question_id = ?").get(answer.question_id) as { body: string }).body, answer.body);
-  reopened.close();
-  const cold = new DatabaseSync(database);
-  cold.exec("PRAGMA journal_mode = PERSIST; UPDATE answers SET body = body");
-  cold.close();
+  `], { env: { ...process.env, FIXTURE_DB: database, QUESTION: answer.question_id, ORIGINAL: answer.body } });
+  assert.equal(committed.signal, "SIGKILL");
   assert.equal(existsSync(database + "-journal"), true);
   await updateProfile(home, "maya");
   const updated = openProfile(home, "maya");

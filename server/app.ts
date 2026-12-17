@@ -73,6 +73,12 @@ export type AppWorkspace = Pick<Workspace, "profile" | "dir" | "db" | "backup" |
   restore: (path: string) => { keptAs: string } | Promise<{ keptAs: string }>;
 };
 
+export async function drainBeforeRestore(waitForRequests: () => Promise<void>, waitForSearches: () => Promise<void>, restore: () => Promise<void>): Promise<void> {
+  await waitForRequests();
+  await waitForSearches();
+  await restore();
+}
+
 export function createApp(workspace: AppWorkspace, client = new PublicClient(), desktopCredential?: string): Server {
   const router = new Router();
   let restoring = false;
@@ -597,9 +603,11 @@ export function createApp(workspace: AppWorkspace, client = new PublicClient(), 
       if (transition) {
         restoring = true;
         try {
-          if (activeApi) await new Promise<void>((resolve) => drainWaiters.add(resolve));
-          await searches.settle();
-          await router.handle(req, res);
+          await drainBeforeRestore(
+            () => activeApi ? new Promise<void>((resolve) => drainWaiters.add(resolve)) : Promise.resolve(),
+            () => searches.settle(),
+            () => router.handle(req, res),
+          );
         } finally { restoring = false; }
       } else if (api) {
         activeApi += 1;
