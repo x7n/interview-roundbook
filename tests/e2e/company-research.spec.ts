@@ -135,7 +135,19 @@ test("closing research keeps the draft until cancel, and a saved value can be re
   await expect(dialog.getByLabel("Value label")).toHaveValue("Accountability");
   await expect(dialog.getByLabel("Respect", { exact: true })).not.toBeChecked();
   await dialog.getByLabel("Respect", { exact: true }).check();
+  const companies = await app.api<{ id: string }[]>("GET", "/api/companies");
+  const address = `**/api/companies/${companies[0]!.id}`;
+  let release!: () => void;
+  let started!: () => void;
+  let completed!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const requestStarted = new Promise<void>((resolve) => { started = resolve; });
+  const requestContinued = new Promise<void>((resolve) => { completed = resolve; });
+  await page.route(address, async (route) => { started(); await held; try { await route.continue(); } finally { completed(); } });
   await dialog.getByRole("button", { name: "Import 1 selected" }).click();
+  await requestStarted;
+  try { await expect(dialog).toBeHidden(); } finally { release(); await requestContinued; }
+  await page.unroute(address);
   await expect(page.getByRole("heading", { name: "Saved company research" })).toBeVisible();
   await page.getByRole("button", { name: "Remove Respect" }).click();
   await page.getByRole("group", { name: /Remove this research record/ }).getByRole("button", { name: "Remove Respect" }).click();

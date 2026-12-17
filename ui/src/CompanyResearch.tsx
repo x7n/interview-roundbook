@@ -136,7 +136,7 @@ export function CompanyResearch({ company, open, onClose, onDiscard, onSaved }: 
         </li>)}</ul>
         </div>)}
       </div>)}
-      <Button tone="primary" disabled={!count || !!busy} onClick={() => act("import", async () => { await api("POST", `/api/companies/${company.id}/research`, { items: rows }); await onSaved(); onClose(); })}>Import {count} selected</Button><Button onClick={() => { onDiscard(); onClose(); }}>Cancel</Button>
+      <Button tone="primary" disabled={!count || !!busy} onClick={() => act("import", async () => { await api("POST", `/api/companies/${company.id}/research`, { items: rows }); onClose(); await onSaved(); })}>Import {count} selected</Button><Button onClick={() => { onDiscard(); onClose(); }}>Cancel</Button>
     </section>
   </Dialog>;
 }

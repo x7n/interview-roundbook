@@ -35,8 +35,8 @@ names.
   opening them; it does not fetch publisher pages. Review official value labels, reference links and your own or
   permitted questions locally, then import only what you select. Sourced values stay separate from typed culture;
   newly linked research questions wait outside rounds until you place them. Remove a saved research record without
-  removing its linked question. Closing the research panel keeps its draft until you import or cancel; reloading the
-  page clears the draft. Links and provenance are kept in the workspace backup.
+  removing its linked question. Closing the research panel keeps its draft on the company page. Importing, canceling,
+  leaving the company page or reloading clears the draft. Links and provenance are kept in the workspace backup.
 - **Question bank**: add a question and link it to as many companies as you like. Find them by typing, or type a
   new name to add that company.
 - **Applications** follows every job from the first match to the offer. Four counts (Applied, Past the first screen,
