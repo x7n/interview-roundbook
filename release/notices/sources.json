@@ -1,0 +1,636 @@
+{
+  "electron": {
+    "version": "45.8.0",
+    "chromium": "156.0.8078.149",
+    "source": "https://github.com/electron/electron/releases/download/v45.8.0/electron-v45.8.0-darwin-arm64.zip",
+    "archiveSha256": "1eab22e1101e3e3ef23e8a6972a9cf8c10c8e3b0d20609256ab6e6d96166db31",
+    "frameworkSha256": "b67bf39788a1c9195aaedeee8f71d74864f76732077e626191f350976cc654f6",
+    "credits": {
+      "LICENSE": "5154e165bd6c2cc0cfbcd8916498c7abab0497923bafcd5cb07673fe8480087d",
+      "LICENSES.chromium.html": "c53638bf45845d195cc3db2c21163eb4b515e7c8e4dd2d3637881d4be235f1b8"
+    }
+  },
+  "generatedRendererInputs": {
+    "\u0000virtual:employer-names": [],
+    "\u0000rolldown/runtime.js": [
+      "node_modules/rolldown"
+    ],
+    "\u0000vite/modulepreload-polyfill.js": [
+      "node_modules/vite"
+    ],
+    "\u0000vite/preload-helper.js": [
+      "node_modules/vite"
+    ]
+  },
+  "excalidraw": {
+    "integrity": "sha512-6i5Gt7IDTOH//qa0Z315Ly5iVRhjWpu2whrlQFqkuwrkKUWgRsMk0P5qdE7bpyDpai7jeLeWYkyj1eVAfni1lw==",
+    "fonts": {
+      "Assistant": {
+        "notices": [
+          {
+            "file": "Assistant-OFL.txt",
+            "source": "https://raw.githubusercontent.com/excalidraw/excalidraw/a2ec2889babf7d2295469c6d90ebe77fae57df84/packages/excalidraw/fonts/Assistant/Assistant-Bold.woff2 (copyright and OFL reference in the font name table); https://raw.githubusercontent.com/excalidraw/excalidraw/a2ec2889babf7d2295469c6d90ebe77fae57df84/packages/excalidraw/fonts/Excalifont/index.ts (OFL 1.1 text)",
+            "sha256": "d870b9d46916fff3b41d7530d2f5768b628d25de69aa7336e63b08755ec7ad7d"
+          }
+        ]
+      },
+      "Cascadia": {
+        "notices": [
+          {
+            "file": "Cascadia-OFL.txt",
+            "source": "https://raw.githubusercontent.com/microsoft/cascadia-code/0610f2df4356200adb93cb5bca2221b92ad6ee7e/LICENSE",
+            "sha256": "51882cd3cdba4e16f220f44ddb08a635c38c44ea6e0975db2574f4be6f958238"
+          }
+        ],
+        "unresolved": [
+          "The WOFF2 name table is version 2005.150 and refers to the OFL but also contains restricted-use language. Confirm the release-to-WOFF2 conversion and any reserved-name permission for the distributed file."
+        ]
+      },
+      "ComicShanns": {
+        "notices": [
+          {
+            "file": "ComicShanns-MIT.txt",
+            "source": "https://raw.githubusercontent.com/excalidraw/excalidraw/a2ec2889babf7d2295469c6d90ebe77fae57df84/packages/excalidraw/fonts/ComicShanns/ComicShanns-Regular-279a7b317d12eb88de06167bd672b4b4.woff2 (complete text in name table)",
+            "sha256": "144c4771343a7104f981d9a4d47bbdcd27459d5ef37641e805457e753923dfb0"
+          }
+        ]
+      },
+      "Excalifont": {
+        "notices": [
+          {
+            "file": "Excalifont-OFL.txt",
+            "source": "https://raw.githubusercontent.com/excalidraw/excalidraw/a2ec2889babf7d2295469c6d90ebe77fae57df84/packages/excalidraw/fonts/Excalifont/index.ts",
+            "sha256": "29e737f5542aff88dbd3dfe80cae8d108fc82afd1c0953046435b6fdeb19f973"
+          }
+        ]
+      },
+      "Liberation": {
+        "unresolved": [
+          "The exact WOFF2 is Liberation Sans 1.05, not the current OFL release. Verify corresponding source, applicable legacy terms and distribution obligations for that converted file."
+        ]
+      },
+      "Lilita": {
+        "notices": [
+          {
+            "file": "Lilita-OFL.txt",
+            "source": "https://raw.githubusercontent.com/excalidraw/excalidraw/a2ec2889babf7d2295469c6d90ebe77fae57df84/packages/excalidraw/fonts/Lilita/Lilita-Regular-i7dPIFZ9Zz-WBtRtedDbYE98RXi4EwSsbg.woff2 (copyright and OFL reference in the font name table); https://raw.githubusercontent.com/excalidraw/excalidraw/a2ec2889babf7d2295469c6d90ebe77fae57df84/packages/excalidraw/fonts/Excalifont/index.ts (OFL 1.1 text)",
+            "sha256": "c2c2997399142dc4d716699a4759048f9b467aa3a1a3ce48ba4fcfad3b4251f0"
+          }
+        ]
+      },
+      "Nunito": {
+        "notices": [
+          {
+            "file": "Nunito-OFL.txt",
+            "source": "https://raw.githubusercontent.com/excalidraw/excalidraw/a2ec2889babf7d2295469c6d90ebe77fae57df84/packages/excalidraw/fonts/Nunito/Nunito-Regular-XRXI3I6Li01BKofiOc5wtlZ2di8HDIkhdTA3j6zbXWjgevT5.woff2 (copyright and OFL reference in the font name table); https://raw.githubusercontent.com/excalidraw/excalidraw/a2ec2889babf7d2295469c6d90ebe77fae57df84/packages/excalidraw/fonts/Excalifont/index.ts (OFL 1.1 text)",
+            "sha256": "580df76c95a1ec5ab878ceb25bb3d85c6a076804e9c970c8c6972aea775fdf65"
+          }
+        ]
+      },
+      "Virgil": {
+        "notices": [
+          {
+            "file": "Virgil-OFL.txt",
+            "source": "https://raw.githubusercontent.com/excalidraw/excalidraw/a2ec2889babf7d2295469c6d90ebe77fae57df84/packages/excalidraw/fonts/Virgil/Virgil-Regular.woff2 (complete text and copyright in name table)",
+            "sha256": "422e09a4eccc7750974e7755f5c7fab1934965be06ddefb4b4989c5491cb9468"
+          }
+        ]
+      },
+      "Xiaolai": {
+        "notices": [
+          {
+            "file": "Xiaolai-OFL.txt",
+            "source": "https://raw.githubusercontent.com/excalidraw/excalidraw/a2ec2889babf7d2295469c6d90ebe77fae57df84/packages/excalidraw/fonts/Xiaolai/index.ts (source font metadata and modifications); https://raw.githubusercontent.com/lxgw/kose-font/21828241081eb0ecc1b4cb40bd9a1b253c09c488/License.txt (v3.110 license)",
+            "sha256": "71469682d0eaccd31a6c31cfc9f20eada408526af989bbe4de80cbeb18f93c00"
+          }
+        ]
+      }
+    }
+  },
+  "packages": {
+    "@excalidraw/excalidraw@0.18.1": {
+      "integrity": "sha512-6i5Gt7IDTOH//qa0Z315Ly5iVRhjWpu2whrlQFqkuwrkKUWgRsMk0P5qdE7bpyDpai7jeLeWYkyj1eVAfni1lw==",
+      "notices": [
+        {
+          "file": "Excalidraw-MIT.txt",
+          "source": "https://raw.githubusercontent.com/excalidraw/excalidraw/a2ec2889babf7d2295469c6d90ebe77fae57df84/LICENSE",
+          "sha256": "1352d204fdb90d5e482c13139d848bc2c9300a9a7de358a0a558a23e72d0d8be"
+        },
+        {
+          "file": "Excalidraw-harfbuzz-wasm.txt",
+          "source": "https://raw.githubusercontent.com/excalidraw/excalidraw/a2ec2889babf7d2295469c6d90ebe77fae57df84/packages/excalidraw/subset/harfbuzz/harfbuzz-wasm.ts",
+          "sha256": "5ed9bfd79bf5b2e053693fca9ef64be5a6c5b7a8d6ecd508b3895ab6c1a8c312"
+        },
+        {
+          "file": "Excalidraw-harfbuzz-bindings.txt",
+          "source": "https://raw.githubusercontent.com/excalidraw/excalidraw/a2ec2889babf7d2295469c6d90ebe77fae57df84/packages/excalidraw/subset/harfbuzz/harfbuzz-bindings.ts",
+          "sha256": "647d75009bf84fe98ee25b29cc971d438cdb37e21bf08a1a2952dcc060d5734b"
+        },
+        {
+          "file": "Excalidraw-woff2-wasm.txt",
+          "source": "https://raw.githubusercontent.com/excalidraw/excalidraw/a2ec2889babf7d2295469c6d90ebe77fae57df84/packages/excalidraw/subset/woff2/woff2-wasm.ts",
+          "sha256": "df87977bae1afc88420c74686de2f0eb85bed0d4320557acae00fd8559b4b6e9"
+        },
+        {
+          "file": "Excalidraw-woff2-bindings.txt",
+          "source": "https://raw.githubusercontent.com/excalidraw/excalidraw/a2ec2889babf7d2295469c6d90ebe77fae57df84/packages/excalidraw/subset/woff2/woff2-bindings.ts",
+          "sha256": "39ad8734beb6b5dc5a0acbb7484af8cbf214e9c7ef68bc53ccc6733096176b61"
+        },
+        {
+          "file": "Brotli-decoder-Apache-2.0.txt",
+          "source": "https://www.apache.org/licenses/LICENSE-2.0.txt (license referenced by the HarfBuzz subset source header)",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        }
+      ],
+      "embedded": [
+        {
+          "component": "harfbuzzjs@0.3.6",
+          "source": "https://raw.githubusercontent.com/excalidraw/excalidraw/a2ec2889babf7d2295469c6d90ebe77fae57df84/scripts/wasm/hb-subset.wasm",
+          "sha256": "c54655a2f222cfa654bd090207777c90b7ef0df3d87dd32fe0d15d144dbc72a2"
+        },
+        {
+          "component": "fonteditor-core@2.4.0",
+          "source": "https://raw.githubusercontent.com/excalidraw/excalidraw/a2ec2889babf7d2295469c6d90ebe77fae57df84/scripts/wasm/woff2.wasm",
+          "sha256": "afda7e08349046612a019713c8f3baae52ee9d064c712919af020cd2634dddd6"
+        }
+      ],
+      "unresolved": [
+        "The npm prebundle includes exact HarfBuzz and WOFF2 binaries. The release headers establish their wrapper and bindings notices, but do not enumerate all compiled native dependencies; verify complete third-party notices for the prebundle."
+      ]
+    },
+    "@napi-rs/canvas-darwin-arm64@1.2.1": {
+      "integrity": "sha512-DazlaWwTa1xIdROpA8e95ttU4yNedl6brXbqBm+upoQ/1WIpmDu4zwanYp6ftGIbrjMld/OjJK15kFrDPWLoEQ==",
+      "notices": [
+        {
+          "file": "Canvas-MIT.txt",
+          "source": "https://raw.githubusercontent.com/Brooooooklyn/canvas/040880ce4d72e7353319657d816536878fd478f8/LICENSE",
+          "sha256": "0b8e3b4f0042f33677406344854c1dcce3a2878eb3a3f6baee58c6f5752655ce"
+        },
+        {
+          "file": "Skia-BSD.txt",
+          "source": "https://raw.githubusercontent.com/google/skia/37e919d8669ebe4a8912dcef03db14b9b55f70c7/LICENSE",
+          "sha256": "5f787c1dee3c56547f09ccc2906ab5f5293c4d8dd6c8654e573216c38e908dbd"
+        }
+      ],
+      "unresolved": [
+        "The package includes the Skia native binary and its CycloneDX SBOM. An SBOM or the wrapper MIT license does not establish complete linked-code notices or corresponding-source obligations."
+      ],
+      "reviewedFiles": {
+        "skia.darwin-arm64.node": {
+          "source": "https://github.com/Brooooooklyn/canvas/releases/download/v1.2.1/skia.darwin-arm64.node",
+          "sha256": "b50f36d7edf5612f49dab3b172db235a47ba615f85a5bab0bbad405423ec440c"
+        },
+        "sbom.cdx.json": {
+          "source": "https://github.com/Brooooooklyn/canvas/releases/download/v1.2.1/sbom-darwin-arm64.cdx.json",
+          "sha256": "28556b0ea44de8ce55a65df61c9192ac0773249c4f41c3dcb8f831962ec7f871"
+        }
+      }
+    },
+    "@radix-ui/primitive@1.0.0": {
+      "integrity": "sha512-3e7rn8FDMin4CgeL7Z/49smCA3rFYY3Ha2rUQ7HRWFadS5iCRw08ZgVT1LaNTCNqgvrUiyczLflrVrF0SRQtNA==",
+      "notices": [
+        {
+          "file": "Radix-MIT.txt",
+          "source": "https://raw.githubusercontent.com/radix-ui/primitives/3e5644edadcded918db177368c3fe9654ce9885f/LICENSE",
+          "sha256": "0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138"
+        }
+      ]
+    },
+    "@radix-ui/primitive@1.1.1": {
+      "integrity": "sha512-SJ31y+Q/zAyShtXJc8x83i9TYdbAfHZ++tUZnvjJJqFjzsdUnKsxPL6IEtBlxKkU7yzer//GQtZSV4GbldL3YA==",
+      "notices": [
+        {
+          "file": "Radix-MIT.txt",
+          "source": "https://raw.githubusercontent.com/radix-ui/primitives/3c5e05fab070dfa68212230e85baf0879269c57d/LICENSE",
+          "sha256": "0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138"
+        }
+      ]
+    },
+    "@radix-ui/react-arrow@1.1.2": {
+      "integrity": "sha512-G+KcpzXHq24iH0uGG/pF8LyzpFJYGD4RfLjCIBfGdSLXvjLHST31RUiRVrupIBMvIppMgSzQ6l66iAxl03tdlg==",
+      "notices": [
+        {
+          "file": "Radix-MIT.txt",
+          "source": "https://raw.githubusercontent.com/radix-ui/primitives/e1bdb77ea2445407b239558f2902c2e1950586fe/LICENSE",
+          "sha256": "0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138"
+        }
+      ]
+    },
+    "@radix-ui/react-collection@1.0.1": {
+      "integrity": "sha512-uuiFbs+YCKjn3X1DTSx9G7BHApu4GHbi3kgiwsnFUbOKCrwejAJv4eE4Vc8C0Oaxt9T0aV4ox0WCOdx+39Xo+g==",
+      "notices": [
+        {
+          "file": "Radix-MIT.txt",
+          "source": "https://raw.githubusercontent.com/radix-ui/primitives/6343181bd1fb9c0962bb1190dadd1e5e10b32fd4/LICENSE",
+          "sha256": "0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138"
+        }
+      ]
+    },
+    "@radix-ui/react-compose-refs@1.0.0": {
+      "integrity": "sha512-0KaSv6sx787/hK3eF53iOkiSLwAGlFMx5lotrqD2pTjB18KbybKoEIgkNZTKC60YECDQTKGTRcDBILwZVqVKvA==",
+      "notices": [
+        {
+          "file": "Radix-MIT.txt",
+          "source": "https://raw.githubusercontent.com/radix-ui/primitives/3e5644edadcded918db177368c3fe9654ce9885f/LICENSE",
+          "sha256": "0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138"
+        }
+      ]
+    },
+    "@radix-ui/react-compose-refs@1.1.1": {
+      "integrity": "sha512-Y9VzoRDSJtgFMUCoiZBDVo084VQ5hfpXxVE+NgkdNsjiDBByiImMZKKhxMwCbdHvhlENG6a833CbFkOQvTricw==",
+      "notices": [
+        {
+          "file": "Radix-MIT.txt",
+          "source": "https://raw.githubusercontent.com/radix-ui/primitives/3c5e05fab070dfa68212230e85baf0879269c57d/LICENSE",
+          "sha256": "0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138"
+        }
+      ]
+    },
+    "@radix-ui/react-context@1.0.0": {
+      "integrity": "sha512-1pVM9RfOQ+n/N5PJK33kRSKsr1glNxomxONs5c49MliinBY6Yw2Q995qfBUUo0/Mbg05B/sGA0gkgPI7kmSHBg==",
+      "notices": [
+        {
+          "file": "Radix-MIT.txt",
+          "source": "https://raw.githubusercontent.com/radix-ui/primitives/3e5644edadcded918db177368c3fe9654ce9885f/LICENSE",
+          "sha256": "0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138"
+        }
+      ]
+    },
+    "@radix-ui/react-context@1.1.1": {
+      "integrity": "sha512-UASk9zi+crv9WteK/NU4PLvOoL3OuE6BWVKNF6hPRBtYBDXQ2u5iu3O59zUlJiTVvkyuycnqrztsHVJwcK9K+Q==",
+      "notices": [
+        {
+          "file": "Radix-MIT.txt",
+          "source": "https://raw.githubusercontent.com/radix-ui/primitives/157415ed1f34c53b5afbf53a047895ed6a7f957f/LICENSE",
+          "sha256": "0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138"
+        }
+      ]
+    },
+    "@radix-ui/react-direction@1.0.0": {
+      "integrity": "sha512-2HV05lGUgYcA6xgLQ4BKPDmtL+QbIZYH5fCOTAOOcJ5O0QbWS3i9lKaurLzliYUDhORI2Qr3pyjhJh44lKA3rQ==",
+      "notices": [
+        {
+          "file": "Radix-MIT.txt",
+          "source": "https://raw.githubusercontent.com/radix-ui/primitives/3e5644edadcded918db177368c3fe9654ce9885f/LICENSE",
+          "sha256": "0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138"
+        }
+      ]
+    },
+    "@radix-ui/react-dismissable-layer@1.1.5": {
+      "integrity": "sha512-E4TywXY6UsXNRhFrECa5HAvE5/4BFcGyfTyK36gP+pAW1ed7UTK4vKwdr53gAJYwqbfCWC6ATvJa3J3R/9+Qrg==",
+      "notices": [
+        {
+          "file": "Radix-MIT.txt",
+          "source": "https://raw.githubusercontent.com/radix-ui/primitives/e1bdb77ea2445407b239558f2902c2e1950586fe/LICENSE",
+          "sha256": "0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138"
+        }
+      ]
+    },
+    "@radix-ui/react-focus-guards@1.1.1": {
+      "integrity": "sha512-pSIwfrT1a6sIoDASCSpFwOasEwKTZWDw/iBdtnqKO7v6FeOzYJ7U53cPzYFVR3geGGXgVHaH+CdngrrAzqUGxg==",
+      "notices": [
+        {
+          "file": "Radix-MIT.txt",
+          "source": "https://raw.githubusercontent.com/radix-ui/primitives/157415ed1f34c53b5afbf53a047895ed6a7f957f/LICENSE",
+          "sha256": "0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138"
+        }
+      ]
+    },
+    "@radix-ui/react-focus-scope@1.1.2": {
+      "integrity": "sha512-zxwE80FCU7lcXUGWkdt6XpTTCKPitG1XKOwViTxHVKIJhZl9MvIl2dVHeZENCWD9+EdWv05wlaEkRXUykU27RA==",
+      "notices": [
+        {
+          "file": "Radix-MIT.txt",
+          "source": "https://raw.githubusercontent.com/radix-ui/primitives/e1bdb77ea2445407b239558f2902c2e1950586fe/LICENSE",
+          "sha256": "0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138"
+        }
+      ]
+    },
+    "@radix-ui/react-id@1.0.0": {
+      "integrity": "sha512-Q6iAB/U7Tq3NTolBBQbHTgclPmGWE3OlktGGqrClPozSw4vkQ1DfQAOtzgRPecKsMdJINE05iaoDUG8tRzCBjw==",
+      "notices": [
+        {
+          "file": "Radix-MIT.txt",
+          "source": "https://raw.githubusercontent.com/radix-ui/primitives/3e5644edadcded918db177368c3fe9654ce9885f/LICENSE",
+          "sha256": "0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138"
+        }
+      ]
+    },
+    "@radix-ui/react-id@1.1.0": {
+      "integrity": "sha512-EJUrI8yYh7WOjNOqpoJaf1jlFIH2LvtgAl+YcFqNCa+4hj64ZXmPkAKOFs/ukjz3byN6bdb/AVUqHkI8/uWWMA==",
+      "notices": [
+        {
+          "file": "Radix-MIT.txt",
+          "source": "https://raw.githubusercontent.com/radix-ui/primitives/704069ee4c40c3b6f342c104dff5ad873ee39c43/LICENSE",
+          "sha256": "0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138"
+        }
+      ]
+    },
+    "@radix-ui/react-popover@1.1.6": {
+      "integrity": "sha512-NQouW0x4/GnkFJ/pRqsIS3rM/k97VzKnVb2jB7Gq7VEGPy5g7uNV1ykySFt7eWSp3i2uSGFwaJcvIRJBAHmmFg==",
+      "notices": [
+        {
+          "file": "Radix-MIT.txt",
+          "source": "https://raw.githubusercontent.com/radix-ui/primitives/e1bdb77ea2445407b239558f2902c2e1950586fe/LICENSE",
+          "sha256": "0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138"
+        }
+      ]
+    },
+    "@radix-ui/react-popper@1.2.2": {
+      "integrity": "sha512-Rvqc3nOpwseCyj/rgjlJDYAgyfw7OC1tTkKn2ivhaMGcYt8FSBlahHOZak2i3QwkRXUXgGgzeEe2RuqeEHuHgA==",
+      "notices": [
+        {
+          "file": "Radix-MIT.txt",
+          "source": "https://raw.githubusercontent.com/radix-ui/primitives/e1bdb77ea2445407b239558f2902c2e1950586fe/LICENSE",
+          "sha256": "0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138"
+        }
+      ]
+    },
+    "@radix-ui/react-portal@1.1.4": {
+      "integrity": "sha512-sn2O9k1rPFYVyKd5LAJfo96JlSGVFpa1fS6UuBJfrZadudiw5tAmru+n1x7aMRQ84qDM71Zh1+SzK5QwU0tJfA==",
+      "notices": [
+        {
+          "file": "Radix-MIT.txt",
+          "source": "https://raw.githubusercontent.com/radix-ui/primitives/e1bdb77ea2445407b239558f2902c2e1950586fe/LICENSE",
+          "sha256": "0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138"
+        }
+      ]
+    },
+    "@radix-ui/react-presence@1.0.0": {
+      "integrity": "sha512-A+6XEvN01NfVWiKu38ybawfHsBjWum42MRPnEuqPsBZ4eV7e/7K321B5VgYMPv3Xx5An6o1/l9ZuDBgmcmWK3w==",
+      "notices": [
+        {
+          "file": "Radix-MIT.txt",
+          "source": "https://raw.githubusercontent.com/radix-ui/primitives/3e5644edadcded918db177368c3fe9654ce9885f/LICENSE",
+          "sha256": "0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138"
+        }
+      ]
+    },
+    "@radix-ui/react-presence@1.1.2": {
+      "integrity": "sha512-18TFr80t5EVgL9x1SwF/YGtfG+l0BS0PRAlCWBDoBEiDQjeKgnNZRVJp/oVBl24sr3Gbfwc/Qpj4OcWTQMsAEg==",
+      "notices": [
+        {
+          "file": "Radix-MIT.txt",
+          "source": "https://raw.githubusercontent.com/radix-ui/primitives/3c5e05fab070dfa68212230e85baf0879269c57d/LICENSE",
+          "sha256": "0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138"
+        }
+      ]
+    },
+    "@radix-ui/react-primitive@1.0.1": {
+      "integrity": "sha512-fHbmislWVkZaIdeF6GZxF0A/NH/3BjrGIYj+Ae6eTmTCr7EB0RQAAVEiqsXK6p3/JcRqVSBQoceZroj30Jj3XA==",
+      "notices": [
+        {
+          "file": "Radix-MIT.txt",
+          "source": "https://raw.githubusercontent.com/radix-ui/primitives/6343181bd1fb9c0962bb1190dadd1e5e10b32fd4/LICENSE",
+          "sha256": "0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138"
+        }
+      ]
+    },
+    "@radix-ui/react-primitive@2.0.2": {
+      "integrity": "sha512-Ec/0d38EIuvDF+GZjcMU/Ze6MxntVJYO/fRlCPhCaVUyPY9WTalHJw54tp9sXeJo3tlShWpy41vQRgLRGOuz+w==",
+      "notices": [
+        {
+          "file": "Radix-MIT.txt",
+          "source": "https://raw.githubusercontent.com/radix-ui/primitives/e1bdb77ea2445407b239558f2902c2e1950586fe/LICENSE",
+          "sha256": "0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138"
+        }
+      ]
+    },
+    "@radix-ui/react-roving-focus@1.0.2": {
+      "integrity": "sha512-HLK+CqD/8pN6GfJm3U+cqpqhSKYAWiOJDe+A+8MfxBnOue39QEeMa43csUn2CXCHQT0/mewh1LrrG4tfkM9DMA==",
+      "notices": [
+        {
+          "file": "Radix-MIT.txt",
+          "source": "https://raw.githubusercontent.com/radix-ui/primitives/21a7c97dc8efa79fecca36428eec49f187294085/LICENSE",
+          "sha256": "0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138"
+        }
+      ]
+    },
+    "@radix-ui/react-slot@1.0.1": {
+      "integrity": "sha512-avutXAFL1ehGvAXtPquu0YK5oz6ctS474iM3vNGQIkswrVhdrS52e3uoMQBzZhNRAIE0jBnUyXWNmSjGHhCFcw==",
+      "notices": [
+        {
+          "file": "Radix-MIT.txt",
+          "source": "https://raw.githubusercontent.com/radix-ui/primitives/6343181bd1fb9c0962bb1190dadd1e5e10b32fd4/LICENSE",
+          "sha256": "0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138"
+        }
+      ]
+    },
+    "@radix-ui/react-slot@1.1.2": {
+      "integrity": "sha512-YAKxaiGsSQJ38VzKH86/BPRC4rh+b1Jpa+JneA5LRE7skmLPNAyeG8kPJj/oo4STLvlrs8vkf/iYyc3A5stYCQ==",
+      "notices": [
+        {
+          "file": "Radix-MIT.txt",
+          "source": "https://raw.githubusercontent.com/radix-ui/primitives/e1bdb77ea2445407b239558f2902c2e1950586fe/LICENSE",
+          "sha256": "0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138"
+        }
+      ]
+    },
+    "@radix-ui/react-tabs@1.0.2": {
+      "integrity": "sha512-gOUwh+HbjCuL0UCo8kZ+kdUEG8QtpdO4sMQduJ34ZEz0r4922g9REOBM+vIsfwtGxSug4Yb1msJMJYN2Bk8TpQ==",
+      "notices": [
+        {
+          "file": "Radix-MIT.txt",
+          "source": "https://raw.githubusercontent.com/radix-ui/primitives/21a7c97dc8efa79fecca36428eec49f187294085/LICENSE",
+          "sha256": "0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138"
+        }
+      ]
+    },
+    "@radix-ui/react-use-callback-ref@1.0.0": {
+      "integrity": "sha512-GZtyzoHz95Rhs6S63D2t/eqvdFCm7I+yHMLVQheKM7nBD8mbZIt+ct1jz4536MDnaOGKIxynJ8eHTkVGVVkoTg==",
+      "notices": [
+        {
+          "file": "Radix-MIT.txt",
+          "source": "https://raw.githubusercontent.com/radix-ui/primitives/3e5644edadcded918db177368c3fe9654ce9885f/LICENSE",
+          "sha256": "0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138"
+        }
+      ]
+    },
+    "@radix-ui/react-use-callback-ref@1.1.0": {
+      "integrity": "sha512-CasTfvsy+frcFkbXtSJ2Zu9JHpN8TYKxkgJGWbjiZhFivxaeW7rMeZt7QELGVLaYVfFMsKHjb7Ak0nMEe+2Vfw==",
+      "notices": [
+        {
+          "file": "Radix-MIT.txt",
+          "source": "https://raw.githubusercontent.com/radix-ui/primitives/704069ee4c40c3b6f342c104dff5ad873ee39c43/LICENSE",
+          "sha256": "0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138"
+        }
+      ]
+    },
+    "@radix-ui/react-use-controllable-state@1.0.0": {
+      "integrity": "sha512-FohDoZvk3mEXh9AWAVyRTYR4Sq7/gavuofglmiXB2g1aKyboUD4YtgWxKj8O5n+Uak52gXQ4wKz5IFST4vtJHg==",
+      "notices": [
+        {
+          "file": "Radix-MIT.txt",
+          "source": "https://raw.githubusercontent.com/radix-ui/primitives/3e5644edadcded918db177368c3fe9654ce9885f/LICENSE",
+          "sha256": "0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138"
+        }
+      ]
+    },
+    "@radix-ui/react-use-controllable-state@1.1.0": {
+      "integrity": "sha512-MtfMVJiSr2NjzS0Aa90NPTnvTSg6C/JLCV7ma0W6+OMV78vd8OyRpID+Ng9LxzsPbLeuBnWBA1Nq30AtBIDChw==",
+      "notices": [
+        {
+          "file": "Radix-MIT.txt",
+          "source": "https://raw.githubusercontent.com/radix-ui/primitives/704069ee4c40c3b6f342c104dff5ad873ee39c43/LICENSE",
+          "sha256": "0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138"
+        }
+      ]
+    },
+    "@radix-ui/react-use-escape-keydown@1.1.0": {
+      "integrity": "sha512-L7vwWlR1kTTQ3oh7g1O0CBF3YCyyTj8NmhLR+phShpyA50HCfBFKVJTpshm9PzLiKmehsrQzTYTpX9HvmC9rhw==",
+      "notices": [
+        {
+          "file": "Radix-MIT.txt",
+          "source": "https://raw.githubusercontent.com/radix-ui/primitives/704069ee4c40c3b6f342c104dff5ad873ee39c43/LICENSE",
+          "sha256": "0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138"
+        }
+      ]
+    },
+    "@radix-ui/react-use-layout-effect@1.0.0": {
+      "integrity": "sha512-6Tpkq+R6LOlmQb1R5NNETLG0B4YP0wc+klfXafpUCj6JGyaUc8il7/kUZ7m59rGbXGczE9Bs+iz2qloqsZBduQ==",
+      "notices": [
+        {
+          "file": "Radix-MIT.txt",
+          "source": "https://raw.githubusercontent.com/radix-ui/primitives/3e5644edadcded918db177368c3fe9654ce9885f/LICENSE",
+          "sha256": "0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138"
+        }
+      ]
+    },
+    "@radix-ui/react-use-layout-effect@1.1.0": {
+      "integrity": "sha512-+FPE0rOdziWSrH9athwI1R0HDVbWlEhd+FR+aSDk4uWGmSJ9Z54sdZVDQPZAinJhJXwfT+qnj969mCsT2gfm5w==",
+      "notices": [
+        {
+          "file": "Radix-MIT.txt",
+          "source": "https://raw.githubusercontent.com/radix-ui/primitives/704069ee4c40c3b6f342c104dff5ad873ee39c43/LICENSE",
+          "sha256": "0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138"
+        }
+      ]
+    },
+    "@radix-ui/react-use-rect@1.1.0": {
+      "integrity": "sha512-0Fmkebhr6PiseyZlYAOtLS+nb7jLmpqTrJyv61Pe68MKYW6OWdRE2kI70TaYY27u7H0lajqM3hSMMLFq18Z7nQ==",
+      "notices": [
+        {
+          "file": "Radix-MIT.txt",
+          "source": "https://raw.githubusercontent.com/radix-ui/primitives/704069ee4c40c3b6f342c104dff5ad873ee39c43/LICENSE",
+          "sha256": "0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138"
+        }
+      ]
+    },
+    "@radix-ui/react-use-size@1.1.0": {
+      "integrity": "sha512-XW3/vWuIXHa+2Uwcc2ABSfcCledmXhhQPlGbfcRXbiUQI5Icjcg19BGCZVKKInYbvUCut/ufbbLLPFC5cbb1hw==",
+      "notices": [
+        {
+          "file": "Radix-MIT.txt",
+          "source": "https://raw.githubusercontent.com/radix-ui/primitives/704069ee4c40c3b6f342c104dff5ad873ee39c43/LICENSE",
+          "sha256": "0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138"
+        }
+      ]
+    },
+    "@radix-ui/rect@1.1.0": {
+      "integrity": "sha512-A9+lCBZoaMJlVKcRBz2YByCG+Cp2t6nAnMnNba+XiWxnj6r4JUFqfsgwocMBZU9LPtdxC6wB56ySYpc7LQIoJg==",
+      "notices": [
+        {
+          "file": "Radix-MIT.txt",
+          "source": "https://raw.githubusercontent.com/radix-ui/primitives/704069ee4c40c3b6f342c104dff5ad873ee39c43/LICENSE",
+          "sha256": "0e80a2d229d2fd4fc7e8636142ec5d0ff0bc031f14c15b682e2ac01dfd5b5138"
+        }
+      ]
+    },
+    "brotli@2.2.0": {
+      "integrity": "sha512-rgAdFn9g2B2bY1zSaojrjamA6aa7zrt8iFfGr4rziJv6aCg2CT5beDXo15vXv+tM3qRI6kiOPfZOUtfaLCK/8w==",
+      "notices": [
+        {
+          "file": "Brotli-decoder-Apache-2.0.txt",
+          "source": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        },
+        {
+          "file": "Brotli-vendored-MIT.txt",
+          "source": "https://raw.githubusercontent.com/google/brotli/ccec9628e49208173c9a8829ff66d0d7f6ceff5f/LICENSE",
+          "sha256": "3d180008e36922a4e8daec11c34c7af264fed5962d07924aea928c38e8663c94"
+        }
+      ],
+      "unresolved": [
+        "The exact JS wrapper source only says MIT in its README. It does not provide a wrapper copyright and MIT permission notice. The decoder retains separate Apache headers."
+      ]
+    },
+    "dfa@2.0.0": {
+      "integrity": "sha512-4Z/ig4JY/6CyXaPvkjuJu7q5+6SikugixA/1wf/52A9Z+WOJr8NFKd60pv6KCwsdVdDmCCE3JrGwPFYxNcw8xw==",
+      "unresolved": [
+        "The npm README and source commit 0205982a2a4fff76a43ca0b678460925b409e1e9 say MIT but provide no copyright and MIT permission notice."
+      ]
+    },
+    "fastdom@1.0.12": {
+      "integrity": "sha512-LB+xjSTEbjHE1cWsxu+tN2Xqr1kpi+V9aADI7sVM5ZMaXyYGPHULQMzpJMYqOTULK/73pUkWVzzObFRBkPr+hg==",
+      "notices": [
+        {
+          "file": "fastdom-MIT.txt",
+          "source": "https://registry.npmjs.org/fastdom/-/fastdom-1.0.12.tgz#package/README.md (License section)",
+          "sha256": "50c0de64f5cd5e39859b43f7eca7f5843fb3c3d5ac7e34a453e27419ad51e08c"
+        }
+      ]
+    },
+    "katex@0.18.10": {
+      "integrity": "sha512-/B6p9eY9DX7aHBfpkHdpirDTZ5QH9xTwL9y837PWuzuv41O5jFdqNQwVQEQsimY0/iVNkwBY4+4hMfhQ7d4Dbw==",
+      "notices": [
+        {
+          "file": "KaTeX-fonts-OFL.txt",
+          "source": "https://registry.npmjs.org/katex/-/katex-0.18.10.tgz#package/dist/fonts/ (font name table); https://raw.githubusercontent.com/excalidraw/excalidraw/a2ec2889babf7d2295469c6d90ebe77fae57df84/packages/excalidraw/fonts/Excalifont/index.ts (OFL 1.1 text)",
+          "sha256": "a1892078b79f878ebc1941725c086d489301b93d6f3dd5333403e94c3b700982"
+        }
+      ],
+      "unresolved": [
+        "The tarball also contains src/fonts/lib/Extra.otf, which has an empty copyright field and no license text in its name table. The shipped KaTeX font family notices do not establish the terms for that source asset."
+      ]
+    },
+    "pdfkit@0.21.0": {
+      "integrity": "sha512-AMqXGfsLVac+x/OwXY7cGcRMbztphIYm1MZ4kIerVUKU9fja6pA2pxOm2bwKisutu7Gg/4YT2thz2OrNNFYmzg==",
+      "notices": [
+        {
+          "file": "PDFKit-Adobe-Metrics-MustRead.html",
+          "source": "https://raw.githubusercontent.com/foliojs/pdfkit/8f6a364c3d2232836418807ee5b48cfb9d41ca9d/lib/font/data/MustRead.html",
+          "sha256": "b226bfc00e1b8b8a80c7b3cfbbc322d13b4b0401f94cdeafdd93b2210ad802eb"
+        },
+        {
+          "file": "PDFKit-Adobe-Metrics-copyright.txt",
+          "source": "https://raw.githubusercontent.com/foliojs/pdfkit/8f6a364c3d2232836418807ee5b48cfb9d41ca9d/lib/font/data/ (source AFM copyright lines; the package converts metrics to JS)",
+          "sha256": "7af6e05e442f2ecad1cc9b7bf7d27c8c6a1c0a2a07db5545aee76bb53e430607"
+        }
+      ],
+      "unresolved": [
+        "The emitted standard metrics lack the original notices and an in-file modification label; confirm the release treatment of the generated metrics under Adobe’s terms. The included ICC bytes match sRGB2014.icc, but the exact v2 profile’s redistribution grant still needs confirmation."
+      ],
+      "reviewedFiles": {
+        "js/data/sRGB_IEC61966_2_1.icc": {
+          "source": "https://registry.color.org/rgb-registry/profiles/sRGB2014.icc",
+          "sha256": "384b832de3412066743b52a75ee906b6fb9fb8d9e09e936fc2c43223815c6e0a"
+        }
+      }
+    },
+    "pica@7.1.1": {
+      "integrity": "sha512-WY73tMvNzXWEld2LicT9Y260L43isrZ85tPuqRyvtkljSDLmnNFQmZICt4xUJMVulmcc6L9O7jbBrtx3DOz/YQ==",
+      "embedded": [
+        {
+          "component": "Pica resize/convolution",
+          "source": "https://registry.npmjs.org/pica/-/pica-7.1.1.tgz#package/lib/mm_resize/convolve.wasm",
+          "sha256": "d3ed41cd8d8530fff15cccbd4bb2d1759d8001985f4480db473687bf8eca961d"
+        },
+        {
+          "component": "Pica unsharp mask",
+          "source": "https://registry.npmjs.org/pica/-/pica-7.1.1.tgz#package/lib/mm_unsharp_mask/unsharp_mask.wasm",
+          "sha256": "c523bb5dec3c3ae4118d4312d156db0e3f55192e367e82bbcdbd729af5c3e940"
+        }
+      ]
+    },
+    "strictdom@1.0.1": {
+      "integrity": "sha512-cEmp9QeXXRmjj/rVp9oyiqcvyocWab/HaoN4+bwFeZ7QzykJD6L3yD4v12K1x0tHpqRqVpJevN3gW7kyM39Bqg==",
+      "notices": [
+        {
+          "file": "strictdom-MIT.txt",
+          "source": "https://registry.npmjs.org/strictdom/-/strictdom-1.0.1.tgz#package/README.md (License section)",
+          "sha256": "2c0cd14e6202a458ca4831c68bbd5c6f22458fb95e9edce3c48a25db8cbb9273"
+        }
+      ]
+    }
+  }
+}
