@@ -20,7 +20,7 @@ npm run desktop:personal
 
 Copy `out/Interview Roundbook-darwin-arm64/Interview Roundbook.app` into your own Applications folder. Open it from
 Finder and create an empty profile or choose an existing one. Starting the app does not require a terminal, a separate
-Node.js installation, internet access or a local model. If macOS refuses to open it, stop; do not disable security
+Node.js installation or a local model. If macOS refuses to open it, stop; do not disable security
 protections to force it open. The app has no published installer, notarization or automatic update.
 
 To update manually, finish pending saves and quit. Keep the previous verified app and a compatible backup in a
