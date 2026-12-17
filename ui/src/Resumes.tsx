@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BLANK_RESUME } from "../../shared/resume.ts";
 import type { Resume } from "../../shared/types.ts";
 import { api, sendPdf, useApi } from "./api.ts";
@@ -91,6 +91,12 @@ function NewResume({ onCreated }: { onCreated: (versionId: string) => Promise<vo
   const [imported, setImported] = useState<Imported | null>(null);
   const { busy, act } = useAction();
   const glyphs = useGlyphCheck(body, imported?.kind === "markdown");
+  useEffect(() => {
+    if (!body && !imported && name === "General") return;
+    const leaving = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", leaving);
+    return () => window.removeEventListener("beforeunload", leaving);
+  }, [body, imported, name]);
   const importFile = (file: File) =>
     act("import", async () => {
       const result = await sendPdf<Imported>("/api/resumes/import", file);

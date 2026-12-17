@@ -1,4 +1,4 @@
-import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync } from "node:fs";
+import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -8,6 +8,7 @@ import { catalogVersion, readBundledCatalog, syncCatalog } from "./catalog.ts";
 import { APPLICATION_ID, get, newId, openDatabase, SCHEMA_VERSION } from "./db.ts";
 import { lastSearch } from "./discovery/search.ts";
 import { AppError } from "./errors.ts";
+import { lockWorkspace } from "./writer-lock.ts";
 
 const SOURCE_DIR = fileURLToPath(new URL("..", import.meta.url));
 const DATABASE = "roundbook.db";
@@ -30,20 +31,33 @@ export class Workspace {
   readonly profile: string;
   readonly dir: string;
   #db: DatabaseSync;
+  #writer: DatabaseSync;
 
   constructor(home: string, profile: string) {
     if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(profile)) {
       throw new Error("Profile names use letters, digits, hyphens and underscores, up to 40 characters.");
     }
     this.profile = profile;
-    this.dir = join(resolve(home), "profiles", profile);
-    if (inside(this.dir, resolve(SOURCE_DIR))) {
+    const requested = join(resolve(home), "profiles", profile);
+    if (inside(requested, resolve(SOURCE_DIR))) {
       throw new Error("Private work can't be kept inside the Roundbook source folder, where it could be committed. Choose another ROUNDBOOK_HOME.");
     }
-    mkdirSync(this.dir, { recursive: true, mode: 0o700 });
-    this.#db = this.#open();
-    // A crash during a backup or restore can leave its temporary copy of private work.
-    for (const name of readdirSync(this.dir)) if (TEMPORARY.test(name)) rmSync(join(this.dir, name));
+    mkdirSync(requested, { recursive: true, mode: 0o700 });
+    this.dir = realpathSync(requested);
+    if (inside(this.dir, realpathSync(SOURCE_DIR))) {
+      throw new Error("Private work can't be kept inside the Roundbook source folder, where it could be committed. Choose another ROUNDBOOK_HOME.");
+    }
+    this.#writer = lockWorkspace(this.dir, this.profile);
+    let opened: DatabaseSync | undefined;
+    try {
+      this.#db = opened = this.#open();
+      // A crash during a backup or restore can leave its temporary copy of private work.
+      for (const name of readdirSync(this.dir)) if (TEMPORARY.test(name)) rmSync(join(this.dir, name));
+    } catch (error) {
+      if (opened?.isOpen) opened.close();
+      this.#writer.close();
+      throw error;
+    }
   }
 
   get db(): DatabaseSync {
@@ -59,7 +73,7 @@ export class Workspace {
     if (fresh) closeSync(openSync(this.path, "a", 0o600));
     const db = new DatabaseSync(this.path);
     try {
-      // Held until the process ends, so a second window cannot write to a file that a restore is replacing.
+      // Older Roundbooks do not take the separate writer guard, so they must also be excluded from the open database.
       db.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;");
     } catch {
       db.close();
@@ -85,6 +99,7 @@ export class Workspace {
 
   close(): void {
     if (this.#db.isOpen) this.#db.close();
+    if (this.#writer.isOpen) this.#writer.close();
   }
 
   info(): WorkspaceInfo {
@@ -126,7 +141,7 @@ export class Workspace {
       renameSync(upload, this.path);
       this.#db = this.#open();
     } catch (error) {
-      this.close();
+      if (this.#db.isOpen) this.#db.close();
       copyFileSync(kept, this.path);
       this.#db = this.#open();
       throw error;

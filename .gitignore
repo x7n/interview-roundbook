@@ -1,7 +1,9 @@
 node_modules/
 dist/
+out/
 test-results/
 playwright-report/
+desktop/sqlite-reservation-bin
 
 # Private work never belongs in this repository. scripts/check-public.ts
 # enforces the same rule on what is already tracked.

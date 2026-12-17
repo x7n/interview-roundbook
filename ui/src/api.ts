@@ -2,6 +2,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 /** Autosaves still on their way. A screen that opens meanwhile waits for them, so it never loads text older than what was typed. */
 const saving = new Set<Promise<unknown>>();
+const closeFlushers = new Set<() => Promise<boolean>>();
+
+declare global {
+  interface Window { __roundbookPrepareToClose?: () => Promise<boolean> }
+}
+
+window.__roundbookPrepareToClose = async () => {
+  const results = await Promise.all([...closeFlushers].map((flush) => flush()));
+  await Promise.allSettled(saving);
+  return results.every(Boolean);
+};
 
 export async function api<T = any>(method: string, path: string, body?: unknown): Promise<T> {
   if (method === "GET") await Promise.allSettled(saving);
@@ -110,6 +121,8 @@ export function useAutosave<T>(save: (value: T) => Promise<unknown>, delay = 600
     timer.current = window.setTimeout(flush, delay);
   };
   useEffect(() => {
+    const prepare = async () => { await flush(); return pending.current === null; };
+    closeFlushers.add(prepare);
     const leaving = (event: BeforeUnloadEvent) => {
       if (!pending.current) return;
       void flush();
@@ -117,6 +130,7 @@ export function useAutosave<T>(save: (value: T) => Promise<unknown>, delay = 600
     };
     window.addEventListener("beforeunload", leaving);
     return () => {
+      closeFlushers.delete(prepare);
       window.removeEventListener("beforeunload", leaving);
       void flush();
     };

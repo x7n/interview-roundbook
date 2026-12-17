@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import { createWriteStream, rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { open } from "node:fs/promises";
@@ -68,8 +69,15 @@ const strings = (value: unknown): string[] => {
   return value.map(line).filter(Boolean);
 };
 
-export function createApp(workspace: Workspace, client = new PublicClient()): Server {
+export type AppWorkspace = Pick<Workspace, "profile" | "dir" | "db" | "backup" | "info"> & {
+  restore: (path: string) => { keptAs: string } | Promise<{ keptAs: string }>;
+};
+
+export function createApp(workspace: AppWorkspace, client = new PublicClient(), desktopCredential?: string): Server {
   const router = new Router();
+  let restoring = false;
+  let activeApi = 0;
+  const drainWaiters = new Set<() => void>();
   const searches = new Searches(client);
   // Read through the workspace each time: a restore replaces the open database.
   const database = () => workspace.db;
@@ -564,7 +572,7 @@ export function createApp(workspace: Workspace, client = new PublicClient()): Se
         },
       });
       await pipeline(req, limit, createWriteStream(upload, { mode: 0o600 }));
-      return workspace.restore(upload);
+      return await workspace.restore(upload);
     } finally {
       rmSync(upload, { force: true });
     }
@@ -573,14 +581,34 @@ export function createApp(workspace: Workspace, client = new PublicClient()): Se
   const server = createServer((req, res) => {
     commonHeaders(res);
     const { port } = server.address() as { port: number };
-    const refused = refusal(req, port);
+    const supplied = req.headers["x-roundbook-desktop-session"];
+    const expected = desktopCredential === undefined ? undefined : Buffer.from(desktopCredential);
+    const actual = typeof supplied === "string" ? Buffer.from(supplied) : Buffer.alloc(0);
+    const authorized = expected === undefined || (actual.length === expected.length && timingSafeEqual(actual, expected));
+    const refused = refusal(req, port) ?? (authorized ? null : "This desktop session is not authorized.");
     if (refused) {
       send(res, 403, { error: refused });
       return;
     }
     const answer = async () => {
-      if (req.url!.startsWith("/api/")) await router.handle(req, res);
-      else if (req.method === "GET" || req.method === "HEAD") sendStatic(res, UI_DIR, req.url!);
+      const api = req.url!.startsWith("/api/");
+      const transition = desktopCredential !== undefined && req.method === "POST" && new URL(req.url!, "http://local").pathname === "/api/restore";
+      if (api && restoring) throw new AppError(409, "The workspace is being restored. Try again when it finishes.");
+      if (transition) {
+        restoring = true;
+        try {
+          if (activeApi) await new Promise<void>((resolve) => drainWaiters.add(resolve));
+          await searches.settle();
+          await router.handle(req, res);
+        } finally { restoring = false; }
+      } else if (api) {
+        activeApi += 1;
+        try { await router.handle(req, res); }
+        finally {
+          activeApi -= 1;
+          if (!activeApi) { for (const resolve of drainWaiters) resolve(); drainWaiters.clear(); }
+        }
+      } else if (req.method === "GET" || req.method === "HEAD") sendStatic(res, UI_DIR, req.url!);
       else throw new AppError(405, "There is nothing at this address.");
     };
     answer().catch((error: unknown) => {

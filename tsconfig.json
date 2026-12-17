@@ -16,5 +16,5 @@
     "resolveJsonModule": true,
     "skipLibCheck": true
   },
-  "include": ["server", "shared", "ui", "scripts", "tests", "vite.config.ts", "playwright.config.ts"]
+  "include": ["desktop", "server", "shared", "ui", "scripts", "tests", "vite.config.ts", "playwright.config.ts", "playwright.desktop.config.ts"]
 }
