@@ -8,7 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { openProfile } from "../desktop/profile.ts";
 import { createEmptyProfile } from "../desktop/stage.ts";
-import { createApp, drainBeforeRestore, listen, type AppWorkspace } from "../server/app.ts";
+import { createApp, listen, type AppWorkspace } from "../server/app.ts";
 import { PublicClient } from "../server/discovery/client.ts";
 import { recordedWeb, tempHome } from "./support.ts";
 
@@ -16,39 +16,16 @@ const QUESTION = "design-webhook-delivery";
 const saved = (db: DatabaseSync) => (db.prepare("SELECT body FROM answers WHERE question_id = ?").get(QUESTION) as { body: string }).body;
 const answer = (db: DatabaseSync, text: string) => db.prepare("INSERT INTO answers (question_id, body, updated_at) VALUES (?, ?, '2026-12-15')").run(QUESTION, text);
 
-test("restore does not start until an in-flight save has drained", async () => {
-  let release!: () => void;
-  const save = new Promise<void>((resolve) => { release = resolve; });
-  const events: string[] = [];
-  const restored = drainBeforeRestore(
-    () => { events.push("save pending"); return save; },
-    async () => { events.push("searches settled"); },
-    async () => { events.push("restore started"); },
-  );
-  await Promise.resolve();
-  await Promise.resolve();
-  assert.deepEqual(events, ["save pending"]);
-  release();
-  await restored;
-  assert.deepEqual(events, ["save pending", "searches settled", "restore started"]);
-});
-
-test("restore does not start until background searches have settled", async () => {
-  let release!: () => void;
-  const search = new Promise<void>((resolve) => { release = resolve; });
-  const events: string[] = [];
-  const restored = drainBeforeRestore(
-    async () => { events.push("requests drained"); },
-    () => { events.push("search pending"); return search; },
-    async () => { events.push("restore started"); },
-  );
-  await Promise.resolve();
-  await Promise.resolve();
-  assert.deepEqual(events, ["requests drained", "search pending"]);
-  release();
-  await restored;
-  assert.deepEqual(events, ["requests drained", "search pending", "restore started"]);
-});
+function observeRestore(workspace: AppWorkspace, started: () => void): AppWorkspace {
+  return {
+    get profile() { return workspace.profile; },
+    get dir() { started(); return workspace.dir; },
+    get db() { return workspace.db; },
+    info: () => workspace.info(),
+    backup: (name) => workspace.backup(name),
+    restore: (path) => workspace.restore(path),
+  };
+}
 
 test("restore drains other requests, stages the backup and retains the replaced work", async (t) => {
   const home = join(tempHome(t), "desktop");
@@ -144,7 +121,9 @@ test("restore waits for a request already saving before it snapshots the replace
   source.close();
   await createEmptyProfile(home, "target");
   const target = openProfile(home, "target");
-  const server = createApp(target.workspace, undefined, "fixture-session");
+  let saveReleased = false;
+  let restoreStartedEarly = false;
+  const server = createApp(observeRestore(target.workspace, () => { if (!saveReleased) restoreStartedEarly = true; }), undefined, "fixture-session");
   const port = await listen(server, 0);
   t.after(async () => { server.closeAllConnections(); await new Promise<void>((resolve) => server.close(() => resolve())); target.close(); });
   const headers = { "x-roundbook-desktop-session": "fixture-session" };
@@ -158,6 +137,8 @@ test("restore waits for a request already saving before it snapshots the replace
   const restoring = fetch(base + "/api/restore", { method: "POST", headers, body: new Uint8Array(bytes) });
   await restoreArrived;
   assert.equal((await fetch(base + "/api/workspace", { headers })).status, 409);
+  assert.equal(restoreStartedEarly, false);
+  saveReleased = true;
   save.end('"stages":["screen"]}');
   assert.equal(await saved, 200);
   const response = await restoring;
@@ -184,7 +165,9 @@ test("restore waits for a background search before taking its recovery snapshot"
   const requested = new Promise<void>((resolve) => { hit = resolve; });
   const recorded = recordedWeb();
   const client = new PublicClient(async (url, headers) => { hit(); await blocked; return recorded.transport(url, headers); }, 0);
-  const server = createApp(target.workspace, client, "fixture-session");
+  let searchReleased = false;
+  let restoreStartedEarly = false;
+  const server = createApp(observeRestore(target.workspace, () => { if (!searchReleased) restoreStartedEarly = true; }), client, "fixture-session");
   const base = `http://127.0.0.1:${await listen(server, 0)}`;
   t.after(async () => { release(); server.closeAllConnections(); await new Promise<void>((resolve) => server.close(() => resolve())); target.close(); });
   const headers = { "x-roundbook-desktop-session": "fixture-session", "content-type": "application/json" };
@@ -197,6 +180,8 @@ test("restore waits for a background search before taking its recovery snapshot"
   await restoreArrived;
   assert.equal((await fetch(base + "/api/workspace", { headers })).status, 409);
   assert.equal(completed, false);
+  assert.equal(restoreStartedEarly, false);
+  searchReleased = true;
   release();
   const response = await restoring;
   assert.equal(response.status, 200);
