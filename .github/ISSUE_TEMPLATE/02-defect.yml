@@ -1,0 +1,56 @@
+name: Defect report
+description: Report something that does not work as expected in Interview Roundbook.
+title: "[Defect]: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. Reproduce with a disposable profile and invented data if possible.
+        Do not post or attach real résumés, profiles, workspace backups, personal information, or secrets.
+        Submitting this form requests triage; it does not authorize a fix.
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What should happen?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What happened instead? Include any exact error text after removing private details.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Number the steps from the starting screen to the point where the defect appears.
+      placeholder: |
+        1. Open ...
+        2. Choose ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Version and platform
+      description: Give the Roundbook version or commit (or unknown), Mac app or source/browser, OS version, and browser version if relevant.
+      placeholder: "Example: Roundbook 0.2.0, Mac app, macOS 15.7, Apple Silicon"
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Add only a screenshot made with dummy data or a short, redacted log excerpt. Leave blank if it cannot be shared safely.
+  - type: textarea
+    id: impact
+    attributes:
+      label: Impact
+      description: What does this block or risk, how often does it happen, and is there a workaround?
+    validations:
+      required: true
