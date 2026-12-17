@@ -70,7 +70,7 @@ export function researchCategory(item: ResearchItem | SavedResearch, company: st
   const pieces = item.source.interviewDate.split("..");
   const first = dateBounds(pieces[0] ?? "");
   const last = pieces.length === 2 ? dateBounds(pieces[1] ?? "") : first;
-  if (pieces.length > 2 || !first || !last || first[0] > last[1] || last[1] > today) return "Interview date unknown";
+  if (pieces.length > 2 || !first || !last || first[0] > last[1] || last[0] > today) return "Interview date unknown";
   const threshold = cutoff(today, months);
   if (first[0] >= threshold) return "Recent candidate-reported";
   return last[1] < threshold ? "Older candidate-reported" : "Interview date crosses cutoff";

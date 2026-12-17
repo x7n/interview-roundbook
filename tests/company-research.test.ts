@@ -1,4 +1,4 @@
-// Intent: INR-39's approved research import saves only selected items without changing existing preparation.
+// Intent: the approved research plan saves only selected items without changing existing preparation.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
@@ -103,4 +103,32 @@ test("matching prompts share one question while independent sources and dates re
   assert.equal((await app.api<CompanyDetail>("GET", `/api/companies/${company.id}`)).questions.length, 1);
   const tracked = { ...first, source: { ...first.source, url: "https://careers.microsoft.com/?utm_source=newsletter#values" } };
   assert.equal((await app.api<SavedResearch[]>("POST", `/api/companies/${company.id}/research`, { items: [tracked, second] })).length, 2);
+});
+
+test("research holds end after deliberate placement or removing and re-adding a company question", async (t) => {
+  const app = await startApp(t);
+  const company = await app.api<CompanyDetail>("POST", "/api/companies", { name: "Microsoft" });
+  const role = await app.api<CompanyDetail>("POST", `/api/companies/${company.id}/roles`, { name: "Backend Engineer" });
+  const process = role.processes[0]!;
+  const round = process.rounds.find((r) => r.stage === "system-design")!;
+  const [saved] = await app.api<SavedResearch[]>("POST", `/api/companies/${company.id}/research`, { items: [own] });
+  const id = saved!.questionId;
+  await app.api("PUT", `/api/process-rounds/${round.id}/questions/${encodeURIComponent(id)}`);
+  const later = await app.api<CompanyDetail>("POST", `/api/companies/${company.id}/roles`, { name: "Platform Engineer" });
+  const laterProcess = later.processes.find((p) => p.roleIds.includes(later.roles.find((r) => r.name === "Platform Engineer")!.id))!;
+  assert.ok(laterProcess.rounds.some((r) => r.questions.some((q) => q.id === id)));
+  await app.api("DELETE", `/api/process-rounds/${round.id}/questions/${encodeURIComponent(id)}`);
+  const withRound = await app.api<CompanyDetail>("POST", `/api/processes/${process.id}/rounds`, { name: "Architecture discussion", stage: "system-design" });
+  assert.ok(withRound.processes.find((p) => p.id === process.id)!.rounds.find((r) => r.name === "Architecture discussion")!.questions.some((q) => q.id === id));
+
+  const second = await app.api<CompanyDetail>("POST", "/api/companies", { name: "Airbnb" });
+  await app.api("POST", `/api/companies/${second.id}/roles`, { name: "Backend Engineer" });
+  const linked = { ...own, label: own.label, questionId: id };
+  await app.api("POST", `/api/companies/${second.id}/research`, { items: [linked] });
+  await app.api("DELETE", `/api/companies/${second.id}/questions/${encodeURIComponent(id)}`);
+  const readded = await app.api<CompanyDetail>("PUT", `/api/companies/${second.id}/questions/${encodeURIComponent(id)}`);
+  assert.ok(readded.processes.flatMap((p) => p.rounds).some((r) => r.questions.some((q) => q.id === id)));
+  const another = await app.api<CompanyDetail>("POST", `/api/companies/${second.id}/roles`, { name: "Platform Engineer" });
+  const newProcess = another.processes.find((p) => p.roleIds.includes(another.roles.find((r) => r.name === "Platform Engineer")!.id))!;
+  assert.ok(newProcess.rounds.some((r) => r.questions.some((q) => q.id === id)));
 });

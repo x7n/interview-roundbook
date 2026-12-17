@@ -7,7 +7,7 @@ import { Button, Dialog, Field, Select, today, useAction } from "./ui.tsx";
 
 const topics: [Stage, string][] = [["behavioral", "Behavioral"], ["system-design", "System Design"], ["coding", "Coding"]];
 const sites = [
-  ["Web search", ""], ["Hello Interview", "hellointerview.com"], ["PracHub", "prachub.com"],
+  ["Question web search", ""], ["Hello Interview", "hellointerview.com"], ["PracHub", "prachub.com"],
   ["ShowOffer", "showoffer.io"], ["LeetCode", "leetcode.com"],
 ] as const;
 const blankSource = (): ResearchSource => ({ name: "", url: "", checkedOn: today(), interviewDate: "", postDate: "", employer: "", role: "", level: "", stage: "", theme: "" });
@@ -32,6 +32,9 @@ function similarItem(a: ResearchItem, b: ResearchItem): boolean {
   return left.size >= 3 && right.size >= 3 && [...left].filter((word) => right.has(word)).length / Math.max(left.size, right.size) >= 0.7;
 }
 
+const evidenceLabel: Record<EvidenceKind, string> = { "official-value": "Official value", "candidate-report": "Candidate report", lead: "Unverified lead", practice: "Practice", original: "Your question" };
+const permissionLabel: Record<ResearchItem["permission"], string> = { "link-only": "Link only", original: "Your own words", licensed: "Permitted to retain" };
+
 function PreviewLink({ label, url, query }: { label: string; url: string; query?: string }) {
   const [open, setOpen] = useState(false);
   let valid = false;
@@ -45,9 +48,9 @@ function PreviewLink({ label, url, query }: { label: string; url: string; query?
 export function SavedCompanyResearch({ companyId }: { companyId: string }) {
   const saved = useApi<SavedResearch[]>(`/api/companies/${companyId}/research`);
   if (!saved.data?.length) return null;
-  return <section className="stack"><h2>Sourced values and references</h2><ul className="plain">{saved.data.map((item) => <li key={item.id} className="stack">
+  return <section className="stack"><h2>Saved company research</h2><ul className="plain">{saved.data.map((item) => <li key={item.id} className="stack">
     <strong>{item.kind === "reference" ? item.source.name : item.label || "Linked question"}</strong>
-    <span className="muted">{item.evidence} · {item.permission}{item.source.url && ` · checked ${item.source.checkedOn || "date unknown"}`}{item.source.interviewDate && ` · interview ${item.source.interviewDate}`}{item.source.postDate && ` · posted ${item.source.postDate}`}{item.source.role && ` · ${item.source.role}`}{item.source.level && ` · ${item.source.level}`}{item.source.stage && ` · ${item.source.stage}`}{item.source.employer && ` · ${item.source.employer}`}{item.source.theme && ` · theme: ${item.source.theme}`}</span>
+    <span className="muted">{evidenceLabel[item.evidence]} · {permissionLabel[item.permission]}{item.source.url && ` · checked ${item.source.checkedOn || "date unknown"}`}{item.source.interviewDate && ` · interview ${item.source.interviewDate}`}{item.source.postDate && ` · posted ${item.source.postDate}`}{item.source.role && ` · ${item.source.role}`}{item.source.level && ` · ${item.source.level}`}{item.source.stage && ` · ${item.source.stage}`}{item.source.employer && ` · ${item.source.employer}`}{item.source.theme && ` · theme: ${item.source.theme}`}</span>
     {item.note && <p>{item.note}</p>}{item.source.url && <PreviewLink label={`source ${item.source.name}`} url={item.source.url} />}
   </li>)}</ul></section>;
 }
@@ -71,15 +74,18 @@ export function CompanyResearch({ company, onClose, onSaved }: { company: Compan
     if (kind === "question") Object.assign(next, { kind, evidence: "original", permission: "original", stage: "behavioral" });
     setDraft(next);
   };
-  const queryBase = [company.name, values && "core values", ...selectedStages.map((s) => topics.find(([key]) => key === s)![1] + " interview questions"), role].filter(Boolean).join(" ");
+  const questionQuery = [company.name, ...selectedStages.map((s) => topics.find(([key]) => key === s)![1] + " interview questions"), role].filter(Boolean).join(" ");
+  const valuesQuery = [company.name, "official company core values", role].filter(Boolean).join(" ");
   const count = rows.filter((item) => item.selected).length;
-  const groups: { category: string; entries: { item: ResearchItem; index: number }[] }[] = [];
+  const groups: { category: string; clusters: { item: ResearchItem; index: number }[][] }[] = [];
   rows.forEach((item, index) => {
     const outside = item.kind !== "value" && (item.stage ? !selectedStages.includes(item.stage) : selectedStages.length === 0);
     const name = outside ? "Outside selected topics" : researchCategory(item, company.name, role, Number(months), today());
-    const group = groups.find((candidate) => candidate.category === name && sameItem(candidate.entries[0]!.item, item));
-    if (group) group.entries.push({ item, index });
-    else groups.push({ category: name, entries: [{ item, index }] });
+    let group = groups.find((candidate) => candidate.category === name);
+    if (!group) { group = { category: name, clusters: [] }; groups.push(group); }
+    const cluster = group.clusters.find((candidate) => sameItem(candidate[0]!.item, item));
+    if (cluster) cluster.push({ item, index });
+    else group.clusters.push([{ item, index }]);
   });
   const order = ["Official value", "Recent candidate-reported", "Older candidate-reported", "Interview date crosses cutoff", "Interview date unknown", "Other role or level", "Role or level unknown", "Unverified lead", "General practice", "Outside selected topics"];
   groups.sort((a, b) => order.indexOf(a.category) - order.indexOf(b.category));
@@ -93,9 +99,9 @@ export function CompanyResearch({ company, onClose, onSaved }: { company: Compan
       {topics.map(([key, label]) => <label key={key}><input type="checkbox" checked={selectedStages.includes(key)} onChange={(e) => { const checked = e.target.checked; setStages((old) => checked ? [...old, key] : old.filter((s) => s !== key)); if (!checked) setRows((old) => old.map((item) => item.stage === key || (item.kind !== "value" && !item.stage && selectedStages.length === 1) ? { ...item, selected: false } : item)); }} /> {label}</label>)}
     </fieldset>
     <div className="filters"><Field label="Role or level (optional)">{(id) => <input id={id} value={role} onChange={(e) => setRole(e.target.value)} />}</Field><Select label="Recent interview window" value={months} onChange={setMonths} options={[["3", "3 months"], ["6", "6 months"], ["12", "12 months"]]} /></div>
-    <div className="row"><Button disabled={!queryBase || (!values && !selectedStages.length)} onClick={() => setLookup(!lookup)}>Find source links</Button><Button onClick={() => document.getElementById("local-research")?.scrollIntoView()}>Use local sources</Button></div>
-    {lookup && <section className="stack"><h3>Preview searches</h3><p>Searches include only the company, selected topics and any role or level entered above. Search results are leads until checked.</p>{sites.map(([name, domain]) => {
-      const query = [queryBase, domain && `site:${domain}`].filter(Boolean).join(" ");
+    <div className="row"><Button disabled={!values && !selectedStages.length} onClick={() => setLookup(!lookup)}>Find source links</Button><Button onClick={() => document.getElementById("local-research")?.scrollIntoView()}>Use local sources</Button></div>
+    {lookup && <section className="stack"><h3>Preview searches</h3><p>Searches include only the company, selected topics and any role or level entered above. Search results are leads until checked.</p>{values && <PreviewLink label="official values search" url={`https://www.google.com/search?${new URLSearchParams({ q: valuesQuery })}`} query={valuesQuery} />}{selectedStages.length > 0 && sites.map(([name, domain]) => {
+      const query = [questionQuery, domain && `site:${domain}`].filter(Boolean).join(" ");
       return <PreviewLink key={name} label={name} url={`https://www.google.com/search?${new URLSearchParams({ q: query })}`} query={query} />;
     })}</section>}
     <section className="stack" id="local-research"><h3>Add an item to review</h3><p>Use official value labels and your own notes, links to restricted material, or questions you wrote or may retain. Exclude confidential or NDA content, candidate handles and private or token-bearing links.</p>
@@ -111,18 +117,20 @@ export function CompanyResearch({ company, onClose, onSaved }: { company: Compan
     </section>
     <section className="stack"><h3>Choose existing practice</h3><p>Catalog and bank entries are practice, not evidence of an interview at {company.name}.</p><Field label="Find a bank question">{(id) => <input id={id} value={bankFilter} onChange={(e) => setBankFilter(e.target.value)} />}</Field>{candidates.length === 0 && <p>No matching practice questions. Change the selected stages or search to broaden the list.</p>}<ul className="plain">{candidates.map((q) => <li key={q.id}><Button small onClick={() => setRows((old) => [...old, { ...blank(), kind: "question", evidence: "practice", permission: q.origin === "private" ? "original" : "licensed", label: q.prompt, questionId: q.id, stage: q.stages.find((s) => selectedStages.includes(s)) ?? "" }])}>Add to review: {q.prompt}</Button></li>)}</ul></section>
     <section className="stack"><h3>Review before saving</h3><p>Every item starts unchecked. New questions wait under Not in a round yet; restricted items save a link only.</p>{!rows.some((item) => item.kind === "value") && <p>No official values have been added to this review.</p>}{!rows.some((item) => researchCategory(item, company.name, role, Number(months), today()) === "Recent candidate-reported" && (!item.stage || selectedStages.includes(item.stage))) && <p>No matching recent candidate reports are in this review.</p>}
-      {groups.map((group) => <div className="stack" key={group.entries[0]!.index}>
-        <h4>{group.category}{group.entries.length > 1 ? " · grouped duplicates" : ""}</h4>
+      {groups.map((group) => <div className="stack" key={group.category}>
+        <h4>{group.category}</h4>
         {group.category === "Outside selected topics" && <p>Select this topic above to include these items.</p>}
-        {group.entries.length > 1 && <p>These match exactly. Review each evidence link; reposts are not independent reports.</p>}
-        <ul className="plain">{group.entries.map(({ item, index }) => <li key={index} className="stack">
+        {group.clusters.map((cluster) => <div className="stack" key={cluster[0]!.index}>
+        {cluster.length > 1 && <p>Grouped duplicates: these match exactly. Review each evidence link; reposts are not independent reports.</p>}
+        <ul className="plain">{cluster.map(({ item, index }) => <li key={index} className="stack">
           <label><input type="checkbox" disabled={group.category === "Outside selected topics"} checked={item.selected} onChange={(e) => setRows((old) => old.map((row, i) => i === index ? { ...row, selected: e.target.checked } : row))} /> {item.label || item.source.theme || item.source.name}</label>
-          <span className="muted">{item.kind === "reference" ? "Link only" : item.questionId ? "Link existing question" : item.kind === "question" ? "New private question" : "Add sourced value"}{item.source.interviewDate && ` · interview ${item.source.interviewDate}`}{item.source.postDate && ` · posted ${item.source.postDate}`}{item.source.name && ` · ${item.source.name}`}{item.source.role && ` · ${item.source.role}`}{item.source.level && ` · ${item.source.level}`}{item.source.stage && ` · ${item.source.stage}`}{item.kind === "reference" && !item.stage && " · topic not specified"}{item.source.url && item.source.checkedOn && ` · checked ${item.source.checkedOn}`} · {item.permission}</span>
+          <span className="muted">{item.kind === "reference" ? "Link only" : item.questionId ? "Link existing question" : item.kind === "question" ? "New private question" : "Add sourced value"}{item.source.interviewDate && ` · interview ${item.source.interviewDate}`}{item.source.postDate && ` · posted ${item.source.postDate}`}{item.source.name && ` · ${item.source.name}`}{item.source.role && ` · ${item.source.role}`}{item.source.level && ` · ${item.source.level}`}{item.source.stage && ` · ${item.source.stage}`}{item.kind === "reference" && !item.stage && " · topic not specified"}{item.source.url && item.source.checkedOn && ` · checked ${item.source.checkedOn}`} · {permissionLabel[item.permission]}</span>
           {item.note && <p>{item.note}</p>}
           {item.source.url && <span>{item.source.url}</span>}
           {rows.some((other, i) => i !== index && similarItem(item, other)) && <p>Similar wording or themes appear elsewhere. Compare the sources and choose; these were not merged.</p>}
           <Button small onClick={() => setRows((old) => old.filter((_, i) => i !== index))}>Remove from review</Button>
         </li>)}</ul>
+        </div>)}
       </div>)}
       <Button tone="primary" disabled={!count || !!busy} onClick={() => act("import", async () => { await api("POST", `/api/companies/${company.id}/research`, { items: rows }); await onSaved(); onClose(); })}>Import {count} selected</Button><Button onClick={onClose}>Cancel</Button>
     </section>

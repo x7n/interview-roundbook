@@ -186,6 +186,8 @@ export function holdCompanyQuestion(db: DatabaseSync, companyId: string, questio
 }
 
 function place(db: DatabaseSync, roundId: string, questionId: string): void {
+  const companyId = processCompany(db, processRoundRow(db, roundId).process_id);
+  run(db, "UPDATE company_research SET manual_hold = 0 WHERE company_id = ? AND question_id = ?", companyId, questionId);
   const { last } = get<{ last: number }>(db, "SELECT coalesce(max(ord), -1) AS last FROM process_round_questions WHERE process_round_id = ?", roundId)!;
   run(db, "INSERT OR IGNORE INTO process_round_questions (process_round_id, question_id, ord) VALUES (?, ?, ?)", roundId, questionId, last + 1);
 }
@@ -223,6 +225,7 @@ export function removeCompanyQuestion(db: DatabaseSync, companyId: string, quest
          (SELECT r.id FROM process_rounds r JOIN processes p ON p.id = r.process_id WHERE p.company_id = ?)`,
       questionId, companyId,
     );
+    run(db, "UPDATE company_research SET manual_hold = 0 WHERE company_id = ? AND question_id = ?", companyId, questionId);
     run(db, "DELETE FROM company_questions WHERE company_id = ? AND question_id = ?", companyId, questionId);
   });
 }
@@ -267,7 +270,7 @@ export function writeRounds(db: DatabaseSync, processId: string, rounds: NewRoun
   });
 }
 
-/** The usual rounds for a role. Research holds wait for deliberate placement instead of joining a template. */
+/** Usual rounds place eligible company questions; research holds wait for deliberate placement. */
 function suggestedPlan(db: DatabaseSync, companyId: string, role: string): NewRound[] {
   const rounds = templateFor(role).map((round) => ({ ...round, origin: "suggested" as const, questions: [] as string[] }));
   for (const q of autoPlacementQuestions(db, companyId)) rounds.find((round) => q.stages.includes(round.stage))?.questions.push(q.id);
@@ -281,7 +284,7 @@ export function addProcessRound(db: DatabaseSync, processId: string, name: strin
     const { last } = get<{ last: number }>(db, "SELECT coalesce(max(ord), -1) AS last FROM process_rounds WHERE process_id = ?", processId)!;
     const id = newId();
     run(db, "INSERT INTO process_rounds (id, process_id, ord, name, stage, origin) VALUES (?, ?, ?, ?, ?, 'own')", id, processId, last + 1, name, stage);
-    // Research holds stay outside rounds until explicitly placed.
+    // Eligible waiting questions join this round; research holds require deliberate placement.
     for (const q of autoPlacementQuestions(db, companyId)) {
       const placed = get(
         db,

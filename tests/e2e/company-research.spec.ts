@@ -1,4 +1,4 @@
-// Intent: INR-39's approved research workflow stays offline until an explicit search and imports only chosen rows.
+// Intent: the approved research plan stays offline until an explicit search and imports only chosen rows.
 import { expect, test } from "./browser.ts";
 import { recordedWeb, startApp } from "../support.ts";
 import type { CompanyDetail } from "../../shared/types.ts";
@@ -17,7 +17,13 @@ test("a company can be added with research, a query preview and selected-only lo
   await dialog.getByLabel("Role or level (optional)").fill("Backend Engineer");
   await dialog.getByRole("button", { name: "Find source links" }).click();
   await dialog.getByRole("button", { name: "Preview Hello Interview" }).click();
-  await expect(dialog.getByText("Exact query:", { exact: false })).toContainText("Microsoft core values Behavioral interview questions System Design interview questions Backend Engineer site:hellointerview.com");
+  await expect(dialog.getByText("Exact query:", { exact: false })).toContainText("Microsoft Behavioral interview questions System Design interview questions Backend Engineer site:hellointerview.com");
+  await dialog.getByRole("button", { name: "Preview official values search" }).click();
+  await expect(dialog.getByText("Exact query:", { exact: false })).toContainText(["Microsoft official company core values Backend Engineer", "Microsoft Behavioral interview questions System Design interview questions Backend Engineer site:hellointerview.com"]);
+  await dialog.getByLabel("Behavioral", { exact: true }).uncheck();
+  await dialog.getByLabel("System Design", { exact: true }).uncheck();
+  await expect(dialog.getByRole("button", { name: "Preview Hello Interview" })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Preview official values search" })).toBeVisible();
   await dialog.getByLabel("Value label").fill("Respect");
   await dialog.getByLabel("Source name").fill("Microsoft");
   await dialog.getByLabel("Source URL").fill("https://www.microsoft.com/en-us/about/values");
@@ -28,7 +34,8 @@ test("a company can be added with research, a query preview and selected-only lo
   await row.check();
   await dialog.getByRole("button", { name: "Import 1 selected" }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByRole("heading", { name: "Sourced values and references" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Saved company research" })).toBeVisible();
+  await expect(page.getByText("Official value · Your own words", { exact: false })).toBeVisible();
   await expect(page.getByText("Respect", { exact: true })).toBeVisible();
   const companies = await app.api<CompanyDetail[]>("GET", "/api/companies");
   expect(companies).toHaveLength(1);
@@ -64,10 +71,15 @@ test("manual add and cancel stay offline, and a dated matching candidate report 
   await dialog.getByRole("button", { name: "Add to review", exact: true }).click();
   await expect(dialog.getByRole("heading", { name: "Recent candidate-reported" })).toBeVisible();
   const candidate = dialog.getByLabel("Designing a booking service");
-  await candidate.focus();
+  for (let i = 0; i < 100 && !(await candidate.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Tab");
+  await expect(candidate).toBeFocused();
   await page.keyboard.press("Space");
   await expect(candidate).toBeChecked();
-  await dialog.getByRole("button", { name: "Import 1 selected" }).click();
+  const submit = dialog.getByRole("button", { name: "Import 1 selected" });
+  for (let i = 0; i < 100 && !(await submit.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Tab");
+  await expect(submit).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Candidate report · Link only", { exact: false })).toBeVisible();
   await expect(page.getByText("theme: Designing a booking service", { exact: false })).toBeVisible();
   expect(web.requests).toEqual([]);
 });
@@ -84,12 +96,17 @@ test("matching prompts are grouped and topic broadening remains deliberate", asy
     await dialog.getByLabel("Question stage").selectOption("coding");
     await dialog.getByRole("button", { name: "Add to review", exact: true }).click();
   }
-  await expect(dialog.getByRole("heading", { name: "Outside selected topics · grouped duplicates" })).toBeVisible();
+  await dialog.getByLabel("Item type").selectOption("question");
+  await dialog.getByLabel("Question or theme").fill("How do you test a retry queue?");
+  await dialog.getByLabel("Question stage").selectOption("coding");
+  await dialog.getByRole("button", { name: "Add to review", exact: true }).click();
+  await expect(dialog.getByRole("heading", { name: "Outside selected topics", exact: true })).toHaveCount(1);
+  await expect(dialog.getByText("Grouped duplicates:", { exact: false })).toBeVisible();
   const rows = dialog.getByRole("checkbox", { name: /How do you design a notification service/ });
   await expect(rows).toHaveCount(2);
   await expect(rows.first()).toBeDisabled();
   await dialog.getByLabel("Coding", { exact: true }).check();
-  await expect(dialog.getByRole("heading", { name: "General practice · grouped duplicates" })).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "General practice", exact: true })).toHaveCount(1);
   await expect(rows.first()).not.toBeChecked();
   await expect(rows.first()).toBeEnabled();
 });

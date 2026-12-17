@@ -1,4 +1,4 @@
-// Intent: INR-39 requires a specific employer, theme and interview date before a report can be called recent.
+// Intent: the approved research plan requires a specific employer, theme and interview date before a report can be called recent.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { researchCategory, type ResearchItem } from "../shared/research.ts";
@@ -15,6 +15,10 @@ test("candidate reports use the interview date and exact employer, topic and rol
   assert.equal(classify(change({ interviewDate: "2026-05-20", postDate: "2026-12-01" })), "Older candidate-reported");
   assert.equal(classify(change({ interviewDate: "" })), "Interview date unknown");
   assert.equal(classify(change({ interviewDate: "2026-06" })), "Interview date crosses cutoff");
+  assert.equal(classify(change({ interviewDate: "2026-12" })), "Recent candidate-reported");
+  assert.equal(classify(change({ interviewDate: "2026-10..2026-12" })), "Recent candidate-reported");
+  assert.equal(classify(change({ interviewDate: "2026-06..2026-12" })), "Interview date crosses cutoff");
+  assert.equal(classify(change({ interviewDate: "2027-01" })), "Interview date unknown");
   assert.equal(classify(change({ interviewDate: "2026-06-10..2026-06-20" })), "Interview date crosses cutoff");
   assert.equal(classify(change({ interviewDate: "2026-10-01" }), 3), "Recent candidate-reported");
   assert.equal(classify(change({ interviewDate: "2026-08-01" }), 3), "Older candidate-reported");

@@ -149,6 +149,7 @@ Roundbook uses the network only when you ask it to:
 | When you | It contacts | It sends |
 | --- | --- | --- |
 | Search, or add, check or mark an opening | The job pages below, or the address you entered | The page address. Himalayas also receives the role and keywords you typed |
+| Open a company research search or source link | The search provider or source site in your browser | The displayed query (company, selected topics and any role or level), or the source URL; the site also receives ordinary browser metadata |
 | Refresh the question catalog | This repository | The page address |
 | Use the local model | Ollama on this computer | Your résumé and the posting, to this computer only |
 
