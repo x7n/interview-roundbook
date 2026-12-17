@@ -24,12 +24,34 @@ Finder and create an empty profile or choose an existing one. Starting the app d
 Node.js installation or a local model. If macOS refuses to open it, stop; do not disable security
 protections to force it open. The app has no published installer, notarization or automatic update.
 
+The personal app's application menu offers **Check for updates…**, including at the profile chooser.
+**Notify me about new versions** is off by default; when enabled, the app checks public GitHub release metadata
+on launch or foreground at most once per 24 hours. GitHub receives normal connection information. Checks send no
+workspace information or credentials. **Later** suppresses automatic notices for that release; a manual check can
+still show it. **View release** opens the version's GitHub page; downloading and replacing the app remain your choice.
+No app-managed download or installation occurs. A locally installed build without this feature needs one manual
+replacement before it can show notices.
+
 To update manually, finish pending saves and quit. Keep the previous verified app and a compatible backup in a
 private location. Build the newer reviewed source in a clean checkout using the commands above, then replace the app
 in Applications with the new build. Open it and verify your work. The app keeps a compatible snapshot before opening
 a profile with a different release. If recovery is needed, choose a retained snapshot in the profile chooser and
 recover a copy; keep newer generations and use a compatible app to reopen them. Never overwrite later edits with an
-older backup.
+older backup. Backups are unencrypted. Schema and catalog migrations stage and verify a copy before switching the
+active generation under the writer lock; an older app that cannot read the new schema should open a compatible
+snapshot as a copy instead of downgrading the active database.
+
+### Local release checklist
+
+This checklist is preparation only; signing and the first publication require separate approval. Before any future
+release, confirm distribution rights (the public source currently has no code license). Bump the stable package
+version and review the exact commit; tag that commit only when publication is approved. Build the personal arm64 app
+from a clean checkout. For distribution, obtain an approved Developer ID Application signature, enable Hardened
+Runtime, notarize and staple the applicable ticket. Package the personal Apple Silicon DMG as
+`Interview-Roundbook-Personal-<version>-darwin-arm64.dmg`; fixture packages and source archives do not qualify.
+Record release notes, supported macOS requirements, source commit and final asset SHA-256. Verify the quarantined
+download on a clean Mac with Gatekeeper enabled before promoting the complete stable release. Stop if macOS refuses
+it; do not bypass Gatekeeper. A checksum alone does not identify the publisher.
 
 The Mac app and browser workspaces are separate and do not sync. To move a copy, finish browser saves, export a fresh
 backup from Workspace and keep the original privately. Import a copy into a new Mac profile, then verify important
