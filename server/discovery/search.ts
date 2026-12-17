@@ -134,9 +134,14 @@ export function savePosting(db: DatabaseSync, raw: RawPosting, searchId: string 
 
 export class Searches {
   readonly #runs = new Map<string, SearchRun>();
+  readonly #pending = new Set<Promise<void>>();
   readonly #client: PublicClient;
   constructor(client: PublicClient) {
     this.#client = client;
+  }
+
+  async settle(): Promise<void> {
+    await Promise.allSettled(this.#pending);
   }
 
   get(id: string): SearchRun {
@@ -159,9 +164,11 @@ export class Searches {
     };
     this.#runs.set(search.id, search);
     setMeta(db, "last_search", JSON.stringify({ id: search.id, ...query }));
-    void Promise.all(sources.map((source, index) => this.#read(database, search, source, search.sources[index]!))).then(() => {
+    const work = Promise.all(sources.map((source, index) => this.#read(database, search, source, search.sources[index]!))).then(() => {
       search.done = true;
     });
+    this.#pending.add(work);
+    void work.then(() => this.#pending.delete(work), () => this.#pending.delete(work));
     return search;
   }
 

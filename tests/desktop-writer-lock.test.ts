@@ -1,9 +1,11 @@
 // Intent: the approved desktop plan requires one canonical writer across database replacement.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { DatabaseSync } from "node:sqlite";
 import { Workspace } from "../server/workspace.ts";
 import { tempHome } from "./support.ts";
 
@@ -22,8 +24,11 @@ test("the canonical workspace guard survives database close and rejects an alias
   `], { cwd: process.cwd(), env: { ...process.env, TEST_HOME: alias }, encoding: "utf8" });
   assert.throws(() => new Workspace(home, "default"), /already open/);
   const invalid = join(root, "invalid.roundbook-backup");
-  writeFileSync(invalid, "not a backup");
-  assert.throws(() => first.restore(invalid), /not a Roundbook backup/);
+  const old = new DatabaseSync(invalid);
+  old.exec(readFileSync(fileURLToPath(new URL("./fixtures/workspace-v1.sql", import.meta.url)), "utf8"));
+  old.exec("CREATE TABLE design_parts (id TEXT)");
+  old.close();
+  assert.throws(() => first.restore(invalid), /already exists/);
   assert.equal(run().status, 23);
   first.db.close();
   const busy = run();

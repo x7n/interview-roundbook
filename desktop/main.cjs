@@ -58,18 +58,12 @@ async function start(home, selection) {
   };
   isolated.setPermissionCheckHandler((_contents, permission, requestingOrigin) => allowedPermission(permission, requestingOrigin));
   isolated.setPermissionRequestHandler((_contents, permission, callback, details) => callback(allowedPermission(permission, details.requestingUrl)));
-  isolated.webRequest.onHeadersReceived({ urls: [`${origin}/api/*`] }, (details, callback) => {
-    if (details.resourceType === "mainFrame" && details.statusCode >= 400) {
-      dialog.showErrorBox("Roundbook could not open the file", "The requested file could not be opened or exported. Your workspace is unchanged.");
-      callback({ cancel: true });
-    } else callback({});
-  });
   isolated.webRequest.onBeforeSendHeaders({ urls: [`${origin}/*`] }, (details, callback) => {
     callback({ requestHeaders: { ...details.requestHeaders, "X-Roundbook-Desktop-Session": credential } });
   });
   window = new BrowserWindow({
     width: 1280, height: 800, show: false,
-    webPreferences: { session: isolated, sandbox: true, contextIsolation: true, nodeIntegration: false },
+    webPreferences: { session: isolated, sandbox: true, contextIsolation: true, nodeIntegration: false, preload: join(__dirname, "preload.cjs") },
   });
   window.webContents.setWindowOpenHandler(({ url }) => {
     const target = new URL(url);
@@ -93,21 +87,24 @@ async function start(home, selection) {
     if (preparingClose) return;
     preparingClose = true;
     window.setEnabled(false);
-    void window.webContents.executeJavaScript("window.__roundbookPrepareToClose ? window.__roundbookPrepareToClose() : false")
-      .then((saved) => {
-        window.setEnabled(true);
-        preparingClose = false;
-        if (!saved) {
-          dialog.showErrorBox("Roundbook could not save", "Stay in Roundbook and retry saving your work before closing.");
-          return;
-        }
-        readyToClose = true;
-        window.close();
-      }).catch(() => {
-        if (!window.isDestroyed()) window.setEnabled(true);
-        preparingClose = false;
-        dialog.showErrorBox("Roundbook could not save", "The window could not finish saving. Your workspace remains open.");
-      });
+    let timer;
+    const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve(false), 10000); });
+    const save = window.webContents.executeJavaScript("window.__roundbookPrepareToClose ? window.__roundbookPrepareToClose() : false").catch(() => false);
+    void Promise.race([save, timeout]).then((saved) => {
+      clearTimeout(timer);
+      if (window.isDestroyed()) return;
+      window.setEnabled(true);
+      preparingClose = false;
+      if (!saved) {
+        const choice = dialog.showMessageBoxSync(window, {
+          type: "warning", buttons: ["Stay", "Leave"], defaultId: 0, cancelId: 0,
+          message: "Roundbook could not finish saving.", detail: "Stay to retry, or leave and risk losing unsaved work.",
+        });
+        if (choice !== 1) return;
+      }
+      readyToClose = true;
+      window.close();
+    });
   });
   window.webContents.on("will-prevent-unload", (event) => {
     const choice = dialog.showMessageBoxSync(window, {
@@ -115,9 +112,32 @@ async function start(home, selection) {
       message: "Some work has not been saved.", detail: "Stay to finish saving or save your draft. Leaving may discard unsaved work.",
     });
     if (choice === 1) event.preventDefault();
+    else readyToClose = false;
   });
+  const onDownload = (event, url) => {
+    if (event.sender !== window.webContents || typeof url !== "string") return;
+    let target;
+    try { target = new URL(url); } catch { return; }
+    const allowed = target.pathname === "/api/backup" || /^\/api\/(?:versions\/[^/]+\/pdf|files\/[^/]+)$/.test(target.pathname);
+    if (target.origin !== origin || !allowed || target.searchParams.has("view")) return;
+    void (async () => {
+      try {
+        const response = await fetch(url, { headers: { "x-roundbook-desktop-session": credential } });
+        if (!response.ok) {
+          const body = await response.json();
+          throw new Error(typeof body.error === "string" ? body.error : "The file could not be downloaded.");
+        }
+        await response.body?.cancel();
+        if (!window.isDestroyed()) window.webContents.downloadURL(url);
+      } catch (error) { dialog.showErrorBox("Roundbook could not download the file", error.message); }
+    })();
+  };
+  ipcMain.on("fixture:download", onDownload);
+  window.once("closed", () => ipcMain.removeListener("fixture:download", onDownload));
   window.webContents.on("will-navigate", (event, url) => {
-    if (new URL(url).origin !== origin) { event.preventDefault(); external(url); }
+    const target = new URL(url);
+    if (target.origin !== origin) { event.preventDefault(); external(url); }
+    else if (target.pathname.startsWith("/api/")) event.preventDefault();
   });
   window.once("ready-to-show", () => window.show());
   await window.loadURL(origin);
@@ -156,25 +176,43 @@ function showChooser(home) {
     if (typeof profile !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(profile)) throw new Error("Choose a valid profile.");
     const directory = join(home, "profiles", profile, "snapshots");
     if (!existsSync(directory)) return [];
-    return readdirSync(directory).filter((name) => /^before-update-[0-9a-f-]{36}\.roundbook-backup$/.test(name))
+    return readdirSync(directory).filter((name) => name === "original.roundbook-backup" || /^before-(?:update|restore)-[0-9a-f-]{36}\.roundbook-backup$/.test(name))
       .map((name) => ({ name, modified: statSync(join(directory, name)).mtime.toISOString() }))
       .sort((a, b) => b.modified.localeCompare(a.modified));
   });
+  ipcMain.handle("fixture:generations", (event, profile) => {
+    fromChooser(event);
+    if (typeof profile !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(profile)) throw new Error("Choose a valid profile.");
+    const root = join(home, "profiles", profile);
+    const directory = join(root, "generations");
+    if (!existsSync(directory)) return [];
+    let active;
+    try { active = JSON.parse(readFileSync(join(root, "active.json"), "utf8")).generation; } catch { active = undefined; }
+    return readdirSync(directory, { withFileTypes: true }).filter((entry) => entry.isDirectory() && /^[0-9a-f-]{36}$/.test(entry.name) && entry.name !== active)
+      .map((entry) => ({ id: entry.name, path: join(directory, entry.name, "profiles", profile, "roundbook.db") }))
+      .filter((entry) => existsSync(entry.path)).map((entry) => ({ id: entry.id, modified: statSync(entry.path).mtime.toISOString() }));
+  });
   ipcMain.handle("fixture:start", async (event, selection) => {
     fromChooser(event);
-    if (!selection || !["open", "new", "import", "recover"].includes(selection.mode) || typeof selection.profile !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(selection.profile)) {
+    if (!selection || !["open", "new", "import", "recover", "generation"].includes(selection.mode) || typeof selection.profile !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(selection.profile)) {
       throw new Error("Choose a valid profile name and action.");
     }
     if (selection.mode === "import" && !chosenSource) throw new Error("Choose a fixture backup or database first.");
     if (selection.mode === "recover") {
-      if (typeof selection.snapshot !== "string" || !/^before-update-[0-9a-f-]{36}\.roundbook-backup$/.test(selection.snapshot)) throw new Error("Choose a retained snapshot.");
+      if (typeof selection.snapshot !== "string" || (selection.snapshot !== "original.roundbook-backup" && !/^before-(?:update|restore)-[0-9a-f-]{36}\.roundbook-backup$/.test(selection.snapshot))) throw new Error("Choose a retained snapshot.");
       const confirmed = await dialog.showMessageBox(chooser, { type: "warning", buttons: ["Cancel", "Recover a copy"], defaultId: 0, cancelId: 0,
         message: "Open a copy of this older snapshot?", detail: "Newer edits stay in a separate generation and will not appear in the recovered copy." });
       if (confirmed.response !== 1) return;
     }
+    if (selection.mode === "generation") {
+      if (typeof selection.generation !== "string" || !/^[0-9a-f-]{36}$/.test(selection.generation)) throw new Error("Choose saved work.");
+      const confirmed = await dialog.showMessageBox(chooser, { type: "warning", buttons: ["Cancel", "Open saved work"], defaultId: 0, cancelId: 0,
+        message: "Open this saved generation?", detail: "Current work stays in a separate generation and will not appear in the selected copy." });
+      if (confirmed.response !== 1) return;
+    }
     if (helper) throw new Error("A fixture profile is already starting.");
     try {
-      await start(home, { mode: selection.mode, profile: selection.profile, ...(selection.mode === "import" ? { source: chosenSource } : {}), ...(selection.mode === "recover" ? { snapshot: selection.snapshot } : {}) });
+      await start(home, { mode: selection.mode, profile: selection.profile, ...(selection.mode === "import" ? { source: chosenSource } : {}), ...(selection.mode === "recover" ? { snapshot: selection.snapshot } : {}), ...(selection.mode === "generation" ? { generation: selection.generation } : {}) });
     } catch (error) {
       if (helper) {
         const child = helper;

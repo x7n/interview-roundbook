@@ -1,58 +1,31 @@
 import { randomUUID } from "node:crypto";
-import { chmodSync, closeSync, copyFileSync, fsyncSync, mkdirSync, openSync, renameSync, writeFileSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
-import { Workspace } from "../server/workspace.ts";
 import { lockWorkspace } from "../server/writer-lock.ts";
-import { assertPreserved } from "./preserved.ts";
-import { activeGeneration, profileDirectory } from "./profile.ts";
+import { activateGeneration, preflightSpace, stageGeneration, syncGeneration } from "./generation.ts";
+import { optionalActiveGeneration, profileDirectory } from "./profile.ts";
 import { RELEASE } from "./release.ts";
-import { snapshotSource } from "./snapshot.ts";
-import { checkStagedApp, syncPath } from "./update.ts";
+import { checkStagedApp } from "./update.ts";
 
 /** Opens a copy of an older snapshot while leaving the newer generation intact. */
-export async function recoverProfile(home: string, profile: string, snapshotName: string): Promise<{ generation: string; preserved: string }> {
-  if (!/^before-update-[0-9a-f-]{36}\.roundbook-backup$/.test(snapshotName)) throw new Error("Choose a retained update snapshot.");
+export async function recoverProfile(home: string, profile: string, snapshotName: string): Promise<{ generation: string; preserved?: string }> {
+  if (snapshotName !== "original.roundbook-backup" && !/^before-(?:update|restore)-[0-9a-f-]{36}\.roundbook-backup$/.test(snapshotName)) throw new Error("Choose a retained snapshot.");
   const profileDir = profileDirectory(home, profile);
   const guard = lockWorkspace(profileDir, profile);
+  const id = randomUUID();
+  const generation = join(profileDir, "generations", id);
+  let activated = false;
   try {
-    const active = activeGeneration(profileDir, profile);
-    const id = randomUUID();
-    const snapshots = join(profileDir, "snapshots");
-    const selected = join(snapshots, snapshotName);
-    const recoveryCopy = join(snapshots, `recovery-${id}.roundbook-backup`);
-    snapshotSource(selected, recoveryCopy);
-    syncPath(snapshots);
-    const generations = join(profileDir, "generations");
-    const generation = join(generations, id);
-    const stageDir = join(generation, "profiles", profile);
-    mkdirSync(stageDir, { recursive: true, mode: 0o700 });
-    const stageDb = join(stageDir, "roundbook.db");
-    copyFileSync(recoveryCopy, stageDb);
-    chmodSync(stageDb, 0o600);
-    const before = new DatabaseSync(recoveryCopy, { readOnly: true });
-    let workspace: Workspace | undefined;
-    try {
-      workspace = new Workspace(generation, profile);
-      assertPreserved(before, workspace.db);
-      await checkStagedApp(workspace);
-    } finally {
-      workspace?.close();
-      before.close();
-    }
-    syncPath(stageDb);
-    syncPath(stageDir);
-    syncPath(join(generation, "profiles"));
-    syncPath(generation);
-    syncPath(generations);
-    const pending = join(profileDir, `.active-${id}.pending`);
-    const fd = openSync(pending, "wx", 0o600);
-    try {
-      writeFileSync(fd, JSON.stringify({ generation: id, release: RELEASE, preservedGeneration: active.id, recoveredFrom: snapshotName }) + "\n");
-      fsyncSync(fd);
-    } finally { closeSync(fd); }
-    renameSync(pending, join(profileDir, "active.json"));
-    syncPath(profileDir);
-    return { generation: id, preserved: active.id };
+    const preserved = optionalActiveGeneration(profileDir, profile);
+    const selected = join(profileDir, "snapshots", snapshotName);
+    preflightSpace(profileDir, [selected]);
+    const workspace = stageGeneration(profileDir, profile, id, selected);
+    try { await checkStagedApp(workspace); } finally { workspace.close(); }
+    syncGeneration(profileDir, profile, id);
+    activateGeneration(profileDir, { generation: id, release: RELEASE, ...(preserved && { preservedGeneration: preserved }), recoveredFrom: snapshotName }, () => { activated = true; });
+    return { generation: id, ...(preserved && { preserved }) };
+  } catch (error) {
+    if (!activated) rmSync(generation, { recursive: true, force: true });
+    throw error;
   } finally { guard.close(); }
 }

@@ -1,16 +1,20 @@
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import { chmodSync, closeSync, existsSync, fsyncSync, openSync, readSync, rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { APPLICATION_ID, SCHEMA_VERSION } from "../server/db.ts";
+import { columns, rowDigest, tables } from "./rows.ts";
 
-const quote = (identifier: string) => `"${identifier.replaceAll('"', '""')}"`;
-
-function header(path: string): void {
+function header(path: string, allowWal = true): void {
   const fd = openSync(path, "r");
   try {
-    const bytes = Buffer.alloc(16);
-    if (readSync(fd, bytes, 0, 16, 0) !== 16 || bytes.toString("latin1") !== "SQLite format 3\0") {
+    const bytes = Buffer.alloc(20);
+    if (readSync(fd, bytes, 0, 20, 0) !== 20 || bytes.subarray(0, 16).toString("latin1") !== "SQLite format 3\0") {
       throw new Error("The source is not a SQLite workspace.");
+    }
+    if (!allowWal && (bytes[18] === 2 || bytes[19] === 2)) {
+      throw new Error("The source uses SQLite WAL mode. Close the old application and use a fresh export.");
     }
   } finally {
     closeSync(fd);
@@ -37,40 +41,33 @@ export function verifyWorkspace(db: DatabaseSync): number {
 }
 
 function fingerprints(db: DatabaseSync): Map<string, string> {
-  const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all() as { name: string }[];
   const result = new Map<string, string>();
-  for (const { name } of tables) {
-    const columns = db.prepare(`PRAGMA table_info(${quote(name)})`).all() as { name: string }[];
-    const sql = `SELECT * FROM ${quote(name)} ORDER BY ${columns.map(({ name: column }) => quote(column)).join(", ")}`;
-    const statement = db.prepare(sql);
-    statement.setReadBigInts(true);
-    const digest = createHash("sha256");
-    for (const row of statement.iterate()) {
-      for (const column of columns) {
-        const value = row[column.name];
-        const type = value === null ? "null" : value instanceof Uint8Array ? "blob" : typeof value;
-        const bytes = value instanceof Uint8Array ? Buffer.from(value) : Buffer.from(String(value));
-        digest.update(`${type}:${bytes.length}:`);
-        digest.update(bytes);
-      }
-      digest.update("\n");
-    }
-    result.set(name, digest.digest("hex"));
-  }
+  for (const name of tables(db)) result.set(name, rowDigest(db, name, columns(db, name)));
   return result;
 }
 
-/** Makes a verified, original-schema snapshot while a read-only exclusive lock protects the source. */
-export function snapshotSource(source: string, destination: string): { schema: number } {
-  for (const suffix of ["-journal", "-wal", "-shm"]) {
+export function snapshotSource(source: string, destination: string, options: { appOwned?: boolean } = {}): { schema: number } {
+  const helper = fileURLToPath(new URL("./sqlite-reservation-bin", import.meta.url));
+  const worker = fileURLToPath(new URL("./snapshot-worker.ts", import.meta.url));
+  const result = spawnSync(helper, [source, process.execPath, worker, source, destination, options.appOwned ? "owned" : "external"], {
+    encoding: "utf8", env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", NODE_NO_WARNINGS: "1" }, maxBuffer: 1024 * 1024,
+  });
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error(result.stderr.trim() || "The snapshot worker failed.");
+  return JSON.parse(result.stdout) as { schema: number };
+}
+
+/** The helper reserves SQLite's writer byte while this read-only connection verifies and copies the source. */
+export function copyReservedSource(source: string, destination: string, options: { appOwned?: boolean } = {}): { schema: number } {
+  if (!options.appOwned) for (const suffix of ["-journal", "-wal", "-shm"]) {
     if (existsSync(source + suffix)) throw new Error("The source has SQLite journal files. Close the old application and use a fresh export.");
   }
-  header(source);
+  header(source, options.appOwned === true);
   const db = new DatabaseSync(source, { readOnly: true });
   let created = false;
   try {
     db.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;");
-    for (const suffix of ["-journal", "-wal", "-shm"]) {
+    if (!options.appOwned) for (const suffix of ["-journal", "-wal", "-shm"]) {
       if (existsSync(source + suffix)) throw new Error("The source has SQLite journal files. Close the old application and use a fresh export.");
     }
     const schema = verifyWorkspace(db);

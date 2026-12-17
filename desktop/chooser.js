@@ -19,12 +19,12 @@ async function loadProfiles() {
   }
   destination();
 }
-async function start(mode, profile, snapshot) {
+async function start(mode, profile, snapshot, generation) {
   if (busy) return;
   busy = true;
   $("error").textContent = "";
   try {
-    await api.start({ mode, profile, snapshot });
+    await api.start({ mode, profile, snapshot, generation });
   } catch (error) {
     $("error").textContent = error.message;
   } finally { busy = false; }
@@ -33,15 +33,24 @@ $("open").addEventListener("click", () => start("open", $("existing").value));
 $("existing").addEventListener("change", async () => {
   $("snapshot").replaceChildren(new Option("Choose an older snapshot", ""));
   $("recover").disabled = true;
+  $("generation").replaceChildren(new Option("Choose saved work", ""));
+  $("switch").disabled = true;
   if (!$("existing").value) return;
   try {
     for (const snapshot of await api.snapshots($("existing").value)) {
-      $("snapshot").append(new Option(new Date(snapshot.modified).toLocaleString(), snapshot.name));
+      const kind = snapshot.name === "original.roundbook-backup" ? "Original import" : snapshot.name.startsWith("before-update-") ? "Before update" : "Before restore";
+      const id = snapshot.name.match(/[0-9a-f]{8}-/)?.[0].slice(0, 8);
+      $("snapshot").append(new Option(`${kind} · ${new Date(snapshot.modified).toLocaleString()}${id ? ` · ${id}` : ""}`, snapshot.name));
+    }
+    for (const generation of await api.generations($("existing").value)) {
+      $("generation").append(new Option(`Saved work · ${new Date(generation.modified).toLocaleString()} · ${generation.id.slice(0, 8)}`, generation.id));
     }
   } catch (error) { $("error").textContent = error.message; }
 });
 $("snapshot").addEventListener("change", () => { $("recover").disabled = !$("snapshot").value; });
 $("recover").addEventListener("click", () => start("recover", $("existing").value, $("snapshot").value));
+$("generation").addEventListener("change", () => { $("switch").disabled = !$("generation").value; });
+$("switch").addEventListener("click", () => start("generation", $("existing").value, undefined, $("generation").value));
 $("name").addEventListener("input", destination);
 $("new").addEventListener("click", () => start("new", $("name").value || "default"));
 $("import").addEventListener("click", () => start("import", $("name").value || "default"));
