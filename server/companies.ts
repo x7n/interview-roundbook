@@ -60,10 +60,6 @@ export function listCompanies(db: DatabaseSync): CompanySummary[] {
   ).map(({ culture, ...row }) => ({ ...row, hasCulture: culture !== "", roles: (roles.get(row.id) ?? []).map((r) => r.name) }));
 }
 
-function nameTaken(db: DatabaseSync, name: string, except = ""): boolean {
-  return !!get(db, "SELECT 1 FROM companies WHERE name = ? AND id != ?", name, except);
-}
-
 export function matchingCompanies(db: DatabaseSync, name: string): { id: string; name: string }[] {
   const key = companyNameKey(name);
   return all<{ id: string; name: string }>(db, "SELECT id, name FROM companies").filter((company) => companyNameKey(company.name) === key);
@@ -83,7 +79,7 @@ export function updateCompany(db: DatabaseSync, id: string, change: { name?: str
     companyRow(db, id);
     if (change.name !== undefined) {
       required(change.name, "company name");
-      if (nameTaken(db, change.name, id)) throw new AppError(409, `${change.name} is already in your companies.`);
+      if (matchingCompanies(db, change.name).some((company) => company.id !== id)) throw new AppError(409, `${change.name} is already in your companies.`);
       run(db, "UPDATE companies SET name = ? WHERE id = ?", change.name, id);
     }
     if (change.culture !== undefined) run(db, "UPDATE companies SET culture = ? WHERE id = ?", change.culture, id);

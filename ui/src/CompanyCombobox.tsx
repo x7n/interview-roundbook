@@ -43,7 +43,10 @@ export function CompanyCombobox({ id: inputId, value, onChange, onChoose, saved,
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
           event.preventDefault(); setOpen(true);
           setActive((index) => choices.length ? (event.key === "ArrowDown" ? Math.min(index + 1, choices.length - 1) : index <= 0 ? choices.length - 1 : index - 1) : -1);
-        } else if (event.key === "Escape" || event.key === "Tab") { tabbing.current = event.key === "Tab"; setOpen(false); setActive(-1); }
+        } else if (event.key === "Escape" || event.key === "Tab") {
+          if (event.key === "Escape" && open && choices.length > 0) event.preventDefault();
+          tabbing.current = event.key === "Tab"; setOpen(false); setActive(-1);
+        }
         else if (event.key === "Enter") {
           if (open && active >= 0 && choices[active]) { event.preventDefault(); choose(choices[active]!); }
           else if (offerEmpty) {

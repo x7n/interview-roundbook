@@ -4,12 +4,14 @@ import { companyName, companyNameKey } from "../../shared/company-name.ts";
 import { api, useApi } from "./api.ts";
 import { CompanyCombobox } from "./CompanyCombobox.tsx";
 
+// A choice without an ID is created only when it is saved.
 export interface Picked { id?: string; name: string }
 export { companyName };
 export const nameKey = companyNameKey;
 const sameName = (a: string, b: string) => nameKey(a) === nameKey(b);
 
-export function CompanyPicker({ value, onChange, label = "Companies", locked = [], disabled }: { value: Picked[]; onChange: (value: Picked[]) => void; label?: string; disabled?: boolean; locked?: string[] }) {
+// The input offers up to five saved companies before typing; new names remain drafts.
+export function CompanyPicker({ value, onChange, label = "Companies", locked = [], disabled }: { value: Picked[]; onChange: (value: Picked[]) => void; label?: string; /** Freeze choices during a save. */ disabled?: boolean; /** Already-linked IDs cannot be removed here. */ locked?: string[] }) {
   const companies = useApi<CompanySummary[]>("/api/companies");
   const [text, setText] = useState("");
   const id = useId();
@@ -26,7 +28,7 @@ export function CompanyPicker({ value, onChange, label = "Companies", locked = [
   return <fieldset className="picker" disabled={disabled}>
     <legend>{label}</legend>
     <label htmlFor={id} className="sr">Find a company</label>
-    <CompanyCombobox id={id} value={text} onChange={setText} saved={companies.data ?? []} offerEmpty disabled={disabled} onChoose={(company) => { toggle(company); setText(""); }} />
+    <CompanyCombobox id={id} value={text} onChange={setText} saved={companies.data ?? []} offerEmpty disabled={disabled} onChoose={(company) => { if (!isChosen(company)) toggle(company); setText(""); }} />
     {value.length > 0 && <div className="picker-options" aria-label="Chosen companies">
       {value.map((c) => {
         const ambiguous = c.id && (companies.data ?? []).filter((item) => sameName(item.name, c.name)).length > 1;
@@ -39,6 +41,7 @@ export function CompanyPicker({ value, onChange, label = "Companies", locked = [
   </fieldset>;
 }
 
+// Create staged names only on save and return IDs for linking.
 export async function resolvePicked(value: Picked[]): Promise<string[]> {
   const ids: string[] = [];
   for (const c of value) {
@@ -47,6 +50,7 @@ export async function resolvePicked(value: Picked[]): Promise<string[]> {
       ids.push((await api<{ id: string }>("POST", "/api/companies", { name: companyName(c.name) })).id);
     } catch (error) {
       if ((error as { status?: number }).status !== 409) throw error;
+      // A concurrent create may have claimed this name; reuse it only if unambiguous.
       const matches = (await api<CompanySummary[]>("GET", "/api/companies")).filter((x) => sameName(x.name, c.name));
       window.dispatchEvent(new Event("company-list-stale"));
       if (matches.length > 1) throw new Error(`More than one saved company matches ${c.name}. Remove the staged name and choose the saved company explicitly.`);
