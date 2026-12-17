@@ -6,9 +6,10 @@ written answers and architecture diagrams.
 
 Your work is kept in one private folder on your computer. There is no account and no hosted service.
 
-## Start
+## Install and run (supported path)
 
-You need [Node.js](https://nodejs.org) 24.2 or later.
+The supported way to use Roundbook is to run it from its source checkout. You need Git, [Node.js](https://nodejs.org)
+24.2 or later (which includes npm), and a browser. No system-wide install or administrator access is needed.
 
 ```shell
 git clone https://github.com/x7n/interview-roundbook.git
@@ -17,8 +18,9 @@ npm ci
 npm start
 ```
 
-Roundbook opens in your browser at `http://127.0.0.1:4317`. Keep the terminal open while you use it, and press
-Control-C to stop. `npm start -- --help` lists the options.
+On first launch, Roundbook opens in your browser at `http://127.0.0.1:4317` with an empty personal workspace; it does
+not add sample jobs. Keep the terminal open while you use it, and press Control-C to stop. `npm start -- --help` lists
+the options. Your workspace is stored separately from the checkout; see [What is private and what is public](#what-is-private-and-what-is-public).
 
 To update, run `git pull` and `npm ci`, then start it again.
 
@@ -206,7 +208,8 @@ The installed fixture app bundles the helper and does not require a compiler. Di
 permission to reserve SQLite's writer lock but does not write to the source. Use a fresh export for a read-only source
 or one in WAL mode.
 
-The desktop pilot is unfinished and is not a release. It creates a separate fixture-only directory on first launch.
+The Apple Silicon desktop pilot is fixture-only and unfinished, not a supported installation path or a release. There
+is no signed, notarized or published desktop installer. It creates a separate fixture-only directory on first launch.
 To use another disposable fixture directory, add a `.roundbook-desktop-fixture` file containing exactly
 `roundbook-fixture-only` followed by a newline, and set `ROUNDBOOK_DESKTOP_FIXTURE_HOME` to that directory's absolute
 path before starting the packaged app. Do not use a personal workspace as a fixture.
