@@ -1,7 +1,7 @@
 // Intent: INR-47 requires an owner-only personal app root that cannot alias protected workspaces.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createRequire } from "node:module";
 import { test } from "node:test";
@@ -53,7 +53,7 @@ test("Electron data cannot be redirected outside the personal root", (t) => {
   const data = join(home, "electron-data");
   symlinkSync(parent, data);
   assert.throws(() => personalElectronData(home), /owner-only/);
-  rmSync(data);
+  unlinkSync(data);
   assert.equal(personalElectronData(home), data);
   assert.equal(statSync(data).mode & 0o777, 0o700);
 });
