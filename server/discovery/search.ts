@@ -181,8 +181,9 @@ export class Searches {
           run(db, "UPDATE postings SET availability = 'unverified' WHERE source = ? AND availability = 'open'", source.id);
         } else if (source.state === "done" && source.maintenance) {
           const listed = new Set(source.maintenance);
-          for (const saved of all<{ id: string; external_id: string }>(db, "SELECT id, external_id FROM postings WHERE source = ? AND availability != 'closed' AND external_id IS NOT NULL", source.id)) {
-            if (!listed.has(saved.external_id)) run(db, "UPDATE postings SET availability = 'closed', last_checked_at = ? WHERE id = ?", source.checkedAt, saved.id);
+          for (const saved of all<{ id: string; external_id: string; availability: Availability }>(db, "SELECT id, external_id, availability FROM postings WHERE source = ? AND external_id IS NOT NULL", source.id)) {
+            if (listed.has(saved.external_id)) run(db, "UPDATE postings SET availability = 'open', last_checked_at = ? WHERE id = ?", source.checkedAt, saved.id);
+            else if (saved.availability !== "closed") run(db, "UPDATE postings SET availability = 'closed', last_checked_at = ? WHERE id = ?", source.checkedAt, saved.id);
           }
         }
       }

@@ -176,6 +176,9 @@ test("a fresh complete employer board closes only its saved missing openings", a
   assert.equal((await app.api<any>("GET", `/api/postings/${second.id}`)).availability, "open");
   assert.deepEqual(await app.api<any>("GET", `/api/positions/${unrelated.id}`), before);
   assert.equal((await app.api<any[]>("GET", "/api/postings")).length, 3);
+  web.set(stripe, { status: 200, contentType: "application/json", body: JSON.stringify({ jobs: [greenhouseJob, greenhouseOther] }) });
+  await app.api("POST", "/api/search/preview", { ...request, fresh: true });
+  assert.equal((await app.api<any>("GET", `/api/postings/${first.id}`)).availability, "open");
 });
 
 test("a failed employer-board search marks its saved openings unverified without closing them", async (t) => {
@@ -189,4 +192,11 @@ test("a failed employer-board search marks its saved openings unverified without
   assert.equal(failed.sources[0].state, "failed");
   assert.equal((await app.api<any>("GET", `/api/postings/${saved.id}`)).availability, "unverified");
   assert.equal((await app.api<any[]>("GET", "/api/postings")).length, 1);
+  web.set(stripe, { status: 200, contentType: "application/json", body: JSON.stringify({ jobs: [greenhouseJob] }) });
+  await app.api("POST", "/api/search/preview", request);
+  assert.equal((await app.api<any>("GET", `/api/postings/${saved.id}`)).availability, "unverified");
+  const recovered = await app.api<any>("POST", "/api/search/preview", { ...request, fresh: true });
+  const reopened = await app.api<any>("GET", `/api/postings/${saved.id}`);
+  assert.equal(reopened.availability, "open");
+  assert.equal(reopened.lastCheckedAt, recovered.sources[0].checkedAt);
 });

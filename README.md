@@ -164,7 +164,7 @@ site's `robots.txt`. It never signs in or applies. A company search checks that 
 - Employers' own careers pages on Greenhouse, Lever and Ashby. Thirty employers are included, and you can add
   others by their careers address under Sources.
 
-The company list starts once from enabled employer boards. Add or remove entries without deleting saved companies, goals or applications; entries without a connected board are manual only. Each preview names its source, original link and last successful check. Save for later keeps a selected opening; Mark Interested creates a job in Applications without applying. An opening that its employer confirmed closed is marked closed. One that could not be checked is marked unverified.
+The company list starts once from enabled employer boards. Add or remove entries without deleting saved companies, goals or applications; entries without a connected board are manual only. Each preview names its source, original link and last successful check. Save for later keeps a selected opening; Mark Interested creates a job in Applications without applying. A saved opening is marked closed when its employer confirms expiry or a fresh, complete employer board no longer lists it. A failed board read marks its open saved openings unverified; a fresh listing marks them open again.
 
 No search covers every job. For anything else, paste the posting.
 
