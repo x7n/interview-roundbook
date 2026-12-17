@@ -213,6 +213,14 @@ or one in WAL mode.
 
 The Apple Silicon desktop pilot is fixture-only and unfinished, not a supported installation path or a release. There
 is no signed, notarized or published desktop installer. It creates a separate fixture-only directory on first launch.
+The development lockfile has high-severity advisories in the Forge native rebuild and DMG-maker dependency chains.
+These tools run during packaging; the production dependency audit is clean. The supplied dirty development-bundle
+inventory did not contain the five audited package names, but it is not a final app artifact and does not establish
+what a future package contains. Until a supported upstream dependency chain clears the advisories, build only from
+trusted source and lockfile inputs, review changes before running install or packaging commands, and do not use
+untrusted archives or project sources in the build environment. This is build-tool exposure, not evidence of a runtime
+vulnerability in the fixture app; final-artifact reachability remains unverified.
+
 To use another disposable fixture directory, add a `.roundbook-desktop-fixture` file containing exactly
 `roundbook-fixture-only` followed by a newline, and set `ROUNDBOOK_DESKTOP_FIXTURE_HOME` to that directory's absolute
 path before starting the packaged app. Do not use a personal workspace as a fixture.
