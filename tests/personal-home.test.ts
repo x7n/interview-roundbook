@@ -35,7 +35,7 @@ test("personal root refuses aliases, protected overlaps and unsafe existing dire
   assert.throws(() => personalHome(parent, { bundlePath: parent, env: {} }), /overlaps/);
   const home = join(parent, PERSONAL_FLAVOR.directory);
   mkdirSync(home, { mode: 0o700 });
-  assert.throws(() => openPersonal(parent));
+  assert.throws(() => openPersonal(parent), /personal workspace marker is missing/);
   writeFileSync(join(home, PERSONAL_FLAVOR.marker), "roundbook-personal-v1\n", { mode: 0o600 });
   chmodSync(home, 0o755);
   assert.throws(() => openPersonal(parent), /owner-only/);

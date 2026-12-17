@@ -3,7 +3,16 @@ const api = window.roundbookFixture;
 let selected = false;
 let busy = false;
 let home = "";
-let personal = false;
+const personal = api.personal;
+if (!personal) {
+  document.title = "Choose a fixture profile";
+  $("heading").textContent = "Choose a fixture profile";
+  $("intro").textContent = "This unfinished pilot is for disposable fixtures only. Do not import personal work.";
+  $("existing-label").textContent = "Existing fixture profiles";
+  $("new").textContent = "Create empty fixture";
+  $("choose").textContent = "Choose fixture backup or database";
+  $("source").textContent = "No fixture selected.";
+}
 function destination() {
   $("destination").textContent = `Desktop ${personal ? "" : "fixture "}profile: ${home}/profiles/${$("name").value || "default"}`;
 }
@@ -12,16 +21,6 @@ async function loadProfiles() {
   const result = await api.profiles();
   const { profiles } = result;
   home = result.home;
-  personal = result.flavor === "personal";
-  if (personal) {
-    document.title = "Choose a profile";
-    $("heading").textContent = "Choose a profile";
-    $("intro").textContent = "This app keeps its profiles separate from browser workspaces.";
-    $("existing-label").textContent = "Existing profiles";
-    $("new").textContent = "Create empty profile";
-    $("choose").textContent = "Choose backup or database";
-    $("source").textContent = "No backup selected.";
-  }
   for (const profile of profiles) {
     const option = document.createElement("option");
     option.value = profile.name;

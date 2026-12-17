@@ -32,12 +32,12 @@ function rejectAcl(path) {
   catch { throw new Error("The personal workspace must not have an access control list, and its permissions must be verifiable."); }
 }
 
-function privateDirectory(path) {
+function privateDirectory(path, checkAcl = true) {
   const info = lstatSync(path);
   if (!info.isDirectory() || info.isSymbolicLink() || realpathSync(path) !== path || info.uid !== process.getuid() || (info.mode & 0o077) !== 0) {
     throw new Error("The personal workspace must be an owner-only directory without aliases.");
   }
-  rejectAcl(path);
+  if (checkAcl) rejectAcl(path);
 }
 
 function personalHome(appData, { bundlePath, env = process.env }) {
@@ -56,13 +56,19 @@ function personalHome(appData, { bundlePath, env = process.env }) {
   let created = false;
   try { mkdirSync(home, { mode: 0o700 }); created = true; }
   catch (error) { if (error.code !== "EEXIST") throw error; }
-  privateDirectory(home);
   const marker = join(home, PERSONAL_FLAVOR.marker);
   if (created) {
+    privateDirectory(home, false);
     const fd = openSync(marker, "wx", 0o600);
     try { writeFileSync(fd, "roundbook-personal-v1\n"); } finally { closeSync(fd); }
   }
-  const markerInfo = lstatSync(marker);
+  privateDirectory(home);
+  let markerInfo;
+  try { markerInfo = lstatSync(marker); }
+  catch (error) {
+    if (error.code === "ENOENT") throw new Error("The personal workspace marker is missing. This folder cannot be opened safely.");
+    throw error;
+  }
   if (!markerInfo.isFile() || markerInfo.isSymbolicLink() || markerInfo.uid !== process.getuid() || (markerInfo.mode & 0o077) !== 0 || readFileSync(marker, "utf8") !== "roundbook-personal-v1\n") {
     throw new Error("The personal workspace marker is invalid.");
   }

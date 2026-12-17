@@ -150,7 +150,7 @@ async function start(home, selection) {
 function showChooser(home) {
   chooser = new BrowserWindow({
     width: 740, height: 760,
-    webPreferences: { preload: join(__dirname, "chooser-preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false },
+    webPreferences: { preload: join(__dirname, "chooser-preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false, additionalArguments: personal ? ["--roundbook-personal"] : [] },
   });
   chooser.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   chooser.webContents.on("will-navigate", (event) => event.preventDefault());
@@ -163,7 +163,7 @@ function showChooser(home) {
     const profiles = existsSync(root) ? readdirSync(root, { withFileTypes: true })
       .filter((entry) => entry.isDirectory() && /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(entry.name))
       .map((entry) => ({ name: entry.name, active: existsSync(join(root, entry.name, "active.json")) })) : [];
-    return { home, profiles, flavor: personal ? "personal" : "fixture" };
+    return { home, profiles };
   });
   ipcMain.handle("fixture:choose-source", async (event) => {
     fromChooser(event);
