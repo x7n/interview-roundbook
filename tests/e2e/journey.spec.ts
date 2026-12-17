@@ -3,7 +3,7 @@
 // practice by round. The board shows which step is next.
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
-import { RESUME, startApp, useBoards } from "../support.ts";
+import { RESUME, saveManual, startApp, useBoards } from "../support.ts";
 import { expect, row, test } from "./browser.ts";
 
 const step = (page: Page, name: string) => page.getByRole("link", { name: new RegExp(`^\\d · ${name}`) });
@@ -75,7 +75,7 @@ test("one opening goes from a general résumé to a practiced round", async ({ p
 test("the board filters by company and role and lists every interview process", async ({ page, t }) => {
   const app = await startApp(t);
   const add = async (company: string, title: string) => {
-    const { id } = await app.api("POST", "/api/postings/paste", { company, title, location: "Remote", description: "", url: "" });
+    const { id } = await saveManual(app, { company, title, location: "Remote", description: "", url: "" });
     await app.api("POST", "/api/postings/triage", { ids: [id], triage: "interested" });
   };
   await add("Alder Labs", "Backend Engineer");

@@ -132,7 +132,7 @@ export function savePosting(db: DatabaseSync, raw: RawPosting, searchId: string 
   return id;
 }
 
-export async function previewSearch(db: DatabaseSync, client: PublicClient, query: SearchQuery, sourceIds: string[], roles: string[], sourceRoles: Record<string, string[]>) {
+export async function previewSearch(db: DatabaseSync, client: PublicClient, query: SearchQuery, sourceIds: string[], roles: string[], sourceRoles: Record<string, string[]>, fresh = false) {
   if (sourceIds.length === 0 || new Set(sourceIds).size !== sourceIds.length) {
     throw new AppError(400, "Choose at least one source without duplicates.");
   }
@@ -145,11 +145,13 @@ export async function previewSearch(db: DatabaseSync, client: PublicClient, quer
   }
   const results = await Promise.all(selected.map(async (source) => {
     try {
-      const result = await readSource(client, source, query, true);
+      let checkedAt = Infinity;
+      let cached = false;
+      const result = await readSource(client, source, query, fresh, (at, reused) => { checkedAt = Math.min(checkedAt, at); cached ||= reused; });
       const selectedRoles = sourceRoles[source.id] ?? roles;
       return {
         id: source.id, name: source.name, state: "done" as const, message: "", read: result.postings.length,
-        checkedAt: now(), postings: result.postings.filter((posting) => posting.title && posting.company &&
+        checkedAt: Number.isFinite(checkedAt) ? new Date(checkedAt).toISOString() : null, cached, postings: result.postings.filter((posting) => posting.title && posting.company &&
           !(Object.hasOwn(sourceRoles, source.id) && selectedRoles.length === 0) &&
           (selectedRoles.length ? selectedRoles : [""]).some((role) => matchesQuery({ ...query, role }, posting))),
       };
@@ -168,9 +170,9 @@ export class Searches {
     this.#client = client;
   }
 
-  async preview(database: () => DatabaseSync, query: SearchQuery, sourceIds: string[], roles: string[], sourceRoles: Record<string, string[]>) {
+  async preview(database: () => DatabaseSync, query: SearchQuery, sourceIds: string[], roles: string[], sourceRoles: Record<string, string[]>, fresh = false) {
     const db = database();
-    const result = await previewSearch(db, this.#client, query, sourceIds, roles, sourceRoles);
+    const result = await previewSearch(db, this.#client, query, sourceIds, roles, sourceRoles, fresh);
     if (database() !== db) throw new AppError(409, "The workspace was restored during this search. Search again.");
     setMeta(db, "last_search", JSON.stringify({ id: newId(), ...query, roles }));
     return { ...result, sources: result.sources.map((source) => ({ ...source, postings: source.postings.map((posting) => {
@@ -229,7 +231,10 @@ export class Searches {
       linked.push(remaining.splice(index, 1)[0]!);
     }
     const saved = tx(db, () => {
-      const savedId = savePosting(db, posting, null, "reviewing");
+      const existing = (posting.externalId ? get<PostingRow>(db, "SELECT * FROM postings WHERE source = ? AND external_id = ?", posting.source, posting.externalId) : undefined) ??
+        (posting.url ? get<PostingRow>(db, "SELECT * FROM postings WHERE url = ?", posting.url) : undefined);
+      if (existing && posting.source === "pasted") throw new AppError(409, "That posting is already in your openings.");
+      const savedId = existing?.id ?? savePosting(db, posting, null, "reviewing");
       if (posting.source === "pasted") run(db, "UPDATE postings SET availability = 'unverified' WHERE id = ? AND source = 'pasted'", savedId);
       const key = `posting_sources:${savedId}`;
       const previous = JSON.parse(getMeta(db, key) ?? "[]") as { source: string; url: string | null; checkedAt: string | null }[];
@@ -297,38 +302,6 @@ export async function checkPosting(database: () => DatabaseSync, client: PublicC
     state, state, now(), description, description, id,
   );
   return postingDetail(db, id);
-}
-
-export async function addPostingByUrl(database: () => DatabaseSync, client: PublicClient, address: string): Promise<PostingDetail> {
-  const url = canonicalUrl(address.trim());
-  if (!url?.startsWith("https://")) throw new AppError(400, "Enter the full https address of the posting.");
-  let found: Fetched;
-  try {
-    found = await fetchPosting(client, url, listSources(database()));
-  } catch (error) {
-    throw new AppError(502, `That page could not be read. ${reason(error)} You can paste the posting's text instead.`);
-  }
-  if (found.state === "closed") throw new AppError(410, "That posting is closed: its page no longer exists.");
-  if (found.state !== "open" || !found.posting.title || !found.posting.company) {
-    throw new AppError(422, "That page doesn't publish its job details in a readable form. Paste the posting's text instead.");
-  }
-  const db = database();
-  return postingDetail(db, savePosting(db, found.posting, null, "reviewing"));
-}
-
-export function addPastedPosting(db: DatabaseSync, input: { company: string; title: string; location: string; url: string; description: string }): string {
-  if (!input.company || !input.title) throw new AppError(400, "Enter the company and the job title.");
-  const url = canonicalUrl(input.url);
-  if (url && get(db, "SELECT 1 FROM postings WHERE url = ?", url)) throw new AppError(409, "That posting is already in your openings.");
-  return savePosting(
-    db,
-    {
-      source: "pasted", externalId: null, url, company: input.company, title: input.title, location: input.location,
-      remote: /\bremote\b/i.test(input.location), description: tidy(input.description), postedAt: null,
-    },
-    null,
-    "reviewing",
-  );
 }
 
 export function postingRow(db: DatabaseSync, id: string): PostingRow {

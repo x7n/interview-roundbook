@@ -30,3 +30,20 @@ test("remove a board and preview pasted text without saving", async ({ page, t }
   expect(await app.api("GET", "/api/postings")).toEqual([]);
   expect(await app.api("GET", "/api/companies")).toEqual([]);
 });
+
+
+test("connect a supported company board from the search list", async ({ page, t }) => {
+  const app = await startApp(t);
+  await page.goto(`${app.base}/#/openings`);
+  await page.getByRole("button", { name: /My company list ·/ }).click();
+  const list = page.getByRole("dialog", { name: "My company list" });
+  await list.getByLabel("Company name").fill("Alder Labs");
+  await list.getByLabel("Official careers address (optional)").fill("https://job-boards.greenhouse.io/alderlabs");
+  await list.getByRole("button", { name: "Add to list" }).click();
+  const entry = list.locator('li:has(> span:text-is("Alder Labs"))');
+  await expect(entry.getByRole("button", { name: "Connect board for Alder Labs" })).toBeVisible();
+  await entry.getByRole("button", { name: "Connect board for Alder Labs" }).click();
+  await expect(entry.getByLabel("Board for Alder Labs")).toHaveValue("greenhouse:alderlabs");
+  expect((await app.api<any[]>("GET", "/api/search/companies")).find((item) => item.name === "Alder Labs").sourceId).toBe("greenhouse:alderlabs");
+  expect(await app.api("GET", "/api/companies")).toEqual([]);
+});

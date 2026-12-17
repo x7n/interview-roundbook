@@ -22,7 +22,7 @@ import { all, get, getMeta, newId, run, setMeta } from "./db.ts";
 import { PublicClient } from "./discovery/client.ts";
 import { companyList, saveCompanyList } from "./discovery/company-list.ts";
 import {
-  addBoard, addPastedPosting, addPostingByUrl, checkPosting, listPostings, listSources, postingDetail, postingRow, removeSource, Searches,
+  addBoard, checkPosting, listPostings, listSources, postingDetail, postingRow, removeSource, Searches,
   setSourceEnabled, setTriage,
 } from "./discovery/search.ts";
 import { AppError, notFound } from "./errors.ts";
@@ -402,7 +402,7 @@ export function createApp(workspace: AppWorkspace, client = new PublicClient(), 
         sourceRoles[id] = roleList(selected);
       }
     }
-    return searches.preview(database, query, body.sourceIds, roles, sourceRoles);
+    return searches.preview(database, query, body.sourceIds, roles, sourceRoles, body.fresh === true);
   });
   router.on("POST /api/search/manual-preview", async ({ json }) => {
     const body = await json();
@@ -413,14 +413,6 @@ export function createApp(workspace: AppWorkspace, client = new PublicClient(), 
   router.on("GET /api/postings", () => listPostings(workspace.db));
   router.on("GET /api/postings/:id", ({ params }) => postingDetail(workspace.db, params.id!));
   router.on("POST /api/postings/:id/check", ({ params }) => checkPosting(database, client, params.id!));
-  router.on("POST /api/postings/url", async ({ json }) => addPostingByUrl(database, client, line((await json()).url)));
-  router.on("POST /api/postings/paste", async ({ json }) => {
-    const body = await json();
-    const id = addPastedPosting(workspace.db, {
-      company: line(body.company), title: line(body.title), location: line(body.location), url: line(body.url), description: str(body.description),
-    });
-    return postingDetail(workspace.db, id);
-  });
   router.on("POST /api/postings/triage", async ({ json }) => {
     const body = await json();
     const ids = strings(body.ids);

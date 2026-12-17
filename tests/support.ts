@@ -105,9 +105,14 @@ export async function preview(app: App, sourceIds: string[], query: { role?: str
   return app.api<{ sources: { id: string; name: string; state: string; postings: (RawPosting & { id: string })[] }[] }>("POST", "/api/search/preview", { ...query, sourceIds });
 }
 
+export async function saveManual(app: App, posting: { company: string; title: string; location?: string; description?: string; url?: string }) {
+  const preview = await app.api<{ id: string }>("POST", "/api/search/manual-preview", { location: "Remote", description: "", ...posting });
+  return app.api<{ id: string }>("POST", `/api/search/preview/${preview.id}/save`);
+}
+
 /** Pastes a posting and marks it Interested. */
 export async function position(app: App, posting: { company: string; title: string; description?: string }): Promise<PositionDetail> {
-  const { id } = await app.api("POST", "/api/postings/paste", { location: "Remote", description: "", ...posting });
+  const { id } = await saveManual(app, posting);
   const { positions } = await app.api("POST", "/api/postings/triage", { ids: [id], triage: "interested" });
   return app.api("GET", `/api/positions/${positions[0]}`);
 }

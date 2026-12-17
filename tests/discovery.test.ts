@@ -82,12 +82,17 @@ test("a single posting can be added by address or pasted, and only once", async 
   const url = "https://careers.harbordata.example/jobs/platform?utm_source=mail";
   const web = recordedWeb({ [url.replace("?utm_source=mail", "")]: { status: 200, contentType: "text/html", body: jobPage("Platform Engineer") } });
   const app = await startApp(t, { transport: web.transport });
-  const added = await app.api("POST", "/api/postings/url", { url });
+  const read = async (address: string) => app.api("POST", "/api/search/manual-preview", { url: address });
+  const save = async (id: string) => app.api("POST", `/api/search/preview/${id}/save`);
+  const added = await save((await read(url)).id);
   assert.deepEqual([added.company, added.title, added.location, added.triage], ["Harbor Data", "Platform Engineer", "Boston, MA, US", "reviewing"]);
   assert.equal(added.description, "Keep the platform running.\n\n- Five years with Linux");
-  assert.equal((await app.api("POST", "/api/postings/url", { url })).id, added.id);
-  await assert.rejects(app.api("POST", "/api/postings/paste", { company: "Harbor Data", title: "Platform", url, location: "", description: "" }), { status: 409 });
-  await assert.rejects(app.api("POST", "/api/postings/url", { url: "http://careers.example/1" }), /https address/);
+  assert.equal((await save((await read(url)).id)).id, added.id);
+  const pasted = await app.api("POST", "/api/search/manual-preview", { company: "Harbor Data", title: "Platform", url, location: "", description: "" });
+  await assert.rejects(save(pasted.id), { status: 409 });
+  await assert.rejects(read("http://careers.example/1"), /HTTPS address/);
+  await assert.rejects(app.api("POST", "/api/postings/url", { url }), { status: 404 });
+  await assert.rejects(app.api("POST", "/api/postings/paste", {}), { status: 404 });
 });
 
 test("robots rules decide what is read: longest match wins and the delay is honored", () => {
@@ -156,5 +161,6 @@ test("careers addresses are recognized and campaign links collapse to one addres
   assert.deepEqual(boardFromUrl("https://boards.greenhouse.io/alderlabs/jobs/42"), { kind: "greenhouse", token: "alderlabs", jobId: "42" });
   assert.deepEqual(boardFromUrl("https://jobs.ashbyhq.com/Reed%20Health"), { kind: "ashby", token: "Reed Health", jobId: null });
   assert.equal(boardFromUrl("https://greenhouse.io.evil.example/alderlabs"), null);
+  assert.equal(boardFromUrl("https://jobs.ashbyhq.com/%zz"), null);
   assert.equal(canonicalUrl("https://jobs.example/a/?utm_campaign=x&id=7&gh_src=1#apply"), "https://jobs.example/a?id=7");
 });

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { boardFromUrl } from "../../shared/boards.ts";
 import { ROLE_FAMILIES } from "../../shared/roles.ts";
 import type { PostingDetail, PostingSummary, SearchQuery, Source, Triage, Workspace } from "../../shared/types.ts";
 import { api, useApi } from "./api.ts";
@@ -9,7 +10,7 @@ const PAGE = 60;
 
 type SearchCompany = { id: string; name: string; sourceId: string | null; careersUrl: string };
 type PreviewPosting = { id: string; source: string; requisitionId?: string; company: string; title: string; location: string; url: string | null; description: string; remote: boolean; postedAt: string | null };
-type Preview = { sources: { id: string; name: string; state: string; message: string; checkedAt: string | null; read: number; postings: PreviewPosting[] }[] };
+type Preview = { sources: { id: string; name: string; state: string; message: string; checkedAt: string | null; cached?: boolean; read: number; postings: PreviewPosting[] }[] };
 
 export function Openings({ go }: { go: (path: string) => void }) {
   const target = window.location.hash.startsWith("#/openings/target?") ? new URLSearchParams(window.location.hash.split("?")[1]) : null;
@@ -81,7 +82,7 @@ export function Openings({ go }: { go: (path: string) => void }) {
     const previous = recheck ? lastRequest : null;
     const request = previous ?? { query: form, roles, sourceRoles };
     const scopedRoles = Object.fromEntries(Object.entries(request.sourceRoles).filter(([id]) => ids.includes(id)));
-    const next = await api<Preview>("POST", "/api/search/preview", { ...request.query, roles: request.roles, sourceRoles: scopedRoles, sourceIds: ids });
+    const next = await api<Preview>("POST", "/api/search/preview", { ...request.query, roles: request.roles, sourceRoles: scopedRoles, sourceIds: ids, fresh: recheck });
     if (!recheck) setLastRequest(request);
     setPicked(new Set());
     setVisibleCount(PAGE);
@@ -153,7 +154,7 @@ export function Openings({ go }: { go: (path: string) => void }) {
       {scope === "list" && entries.some((entry) => !entry.sourceId || !connected.some((source) => source.id === entry.sourceId)) && <details><summary>Manual-only and unavailable companies</summary><ul>{entries.filter((entry) => !entry.sourceId || !connected.some((source) => source.id === entry.sourceId)).map((entry) => <li key={entry.id}>{entry.name} · {entry.sourceId ? "Board unavailable" : "Manual only"}{entry.careersUrl && <> · <a href={entry.careersUrl} target="_blank" rel="noreferrer">Careers</a></>}</li>)}</ul></details>}
       <p><Button disabled={!!busy || (!anyRole && !form.role && !form.keywords) || !sources.data?.some((s) => s.kind === "index" && s.enabled)} onClick={() => void run((sources.data ?? []).filter((s) => s.kind === "index" && s.enabled).map((s) => s.id), true)}>Discover beyond my list</Button> <span className="muted">Separate, incomplete feed search: {(sources.data ?? []).filter((s) => s.kind === "index" && s.enabled).map((s) => s.name).join(", ")}. Himalayas receives role and keywords.</span></p>
       {busy === "search" && <p role="status">Checking the requested sources. Employer sites may take time to answer.</p>}
-      {preview && <section><h2>Search results</h2>{picked.size > 0 && <div className="row"><span>{picked.size} selected</span><Button disabled={!!busy} onClick={() => void saveSelected(false)}>Save selected for later</Button><Button disabled={!!busy} onClick={() => void saveSelected(true)}>Mark selected Interested</Button></div>}<details open><summary>Source coverage</summary>{preview.sources.map((source) => <p key={source.id}>{source.name} · {source.state === "done" ? `${source.read} checked${source.checkedAt ? ` · ${ago(source.checkedAt)}` : ""}` : `unverified: ${source.message}`}</p>)}</details>
+      {preview && <section><h2>Search results</h2>{picked.size > 0 && <div className="row"><span>{picked.size} selected</span><Button disabled={!!busy} onClick={() => void saveSelected(false)}>Save selected for later</Button><Button disabled={!!busy} onClick={() => void saveSelected(true)}>Mark selected Interested</Button></div>}<details open><summary>Source coverage</summary>{preview.sources.map((source) => <p key={source.id}>{source.name} · {source.state === "done" ? `${source.read} checked${source.cached ? " · cached" : ""}${source.checkedAt ? ` · ${ago(source.checkedAt)}` : ""}` : `unverified: ${source.message}`}</p>)}</details>
         <p className="muted">{groups.size} {groups.size === 1 ? "opening" : "openings"}</p>
         <ul>{[...groups.values()].slice(0, visibleCount).map(({ posting, references }) => {
           const saved = postings.data?.find((item) => posting.url && item.url === posting.url);
@@ -170,19 +171,27 @@ export function Openings({ go }: { go: (path: string) => void }) {
       {postings.error && <Failed message={postings.error} />}
       {postings.data && <Results postings={postings.data} sources={sources.data ?? []} focus={focus} reload={postings.reload} go={go} />}
       {dialog === "sources" && sources.data && <Sources sources={sources.data} reload={sources.reload} onClose={() => setDialog(null)} />}
-      {dialog === "companies" && companies.data && <SearchCompanies entries={companies.data} sources={connected} suggestions={[...(savedCompanies.data ?? []).map((item) => item.name), ...(goal.data?.goal?.targets ?? []).map((item) => item.company)]} reload={companies.reload} onClose={() => setDialog(null)} />}
+      {dialog === "companies" && companies.data && <SearchCompanies entries={companies.data} sources={connected} reloadSources={sources.reload} suggestions={[...(savedCompanies.data ?? []).map((item) => item.name), ...(goal.data?.goal?.targets ?? []).map((item) => item.company)]} reload={companies.reload} onClose={() => setDialog(null)} />}
       {dialog === "add" && <AddOpening onClose={() => setDialog(null)} onAdded={async (id, positionId) => { await postings.reload(); setDialog(null); go(positionId ? `/board/${positionId}` : `/openings/${id}`); }} />}
     </section>
   );
 }
 
-function SearchCompanies({ entries, sources, suggestions, reload, onClose }: { entries: SearchCompany[]; sources: Source[]; suggestions: string[]; reload: () => Promise<void>; onClose: () => void }) {
+function SearchCompanies({ entries, sources, reloadSources, suggestions, reload, onClose }: { entries: SearchCompany[]; sources: Source[]; reloadSources: () => Promise<void>; suggestions: string[]; reload: () => Promise<void>; onClose: () => void }) {
   const [name, setName] = useState("");
   const [sourceId, setSourceId] = useState("");
   const [url, setUrl] = useState("");
   const [removed, setRemoved] = useState<SearchCompany | null>(null);
   const { busy, act } = useAction();
   const put = (next: SearchCompany[]) => act("list", async () => { await api("PUT", "/api/search/companies", { companies: next }); await reload(); });
+  const connect = (entry: SearchCompany) => act("connect", async () => {
+    const board = boardFromUrl(entry.careersUrl);
+    if (!board) throw new Error("This is not a supported employer board.");
+    const source = sources.find((item) => item.id === `${board.kind}:${board.token}`) ??
+      await api<Source>("POST", "/api/sources", { url: entry.careersUrl, name: entry.name });
+    await api("PUT", "/api/search/companies", { companies: entries.map((item) => item.id === entry.id ? { ...item, sourceId: source.id } : item) });
+    await reloadSources(); await reload();
+  });
   return <Dialog title="My company list" onClose={onClose} wide><p>Removing a company here does not delete saved companies, goals or applications.</p>
     <form className="stack" onSubmit={(event) => { event.preventDefault(); const source = sources.find((s) => s.id === sourceId); void put([...entries, { id: crypto.randomUUID(), name: name.trim(), sourceId: sourceId || null, careersUrl: url || source?.home || "" }]); setName(""); setSourceId(""); setUrl(""); }}>
       <Field label="Company name">{(id) => <><input id={id} list="suggested-search-companies" required value={name} onChange={(event) => setName(event.target.value)} /><datalist id="suggested-search-companies">{[...new Set(suggestions)].filter((suggestion) => !entries.some((entry) => entry.name.toLowerCase() === suggestion.toLowerCase())).map((suggestion) => <option key={suggestion} value={suggestion} />)}</datalist></>}</Field>
@@ -191,7 +200,7 @@ function SearchCompanies({ entries, sources, suggestions, reload, onClose }: { e
       <div><Button type="submit" disabled={!!busy || !name.trim()}>Add to list</Button></div>
     </form>
     {removed && <p>Removed {removed.name}. <Button small disabled={!!busy} onClick={() => { void put([...entries, removed]); setRemoved(null); }}>Undo removal</Button></p>}
-    <ul className="source-list">{entries.map((entry) => <li key={entry.id}><span>{entry.name}</span><Select label={`Board for ${entry.name}`} value={entry.sourceId ?? ""} disabled={!!busy} onChange={(value) => { const board = sources.find((source) => source.id === value); void put(entries.map((item) => item.id === entry.id ? { ...item, sourceId: value || null, careersUrl: board?.home ?? item.careersUrl } : item)); }} options={[["", "Manual only"], ...(entry.sourceId && !sources.some((source) => source.id === entry.sourceId) ? [[entry.sourceId, "Board unavailable"] as [string, string]] : []), ...sources.map((source): [string, string] => [source.id, source.name])]} />{entry.careersUrl && <a href={entry.careersUrl} target="_blank" rel="noreferrer">Careers</a>}<Button small disabled={!!busy} onClick={() => void act("remove", async () => { await api("PUT", "/api/search/companies", { companies: entries.filter((item) => item.id !== entry.id) }); await reload(); setRemoved(entry); })}>Remove from list</Button></li>)}</ul>
+    <ul className="source-list">{entries.map((entry) => <li key={entry.id}><span>{entry.name}</span><Select label={`Board for ${entry.name}`} value={entry.sourceId ?? ""} disabled={!!busy} onChange={(value) => { const board = sources.find((source) => source.id === value); void put(entries.map((item) => item.id === entry.id ? { ...item, sourceId: value || null, careersUrl: board?.home ?? item.careersUrl } : item)); }} options={[["", "Manual only"], ...(entry.sourceId && !sources.some((source) => source.id === entry.sourceId) ? [[entry.sourceId, "Board unavailable"] as [string, string]] : []), ...sources.map((source): [string, string] => [source.id, source.name])]} />{entry.careersUrl && <a href={entry.careersUrl} target="_blank" rel="noreferrer">Careers</a>}{!entry.sourceId && boardFromUrl(entry.careersUrl) && <Button small disabled={!!busy} onClick={() => void connect(entry)}>Connect board for {entry.name}</Button>}<Button small disabled={!!busy} onClick={() => void act("remove", async () => { await api("PUT", "/api/search/companies", { companies: entries.filter((item) => item.id !== entry.id) }); await reload(); setRemoved(entry); })}>Remove from list</Button></li>)}</ul>
   </Dialog>;
 }
 

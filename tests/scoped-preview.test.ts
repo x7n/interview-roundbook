@@ -44,14 +44,18 @@ test("search preview preserves saved openings and application history", async (t
   assert.deepEqual(await app.api("GET", `/api/positions/${existing.id}`), application);
 });
 
-test("a repeated preview checks again and reports source failure without changing saved work", async (t) => {
+test("a repeated preview reports cached data and a fresh check reports failure without changing saved work", async (t) => {
   const web = recordedWeb({ [stripe]: { status: 200, contentType: "application/json", body: JSON.stringify({ jobs: [greenhouseJob] }) } });
   const app = await startApp(t, { transport: web.transport });
   const request = { sourceIds: ["greenhouse:stripe"], role: "Backend Engineer" };
   const first = await app.api<any>("POST", "/api/search/preview", request);
   assert.equal(first.sources[0].state, "done");
   web.set(stripe, { status: 503, body: "" });
-  const second = await app.api<any>("POST", "/api/search/preview", request);
+  const cached = await app.api<any>("POST", "/api/search/preview", request);
+  assert.equal(cached.sources[0].cached, true);
+  assert.equal(cached.sources[0].checkedAt, first.sources[0].checkedAt);
+  assert.equal(web.requests.filter((request) => request.url === stripe).length, 1);
+  const second = await app.api<any>("POST", "/api/search/preview", { ...request, fresh: true });
   assert.equal(second.sources[0].state, "failed");
   assert.equal(web.requests.filter((request) => request.url === stripe).length, 2);
   assert.deepEqual(await app.api("GET", "/api/postings"), []);
@@ -104,6 +108,11 @@ test("an employer-confirmed closed posting cannot start a new application", asyn
   const saved = await app.api<any>("POST", `/api/search/preview/${preview.sources[0].postings[0].id}/save`);
   await assert.rejects(app.api("POST", "/api/postings/triage", { ids: [saved.id], triage: "interested" }), { status: 409 });
   assert.equal((await app.api<any>("GET", `/api/postings/${saved.id}`)).availability, "closed");
+  const before = await app.api<any>("GET", `/api/postings/${saved.id}`);
+  const pasted = await app.api<any>("POST", "/api/search/manual-preview", { company: "Stripe", title: "New title", location: "Remote", url: before.url, description: "Replacement" });
+  await assert.rejects(app.api("POST", `/api/search/preview/${pasted.id}/save`), { status: 409 });
+  await app.api("POST", `/api/search/preview/${preview.sources[0].postings[0].id}/save`);
+  assert.deepEqual(await app.api<any>("GET", `/api/postings/${saved.id}`), before);
   assert.deepEqual(await app.api("GET", "/api/companies"), []);
 });
 
