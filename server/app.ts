@@ -17,6 +17,7 @@ import {
   unlinkProcessQuestion, updateCompany, updateProcessRound,
 } from "./companies.ts";
 import { addOwnStep, markReached, readGoal, removeGoal, removeOwnStep, saveGoal, tickOwnStep } from "./goal.ts";
+import { importResearch, readResearch } from "./research.ts";
 import { all, get, getMeta, newId, run, setMeta } from "./db.ts";
 import { PublicClient } from "./discovery/client.ts";
 import {
@@ -248,6 +249,8 @@ export function createApp(workspace: AppWorkspace, client = new PublicClient(), 
     return company(addCompany(workspace.db, line(body.name), str(body.culture).trim()));
   });
   router.on("GET /api/companies/:id", ({ params }) => company(params.id!));
+  router.on("GET /api/companies/:id/research", ({ params }) => readResearch(workspace.db, params.id!));
+  router.on("POST /api/companies/:id/research", async ({ params, json }) => importResearch(workspace.db, params.id!, object(await json()).items));
   router.on("PATCH /api/companies/:id", async ({ params, json }) => {
     const body = await json();
     updateCompany(workspace.db, params.id!, {

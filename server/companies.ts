@@ -90,6 +90,7 @@ export function removeCompany(db: DatabaseSync, id: string): void {
     if (get(db, "SELECT 1 FROM positions WHERE company_id = ?", id)) {
       throw new AppError(409, `${company.name} still has jobs. Remove its jobs first; a job with a submission on record stays.`);
     }
+    run(db, "DELETE FROM company_research WHERE company_id = ?", id);
     run(db, "DELETE FROM company_roles WHERE company_id = ?", id);
     run(db, "DELETE FROM processes WHERE company_id = ?", id);
     run(db, "DELETE FROM company_questions WHERE company_id = ?", id);
@@ -112,6 +113,11 @@ function companyQuestions(db: DatabaseSync, companyId: string): (RoundQuestion &
      WHERE cq.company_id = ? ORDER BY cq.ord`,
     companyId,
   ).map((q) => ({ ...q, stages: JSON.parse(q.stages) as Stage[], retired: q.retired === 1, hasAnswer: q.hasAnswer === 1, hasDiagram: q.hasDiagram === 1 }));
+}
+
+function autoPlacementQuestions(db: DatabaseSync, companyId: string) {
+  const manual = new Set(all<{ question_id: string }>(db, "SELECT question_id FROM company_research WHERE company_id = ? AND manual_hold = 1 AND question_id IS NOT NULL", companyId).map((row) => row.question_id));
+  return companyQuestions(db, companyId).filter((question) => !manual.has(question.id));
 }
 
 function processRounds(db: DatabaseSync, processId: string) {
@@ -173,7 +179,7 @@ function requireMember(db: DatabaseSync, companyId: string, questionId: string):
 }
 
 /** Makes the question the company's without placing it in a round. Returns whether it was new. */
-function hold(db: DatabaseSync, companyId: string, questionId: string): boolean {
+export function holdCompanyQuestion(db: DatabaseSync, companyId: string, questionId: string): boolean {
   if (!get(db, "SELECT 1 FROM questions WHERE id = ?", questionId)) throw notFound("This question");
   const { last } = get<{ last: number }>(db, "SELECT coalesce(max(ord), -1) AS last FROM company_questions WHERE company_id = ?", companyId)!;
   return run(db, "INSERT OR IGNORE INTO company_questions (company_id, question_id, ord) VALUES (?, ?, ?)", companyId, questionId, last + 1) === 1;
@@ -192,7 +198,7 @@ function place(db: DatabaseSync, roundId: string, questionId: string): void {
 export function addCompanyQuestion(db: DatabaseSync, companyId: string, questionId: string): void {
   tx(db, () => {
     companyRow(db, companyId);
-    if (!hold(db, companyId, questionId)) return;
+    if (!holdCompanyQuestion(db, companyId, questionId)) return;
     const stages = JSON.parse(get<{ stages: string }>(db, "SELECT stages FROM questions WHERE id = ?", questionId)!.stages) as string[];
     for (const process of all<{ id: string }>(db, "SELECT id FROM processes WHERE company_id = ? ORDER BY rowid", companyId)) {
       const round = processRounds(db, process.id).find((r) => stages.includes(r.stage));
@@ -255,16 +261,16 @@ export function writeRounds(db: DatabaseSync, processId: string, rounds: NewRoun
     const id = newId();
     run(db, "INSERT INTO process_rounds (id, process_id, ord, name, stage, origin) VALUES (?, ?, ?, ?, ?, ?)", id, processId, ord, round.name, round.stage, round.origin);
     round.questions.forEach((questionId) => {
-      hold(db, companyId, questionId);
+      holdCompanyQuestion(db, companyId, questionId);
       place(db, id, questionId);
     });
   });
 }
 
-/** The usual rounds for a role. Questions the company already holds join the first round of a kind they suit. */
+/** The usual rounds for a role. Research holds wait for deliberate placement instead of joining a template. */
 function suggestedPlan(db: DatabaseSync, companyId: string, role: string): NewRound[] {
   const rounds = templateFor(role).map((round) => ({ ...round, origin: "suggested" as const, questions: [] as string[] }));
-  for (const q of companyQuestions(db, companyId)) rounds.find((round) => q.stages.includes(round.stage))?.questions.push(q.id);
+  for (const q of autoPlacementQuestions(db, companyId)) rounds.find((round) => q.stages.includes(round.stage))?.questions.push(q.id);
   return rounds;
 }
 
@@ -275,8 +281,8 @@ export function addProcessRound(db: DatabaseSync, processId: string, name: strin
     const { last } = get<{ last: number }>(db, "SELECT coalesce(max(ord), -1) AS last FROM process_rounds WHERE process_id = ?", processId)!;
     const id = newId();
     run(db, "INSERT INTO process_rounds (id, process_id, ord, name, stage, origin) VALUES (?, ?, ?, ?, ?, 'own')", id, processId, last + 1, name, stage);
-    // Questions the company already holds for this kind of round wait here instead of being left out.
-    for (const q of companyQuestions(db, companyId)) {
+    // Research holds stay outside rounds until explicitly placed.
+    for (const q of autoPlacementQuestions(db, companyId)) {
       const placed = get(
         db,
         `SELECT 1 FROM process_round_questions x JOIN process_rounds r ON r.id = x.process_round_id WHERE r.process_id = ? AND x.question_id = ?`,
@@ -322,7 +328,7 @@ export function setPrepared(db: DatabaseSync, processId: string, prepared: boole
 export function linkProcessQuestion(db: DatabaseSync, roundId: string, questionId: string): void {
   tx(db, () => {
     const round = processRoundRow(db, roundId);
-    hold(db, processCompany(db, round.process_id), questionId);
+    holdCompanyQuestion(db, processCompany(db, round.process_id), questionId);
     place(db, roundId, questionId);
   });
 }
@@ -492,7 +498,7 @@ export function roundsForRole(db: DatabaseSync, companyId: string, role: string)
 
 /**
  * Questions the company holds for this kind of round: those in its rounds, the
- * role's own first, then ones still waiting for a round that suit the kind.
+ * role's own first, then eligible waiting questions; research holds require placement first.
  */
 export function preparedFor(db: DatabaseSync, companyId: string, role: string, stage: Stage): string[] {
   const own = findRole(db, companyId, role);
@@ -502,7 +508,7 @@ export function preparedFor(db: DatabaseSync, companyId: string, role: string, s
      WHERE p.company_id = ? AND r.stage = ? ORDER BY p.id = ? DESC, p.rowid, r.ord, x.ord`,
     companyId, stage, own?.process_id ?? "",
   ).map((row) => row.question_id);
-  const waiting = companyQuestions(db, companyId).filter((q) => q.stages.includes(stage) && !q.retired && !isPlaced(db, companyId, q.id)).map((q) => q.id);
+  const waiting = autoPlacementQuestions(db, companyId).filter((q) => q.stages.includes(stage) && !q.retired && !isPlaced(db, companyId, q.id)).map((q) => q.id);
   return [...placed, ...waiting].filter((id, index, ids) => ids.indexOf(id) === index);
 }
 

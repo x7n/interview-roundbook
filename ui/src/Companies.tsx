@@ -4,6 +4,7 @@ import { api, useApi, useAutosave } from "./api.ts";
 import { REMOVE_LINK } from "./Bank.tsx";
 import { companyName, nameKey } from "./CompanyPicker.tsx";
 import { QuestionForm } from "./QuestionForm.tsx";
+import { CompanyResearch, SavedCompanyResearch } from "./CompanyResearch.tsx";
 import { AutosavedText, forgetNotes, QuestionWork } from "./QuestionWork.tsx";
 import { Button, ConfirmButton, Dialog, Empty, Failed, Field, Menu, ORIGIN, Saved, Segmented, Select, useAction, useNotify } from "./ui.tsx";
 
@@ -27,14 +28,14 @@ export function Companies({ go }: { go: (path: string) => void }) {
   );
   if (companies.error) return <Failed message={companies.error} />;
   if (!companies.data) return null;
-  const add = () =>
+  const add = (research = false) =>
     act("add", async () => {
       const typed = companyName(name);
       if (!typed) return;
       const existing = all.find((c) => nameKey(c.name) === nameKey(typed));
-      if (existing) return go(`/companies/${existing.id}`);
+      if (existing) return go(`/companies/${existing.id}${research ? "/research" : ""}`);
       const created = await api<CompanyDetail>("POST", "/api/companies", { name: typed });
-      go(`/companies/${created.id}`);
+      go(`/companies/${created.id}${research ? "/research" : ""}`);
     });
   return (
     <section className="page">
@@ -47,6 +48,7 @@ export function Companies({ go }: { go: (path: string) => void }) {
       <form className="filters" onSubmit={(event) => { event.preventDefault(); add(); }}>
         <Field label="Add a company" className="grow">{(id) => <input id={id} value={name} autoFocus placeholder="Company name" onChange={(event) => setName(event.target.value)} />}</Field>
         <Button tone="primary" type="submit" disabled={!!busy || !companyName(name)}>Add a company</Button>
+        <Button disabled={!!busy || !companyName(name)} onClick={() => add(true)}>Add and research</Button>
       </form>
       {all.length === 0 ? (
         <Empty title="No companies yet"><p>Add a target company above. You do not need a job to prepare for it.</p></Empty>
@@ -77,7 +79,7 @@ export function Companies({ go }: { go: (path: string) => void }) {
   );
 }
 
-export function CompanyPage({ id, go }: { id: string; go: (path: string) => void }) {
+export function CompanyPage({ id, go, researchOnOpen = false }: { id: string; go: (path: string) => void; researchOnOpen?: boolean }) {
   const company = useApi<CompanyDetail>(`/api/companies/${id}`);
   const { busy, act } = useAction();
   const notify = useNotify();
@@ -85,6 +87,8 @@ export function CompanyPage({ id, go }: { id: string; go: (path: string) => void
   const [role, setRole] = useState("");
   const [rename, setRename] = useState<string | null>(null);
   const [waiting, setWaiting] = useState<string | null>(null);
+  const [research, setResearch] = useState(researchOnOpen);
+  const [researchRevision, setResearchRevision] = useState(0);
   const c = company.data;
   if (company.error) return <><p><a href="#/companies">← Companies</a></p><Failed message={company.error} /></>;
   if (!c) return null;
@@ -101,6 +105,7 @@ export function CompanyPage({ id, go }: { id: string; go: (path: string) => void
           <p>{count(c.positions.length, "job")} · {count(c.questions.length, "question")}</p>
         </div>
         <div className="row">
+          <Button onClick={() => setResearch(true)}>Research company</Button>
           {rename === null ? <Button small onClick={() => setRename(c.name)}>Rename</Button> : (
             <form className="row" onSubmit={(event) => { event.preventDefault(); void change("rename", async () => { const next = await api<CompanyDetail>("PATCH", path, { name: rename }); setRename(null); return next; }); }}>
               <label className="sr" htmlFor="rename">Company name</label>
@@ -117,6 +122,8 @@ export function CompanyPage({ id, go }: { id: string; go: (path: string) => void
       </header>
 
       <Culture key={c.id} company={c} onSaved={company.set} />
+      <SavedCompanyResearch key={`${c.id}-${researchRevision}`} companyId={c.id} />
+      {research && <CompanyResearch company={c} onClose={() => { setResearch(false); if (researchOnOpen) go(`/companies/${c.id}`); }} onSaved={async () => { setResearchRevision((n) => n + 1); await company.reload(); }} />}
 
       <div className="stack">
         <h2>Interview process by role</h2>

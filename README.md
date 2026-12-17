@@ -31,7 +31,11 @@ names.
 - **Companies** lists every company from A to Z with a box to find one by name or role. A company needs no job:
   open its page to write its culture and core values, give each role an interview process (roles with the same
   process share one row) and prepare questions for each round. Behavioral questions show the company's culture
-  above your answer, from the company page and from a job.
+  above your answer, from the company page and from a job. Optional company research previews browser searches before
+  opening them; it does not fetch publisher pages. Review official value labels, reference links and your own or
+  permitted questions locally, then import only what you select. Sourced values stay separate from typed culture;
+  newly linked research questions wait outside rounds until you place them. Links and provenance are kept in the
+  workspace backup.
 - **Question bank**: add a question and link it to as many companies as you like. Find them by typing, or type a
   new name to add that company.
 - **Applications** follows every job from the first match to the offer. Four counts (Applied, Past the first screen,
