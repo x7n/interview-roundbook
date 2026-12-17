@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { createApp, listen } from "../server/app.ts";
 import { PublicClient, type Response as PageResponse, type Transport } from "../server/discovery/client.ts";
 import { Workspace } from "../server/workspace.ts";
-import type { PositionDetail, SearchRun } from "../shared/types.ts";
+import type { PositionDetail } from "../shared/types.ts";
+import type { RawPosting } from "../server/discovery/sources.ts";
 import {
   arbeitnowPage, ashbyJob, greenhouseDetail, greenhouseJob, greenhouseOther, himalayasPage, jobicyPage, leverJob,
 } from "./fixtures/postings.ts";
@@ -92,7 +93,7 @@ export async function startApp(t: Cleanup, options: { home?: string; profile?: s
   };
 }
 
-/** Only the named employer boards and the public indexes stay on, so a search reads recorded pages alone. */
+/** Enables only named employer boards alongside the public indexes. */
 export async function useBoards(app: App, ...addresses: string[]): Promise<void> {
   for (const source of await app.api<{ id: string; kind: string }[]>("GET", "/api/sources")) {
     if (source.kind !== "index") await app.api("PUT", `/api/sources/${encodeURIComponent(source.id)}`, { enabled: false });
@@ -100,13 +101,8 @@ export async function useBoards(app: App, ...addresses: string[]): Promise<void>
   for (const url of addresses) await app.api("POST", "/api/sources", { url });
 }
 
-export async function search(app: App, query: { role?: string; location?: string; keywords?: string }): Promise<SearchRun> {
-  let run = await app.api<SearchRun>("POST", "/api/search", query);
-  while (!run.done) {
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    run = await app.api<SearchRun>("GET", `/api/search/${run.id}`);
-  }
-  return run;
+export async function preview(app: App, sourceIds: string[], query: { role?: string; location?: string; keywords?: string }) {
+  return app.api<{ sources: { id: string; name: string; state: string; postings: (RawPosting & { id: string })[] }[] }>("POST", "/api/search/preview", { ...query, sourceIds });
 }
 
 /** Pastes a posting and marks it Interested. */

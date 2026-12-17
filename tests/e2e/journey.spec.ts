@@ -22,10 +22,10 @@ test("one opening goes from a general résumé to a practiced round", async ({ p
   await page.getByRole("button", { name: "Find openings" }).click();
   await page.getByLabel("Role", { exact: true }).first().fill("Engineer");
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await expect(page.getByText(/^Checked \d+ sources\. 3 openings match\.$/)).toBeVisible();
-  await page.getByRole("link", { name: /Senior Backend Engineer/ }).click();
-  await expect(page.getByText("Alder Labs is new here.")).toBeVisible();
-  await page.getByRole("button", { name: "Mark Interested" }).click();
+  await expect(page.getByRole("heading", { name: "Search results" })).toBeVisible();
+  const opening = page.locator("li").filter({ has: page.getByText("Senior Backend Engineer", { exact: true }) });
+  await expect(opening.getByText("Mark Interested creates a company record for Alder Labs.")).toBeVisible();
+  await opening.getByRole("button", { name: "Mark Interested", exact: true }).click();
 
   const now = row(page, "Alder Labs").locator(".now");
   await expect(now).toHaveText("Match: Now");

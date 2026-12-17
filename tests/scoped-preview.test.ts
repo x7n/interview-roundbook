@@ -145,5 +145,7 @@ test("preview refuses missing, unknown, duplicate and mixed scopes before any re
   for (const sourceIds of [undefined, [], ["unknown"], ["greenhouse:stripe", "greenhouse:stripe"], ["greenhouse:stripe", "himalayas"]]) {
     await assert.rejects(app.api("POST", "/api/search/preview", { sourceIds, role: "Backend Engineer" }), { status: 400 });
   }
+  await assert.rejects(app.api("POST", "/api/search", { role: "Backend Engineer" }), { status: 404 });
   assert.deepEqual(web.requests, []);
+  assert.deepEqual(await app.api("GET", "/api/postings"), []);
 });

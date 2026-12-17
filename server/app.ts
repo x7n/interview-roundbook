@@ -410,12 +410,6 @@ export function createApp(workspace: AppWorkspace, client = new PublicClient(), 
   });
   router.on("POST /api/search/preview/:id/save", ({ params }) => searches.savePreview(workspace.db, params.id!));
   router.on("POST /api/search/preview/:id/save-group", async ({ params, json }) => searches.savePreview(workspace.db, params.id!, strings((await json()).alternateIds)));
-  router.on("POST /api/search", async ({ json }) => {
-    const body = await json();
-    const query: SearchQuery = { role: line(body.role), location: line(body.location), keywords: line(body.keywords) };
-    return searches.start(database, query);
-  });
-  router.on("GET /api/search/:id", ({ params }) => searches.get(params.id!));
   router.on("GET /api/postings", () => listPostings(workspace.db));
   router.on("GET /api/postings/:id", ({ params }) => postingDetail(workspace.db, params.id!));
   router.on("POST /api/postings/:id/check", ({ params }) => checkPosting(database, client, params.id!));
@@ -632,7 +626,6 @@ export function createApp(workspace: AppWorkspace, client = new PublicClient(), 
         restoring = true;
         try {
           if (activeApi) await new Promise<void>((resolve) => drainWaiters.add(resolve));
-          await searches.settle();
           await router.handle(req, res);
         } finally { restoring = false; }
       } else if (api) {

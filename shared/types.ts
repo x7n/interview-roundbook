@@ -312,21 +312,6 @@ export interface SearchQuery {
   roles?: string[];
 }
 
-export interface SearchRun {
-  id: string;
-  query: SearchQuery;
-  done: boolean;
-  matched: number;
-  sources: {
-    id: string;
-    name: string;
-    state: "waiting" | "checking" | "done" | "failed" | "blocked";
-    read: number;
-    matched: number;
-    message: string;
-  }[];
-}
-
 export interface ResumeVersionSummary {
   id: string;
   resumeId: string;

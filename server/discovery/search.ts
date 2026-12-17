@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import type {
-  Availability, PostingDetail, PostingSummary, SearchQuery, SearchRun, Source, Triage,
+  Availability, PostingDetail, PostingSummary, SearchQuery, Source, Triage,
 } from "../../shared/types.ts";
 import { roleFromTitle } from "../../shared/roles.ts";
 import { all, get, getMeta, newId, now, run, setMeta, tx } from "../db.ts";
@@ -162,9 +162,7 @@ export async function previewSearch(db: DatabaseSync, client: PublicClient, quer
 }
 
 export class Searches {
-  readonly #runs = new Map<string, SearchRun>();
   readonly #previews = new Map<string, { posting: RawPosting; db: DatabaseSync; checkedAt: string | null }>();
-  readonly #pending = new Set<Promise<void>>();
   readonly #client: PublicClient;
   constructor(client: PublicClient) {
     this.#client = client;
@@ -237,78 +235,14 @@ export class Searches {
       const previous = JSON.parse(getMeta(db, key) ?? "[]") as { source: string; url: string | null; checkedAt: string | null }[];
       for (const item of [preview, ...alternatives]) {
         const existing = previous.find((ref) => ref.source === item.posting.source && ref.url === item.posting.url);
-        if (existing) existing.checkedAt = item.checkedAt;
-        else previous.push({ source: item.posting.source, url: item.posting.url, checkedAt: item.checkedAt });
+        if (existing) {
+          if (item.checkedAt && (!existing.checkedAt || item.checkedAt > existing.checkedAt)) existing.checkedAt = item.checkedAt;
+        } else previous.push({ source: item.posting.source, url: item.posting.url, checkedAt: item.checkedAt });
       }
       setMeta(db, key, JSON.stringify(previous));
       return savedId;
     });
     return postingDetail(db, saved);
-  }
-
-  async settle(): Promise<void> {
-    await Promise.allSettled(this.#pending);
-  }
-
-  get(id: string): SearchRun {
-    const found = this.#runs.get(id);
-    if (!found) throw notFound("This search");
-    return found;
-  }
-
-  start(database: () => DatabaseSync, query: SearchQuery): SearchRun {
-    if (query.role === "" && query.keywords === "") throw new AppError(400, "Enter a role or a keyword to search for.");
-    const db = database();
-    const sources = listSources(db).filter((source) => source.enabled);
-    if (sources.length === 0) throw new AppError(400, "Turn on at least one source to search.");
-    const search: SearchRun = {
-      id: newId(),
-      query,
-      done: false,
-      matched: 0,
-      sources: sources.map(({ id, name }) => ({ id, name, state: "waiting", read: 0, matched: 0, message: "" })),
-    };
-    this.#runs.set(search.id, search);
-    setMeta(db, "last_search", JSON.stringify({ id: search.id, ...query }));
-    const work = Promise.all(sources.map((source, index) => this.#read(database, search, source, search.sources[index]!))).then(() => {
-      search.done = true;
-    });
-    this.#pending.add(work);
-    void work.then(() => this.#pending.delete(work), () => this.#pending.delete(work));
-    return search;
-  }
-
-  async #read(database: () => DatabaseSync, search: SearchRun, source: BoardSource, report: SearchRun["sources"][number]): Promise<void> {
-    report.state = "checking";
-    try {
-      const result = await readSource(this.#client, source, search.query);
-      const matches = result.postings.filter((posting) => posting.title && posting.company && matchesQuery(search.query, posting));
-      // Asked again after the wait: a restore may have replaced the database meanwhile.
-      const db = database();
-      tx(db, () => {
-        for (const posting of matches) savePosting(db, posting, search.id);
-        if (result.complete) closeMissing(db, source.id, new Set(result.postings.map((posting) => posting.externalId!)));
-      });
-      report.read = result.postings.length;
-      report.matched = matches.length;
-      search.matched += matches.length;
-      report.state = "done";
-    } catch (error) {
-      report.state = error instanceof AccessDenied ? "blocked" : "failed";
-      report.message = reason(error);
-      run(database(), "UPDATE postings SET availability = 'unverified' WHERE source = ? AND availability = 'open'", source.id);
-    }
-  }
-}
-
-function closeMissing(db: DatabaseSync, source: string, listed: Set<string>): void {
-  const saved = all<{ id: string; external_id: string }>(
-    db, "SELECT id, external_id FROM postings WHERE source = ? AND availability != 'closed' AND external_id IS NOT NULL", source,
-  );
-  for (const posting of saved) {
-    if (!listed.has(posting.external_id)) {
-      run(db, "UPDATE postings SET availability = 'closed', last_checked_at = ? WHERE id = ?", now(), posting.id);
-    }
   }
 }
 

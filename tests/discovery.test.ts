@@ -6,31 +6,28 @@ import { test } from "node:test";
 import { allowsPath, httpsTransport, isPublicAddress, parseRobots, PublicClient } from "../server/discovery/client.ts";
 import { boardFromUrl, canonicalUrl, fromAshby, fromLever } from "../server/discovery/sources.ts";
 import { employerRounds, htmlToText } from "../server/discovery/text.ts";
-import type { PostingSummary } from "../shared/types.ts";
-import { ashbyJob, greenhouseOther, jobPage, leverJob } from "./fixtures/postings.ts";
-import { generalResume, position, recordedWeb, search, startApp, useBoards } from "./support.ts";
+import { ashbyJob, jobPage, leverJob } from "./fixtures/postings.ts";
+import { generalResume, position, preview, recordedWeb, startApp, useBoards } from "./support.ts";
 
 const ALDER = "https://job-boards.greenhouse.io/alderlabs";
 const ALDER_API = "https://boards-api.greenhouse.io/v1/boards/alderlabs/jobs";
 
-test("a search finds matching openings across feeds and employer boards", async (t) => {
+test("explicit previews find matching openings on separate feeds and employer boards without saving them", async (t) => {
   const app = await startApp(t);
   await useBoards(app, ALDER, "https://jobs.lever.co/finchworks", "https://jobs.ashbyhq.com/reedhealth");
-  const run = await search(app, { role: "Backend Engineer" });
-  assert.ok(run.sources.every((source) => source.state === "done"), JSON.stringify(run.sources));
-  const found = await app.api<PostingSummary[]>("GET", "/api/postings");
-  assert.deepEqual(
-    found.map((p) => [p.company, p.title, p.role, p.availability, p.triage]).sort(),
-    [
-      ["Alder Labs", "Senior Backend Engineer", "Backend Engineer", "open", "new"],
-      ["Finchworks", "Back-end Developer", "Backend Engineer", "open", "new"],
-      ["Vale Studio", "Senior Back-end Developer", "Backend Engineer", "open", "new"],
-    ],
-  );
-  assert.ok(found.every((p) => p.url?.startsWith("https://") && p.lastCheckedAt));
-
-  const west = await search(app, { role: "Backend Engineer", location: "Seattle", keywords: "PostgreSQL" });
-  assert.deepEqual(west.sources.filter((source) => source.matched > 0).map((source) => source.name), ["Finchworks"]);
+  const boards = await preview(app, ["greenhouse:alderlabs", "lever:finchworks", "ashby:reedhealth"], { role: "Backend Engineer" });
+  const feeds = await preview(app, ["himalayas", "arbeitnow", "jobicy"], { role: "Backend Engineer" });
+  assert.ok([...boards.sources, ...feeds.sources].every((source) => source.state === "done"));
+  const found = [...boards.sources, ...feeds.sources].flatMap((source) => source.postings);
+  assert.deepEqual(found.map((p) => [p.company, p.title]).sort(), [
+    ["Alder Labs", "Senior Backend Engineer"],
+    ["Finchworks", "Back-end Developer"],
+    ["Vale Studio", "Senior Back-end Developer"],
+  ]);
+  assert.ok(found.every((p) => p.url?.startsWith("https://")));
+  assert.deepEqual(await app.api("GET", "/api/postings"), []);
+  const west = await preview(app, ["greenhouse:alderlabs", "lever:finchworks", "ashby:reedhealth"], { role: "Backend Engineer", location: "Seattle", keywords: "PostgreSQL" });
+  assert.deepEqual(west.sources.filter((source) => source.postings.length > 0).map((source) => source.name), ["Finchworks"]);
 });
 
 test("nothing private leaves during discovery", async (t) => {
@@ -40,11 +37,10 @@ test("nothing private leaves during discovery", async (t) => {
   await app.api("PUT", "/api/questions/screen-owned-project/answer", { body: "secret-answer" });
   await position(app, { company: "Private Target Inc", title: "Platform Engineer" });
   await useBoards(app, ALDER);
-  await search(app, { role: "Backend Engineer", location: "Remote", keywords: "retries" });
-  const found = (await app.api<PostingSummary[]>("GET", "/api/postings")).filter((p) => p.inLatestSearch);
-  assert.deepEqual(found.map((p) => p.company), ["Alder Labs"]);
+  const run = await preview(app, ["greenhouse:alderlabs"], { role: "Backend Engineer", location: "Remote", keywords: "retries" });
+  await preview(app, ["himalayas", "arbeitnow", "jobicy"], { role: "Backend Engineer", location: "Remote", keywords: "retries" });
+  assert.deepEqual(run.sources.flatMap((source) => source.postings.map((p) => p.company)), ["Alder Labs"]);
   for (const { url, headers } of web.requests) {
-    // An address and two fixed headers are all a request can carry.
     assert.deepEqual(headers, { "user-agent": "InterviewRoundbook/0.1", accept: "application/json, text/html;q=0.9, text/plain;q=0.8" });
     assert.doesNotMatch(decodeURIComponent(url), /secret|maya|private target/i);
   }
@@ -52,28 +48,20 @@ test("nothing private leaves during discovery", async (t) => {
   assert.deepEqual(withQuery.map((request) => new URL(request.url).host), ["himalayas.app"]);
 });
 
-test("searching again refreshes a posting instead of adding it twice, and closes one the employer removed", async (t) => {
+test("preview leaves a saved posting intact until an explicit employer check closes it", async (t) => {
   const web = recordedWeb();
   const app = await startApp(t, { transport: web.transport });
   await useBoards(app, ALDER);
-  await search(app, { role: "Backend Engineer" });
-  const first = (await app.api<PostingSummary[]>("GET", "/api/postings")).find((p) => p.company === "Alder Labs")!;
-  assert.equal(first.url, "https://job-boards.greenhouse.io/alderlabs/jobs/8955474002");
+  const found = await preview(app, ["greenhouse:alderlabs"], { role: "Backend Engineer" });
+  const first = await app.api("POST", `/api/search/preview/${found.sources[0]!.postings[0]!.id}/save`);
   const { positions } = await app.api("POST", "/api/postings/triage", { ids: [first.id], triage: "interested" });
-
-  await search(app, { role: "Backend Engineer" });
-  const again = (await app.api<PostingSummary[]>("GET", "/api/postings")).filter((p) => p.company === "Alder Labs");
-  assert.deepEqual(again.map((p) => [p.id, p.triage]), [[first.id, "interested"]]);
-
-  // A new client has no cached copy, as after the ten-minute cache expires.
-  const later = recordedWeb({ [ALDER_API]: web.json({ jobs: [greenhouseOther], meta: { total: 1 } }) });
-  const { home, profile } = { home: app.workspace.dir.replace(/\/profiles\/.*$/, ""), profile: app.workspace.profile };
-  await app.stop();
-  const reopened = await startApp(t, { home, profile, transport: later.transport });
-  await search(reopened, { role: "Backend Engineer" });
-  const closed = (await reopened.api<PostingSummary[]>("GET", "/api/postings")).find((p) => p.id === first.id)!;
+  const before = await app.api("GET", `/api/postings/${first.id}`);
+  await preview(app, ["greenhouse:alderlabs"], { role: "Backend Engineer" });
+  assert.deepEqual(await app.api("GET", `/api/postings/${first.id}`), before);
+  web.set(`${ALDER_API}/8955474002`, { status: 404, body: "" });
+  const closed = await app.api("POST", `/api/postings/${first.id}/check`);
   assert.equal(closed.availability, "closed");
-  const kept = await reopened.api("GET", `/api/positions/${positions[0]}`);
+  const kept = await app.api("GET", `/api/positions/${positions[0]}`);
   assert.match(kept.description, /reliable delivery between services/);
   assert.equal(kept.status, "Interested");
 });
@@ -82,8 +70,8 @@ test("a source that fails leaves its postings unverified, not closed", async (t)
   const web = recordedWeb();
   const app = await startApp(t, { transport: web.transport });
   await useBoards(app, ALDER);
-  await search(app, { role: "Backend Engineer" });
-  const { id } = (await app.api<PostingSummary[]>("GET", "/api/postings")).find((p) => p.company === "Alder Labs")!;
+  const found = await preview(app, ["greenhouse:alderlabs"], { role: "Backend Engineer" });
+  const { id } = await app.api("POST", `/api/search/preview/${found.sources[0]!.postings[0]!.id}/save`);
   web.set(`${ALDER_API}/8955474002`, { status: 503, body: "" });
   assert.equal((await app.api("POST", `/api/postings/${id}/check`)).availability, "unverified");
   web.set(`${ALDER_API}/8955474002`, { status: 404, body: "" });
