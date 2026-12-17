@@ -8,6 +8,7 @@ const commit = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).
 
 module.exports = {
   packagerConfig: {
+    icon: join(__dirname, "desktop/assets/personal-icon"),
     name: PERSONAL_FLAVOR.appName,
     executableName: "InterviewRoundbook",
     appBundleId: PERSONAL_FLAVOR.bundleId,
