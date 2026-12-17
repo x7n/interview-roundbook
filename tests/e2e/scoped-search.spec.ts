@@ -23,6 +23,9 @@ test("company search previews before saving", async ({ page, t }) => {
   await page.getByRole("checkbox", { name: "Select Senior Backend Engineer, Alder Labs" }).check();
   await page.getByRole("button", { name: "Save selected for later" }).click();
   await expect.poll(async () => (await app.api<any[]>("GET", "/api/postings")).length).toBe(1);
+  web.set(address, { status: 503, body: "" });
+  await page.getByRole("button", { name: "Check source again" }).click();
+  await expect(page.getByLabel("Opening details").getByText("Unverified", { exact: true })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 });

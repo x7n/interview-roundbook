@@ -158,3 +158,35 @@ test("preview refuses missing, unknown, duplicate and mixed scopes before any re
   assert.deepEqual(web.requests, []);
   assert.deepEqual(await app.api("GET", "/api/postings"), []);
 });
+
+test("a fresh complete employer board closes only its saved missing openings", async (t) => {
+  const web = recordedWeb({ [stripe]: { status: 200, contentType: "application/json", body: JSON.stringify({ jobs: [greenhouseJob, greenhouseOther] }) } });
+  const app = await startApp(t, { transport: web.transport });
+  const request = { sourceIds: ["greenhouse:stripe"], role: "" };
+  const found = await app.api<any>("POST", "/api/search/preview", request);
+  const first = await app.api<any>("POST", `/api/search/preview/${found.sources[0].postings[0].id}/save`);
+  const second = await app.api<any>("POST", `/api/search/preview/${found.sources[0].postings[1].id}/save`);
+  const unrelated = await position(app, { company: "Harbor Data", title: "Platform Engineer" });
+  const before = await app.api<any>("GET", `/api/positions/${unrelated.id}`);
+  web.set(stripe, { status: 200, contentType: "application/json", body: JSON.stringify({ jobs: [greenhouseOther] }) });
+  await app.api("POST", "/api/search/preview", request);
+  assert.equal((await app.api<any>("GET", `/api/postings/${first.id}`)).availability, "open");
+  await app.api("POST", "/api/search/preview", { ...request, role: "Backend Engineer", fresh: true });
+  assert.equal((await app.api<any>("GET", `/api/postings/${first.id}`)).availability, "closed");
+  assert.equal((await app.api<any>("GET", `/api/postings/${second.id}`)).availability, "open");
+  assert.deepEqual(await app.api<any>("GET", `/api/positions/${unrelated.id}`), before);
+  assert.equal((await app.api<any[]>("GET", "/api/postings")).length, 3);
+});
+
+test("a failed employer-board search marks its saved openings unverified without closing them", async (t) => {
+  const web = recordedWeb({ [stripe]: { status: 200, contentType: "application/json", body: JSON.stringify({ jobs: [greenhouseJob] }) } });
+  const app = await startApp(t, { transport: web.transport });
+  const request = { sourceIds: ["greenhouse:stripe"], role: "Backend Engineer" };
+  const found = await app.api<any>("POST", "/api/search/preview", request);
+  const saved = await app.api<any>("POST", `/api/search/preview/${found.sources[0].postings[0].id}/save`);
+  web.set(stripe, { status: 503, body: "" });
+  const failed = await app.api<any>("POST", "/api/search/preview", { ...request, fresh: true });
+  assert.equal(failed.sources[0].state, "failed");
+  assert.equal((await app.api<any>("GET", `/api/postings/${saved.id}`)).availability, "unverified");
+  assert.equal((await app.api<any[]>("GET", "/api/postings")).length, 1);
+});

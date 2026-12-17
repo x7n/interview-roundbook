@@ -48,7 +48,7 @@ test("nothing private leaves during discovery", async (t) => {
   assert.deepEqual(withQuery.map((request) => new URL(request.url).host), ["himalayas.app"]);
 });
 
-test("preview leaves a saved posting intact until an explicit employer check closes it", async (t) => {
+test("a preview that still lists a saved posting leaves it intact before an explicit check closes it", async (t) => {
   const web = recordedWeb();
   const app = await startApp(t, { transport: web.transport });
   await useBoards(app, ALDER);

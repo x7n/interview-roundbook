@@ -151,13 +151,14 @@ export async function previewSearch(db: DatabaseSync, client: PublicClient, quer
       const selectedRoles = sourceRoles[source.id] ?? roles;
       return {
         id: source.id, name: source.name, state: "done" as const, message: "", read: result.postings.length,
-        checkedAt: Number.isFinite(checkedAt) ? new Date(checkedAt).toISOString() : null, cached, postings: result.postings.filter((posting) => posting.title && posting.company &&
+        checkedAt: Number.isFinite(checkedAt) ? new Date(checkedAt).toISOString() : null, cached,
+        maintenance: source.kind !== "index" && result.complete && !cached && result.postings.every((posting) => posting.externalId) ? result.postings.map((posting) => posting.externalId!) : null, postings: result.postings.filter((posting) => posting.title && posting.company &&
           !(Object.hasOwn(sourceRoles, source.id) && selectedRoles.length === 0) &&
           (selectedRoles.length ? selectedRoles : [""]).some((role) => matchesQuery({ ...query, role }, posting))),
       };
     } catch (error) {
       return { id: source.id, name: source.name, state: error instanceof AccessDenied ? "blocked" as const : "failed" as const,
-        message: reason(error), read: 0, checkedAt: null, postings: [] };
+        message: reason(error), read: 0, checkedAt: null, maintenance: null, employer: source.kind !== "index", postings: [] };
     }
   }));
   return { query, sources: results };
@@ -174,8 +175,20 @@ export class Searches {
     const db = database();
     const result = await previewSearch(db, this.#client, query, sourceIds, roles, sourceRoles, fresh);
     if (database() !== db) throw new AppError(409, "The workspace was restored during this search. Search again.");
-    setMeta(db, "last_search", JSON.stringify({ id: newId(), ...query, roles }));
-    return { ...result, sources: result.sources.map((source) => ({ ...source, postings: source.postings.map((posting) => {
+    tx(db, () => {
+      for (const source of result.sources) {
+        if (source.state !== "done" && source.employer) {
+          run(db, "UPDATE postings SET availability = 'unverified' WHERE source = ? AND availability = 'open'", source.id);
+        } else if (source.state === "done" && source.maintenance) {
+          const listed = new Set(source.maintenance);
+          for (const saved of all<{ id: string; external_id: string }>(db, "SELECT id, external_id FROM postings WHERE source = ? AND availability != 'closed' AND external_id IS NOT NULL", source.id)) {
+            if (!listed.has(saved.external_id)) run(db, "UPDATE postings SET availability = 'closed', last_checked_at = ? WHERE id = ?", source.checkedAt, saved.id);
+          }
+        }
+      }
+      setMeta(db, "last_search", JSON.stringify({ id: newId(), ...query, roles }));
+    });
+    return { ...result, sources: result.sources.map(({ maintenance: _maintenance, ...source }) => ({ ...source, postings: source.postings.map((posting) => {
       const id = newId();
       if (this.#previews.size >= 10_000) this.#previews.delete(this.#previews.keys().next().value!);
       this.#previews.set(id, { posting, db, checkedAt: source.checkedAt });
