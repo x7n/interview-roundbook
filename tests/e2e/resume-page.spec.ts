@@ -389,28 +389,35 @@ test("Upload, Save and Discard work from the keyboard, and no focused control is
   await expect(page.getByRole("heading", { name: "General v2" })).toBeVisible();
 });
 
-test("a pending save or upload never replaces a draft made on another screen, and an exact-match file stays savable after more typing", async ({ page, t }) => {
+test("a pending save leaves the newer draft from an earlier résumé version intact", async ({ page, t }) => {
   const app = await startApp(t);
   const first = await generalResume(app);
   const resumeId = (await app.api<Resume[]>("GET", "/api/resumes"))[0]!.id;
-  await app.api("POST", `/api/resumes/${resumeId}/versions`, { body: RESUME.replace("Maintained checkout; built", "Built"), parentId: first, note: "" });
+  const second = RESUME.replace("Maintained checkout; built", "Built");
+  await app.api("POST", `/api/resumes/${resumeId}/versions`, { body: second, parentId: first, note: "" });
   await page.goto(`${app.base}/#/resume`);
-  await bulletBox(page).fill("Pending save.");
-  let release = () => {};
-  const held = new Promise<void>((resolve) => { release = resolve; });
-  await page.route("**/api/resumes/*/versions", async (route) => { await held; await route.continue(); });
-  await save(page, 3).click();
-  await page.evaluate((id) => { location.hash = `#/resume/${id}`; }, first);
-  await expect(page.getByText("An earlier version.")).toBeVisible();
-  await page.getByRole("button", { name: "Start from this one" }).click();
-  await page.getByRole("button", { name: "Start from this one" }).last().click();
+  const editedBullet = "Built webhook retries and added dashboards for delivery failures.";
+  await bulletBox(page).fill(editedBullet);
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
+  await page.route(`**/api/resumes/${resumeId}/versions`, async (route) => { await held; await route.continue(); }, { times: 1 });
+  try {
+    await save(page, 3).click();
+    await expect(page.getByRole("button", { name: "Saving…" })).toBeVisible();
+    await page.getByRole("link", { name: /^v1\b/ }).click();
+    await page.getByRole("button", { name: "Start from this one" }).click();
+    await page.getByRole("group", { name: "Replace your unsaved edits with this version?" })
+      .getByRole("button", { name: "Start from this one" }).click();
+    await expect(bulletBox(page)).toHaveValue(BULLET);
+  } finally {
+    release();
+  }
+  // Opening the saved version creates a new editor, so choose its text view only after the transition.
+  await expect(page.getByRole("heading", { name: "General v3" })).toBeVisible();
   await page.getByRole("button", { name: "As text" }).click();
   await expect(page.getByLabel("Résumé text")).toHaveValue(RESUME.trimEnd());
-  release();
-  await expect.poll(async () => ((await (await page.request.get(`${app.base}/api/resumes`)).json()) as Resume[])[0]!.versions.length).toBe(3);
-  await expect(page.getByLabel("Résumé text")).toHaveValue(RESUME.trimEnd());
-  await expect(page.getByRole("button", { name: "Save as version 4" })).toBeEnabled();
+  await expect(save(page, 4)).toBeEnabled();
   await expect(page.getByRole("button", { name: "Discard edits" })).toBeVisible();
+  expect(await bodyOf(page, app.base, 3)).toBe(second.trimEnd().replace("Built webhook retries and failure logs.", editedBullet));
 });
 
 test("a pending original stays savable when the text is edited back to the latest version", async ({ page, t }) => {
