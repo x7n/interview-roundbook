@@ -36,6 +36,14 @@ CREATE TABLE goal_steps (
   done_on TEXT
 ) STRICT;`;
 
+const RESEARCH_HOLDS = `
+CREATE TABLE company_research_holds (
+  company_id TEXT NOT NULL,
+  question_id TEXT NOT NULL,
+  PRIMARY KEY (company_id, question_id),
+  FOREIGN KEY (company_id, question_id) REFERENCES company_questions(company_id, question_id) ON DELETE CASCADE
+) STRICT;`;
+
 const RESEARCH_TABLES = `
 CREATE TABLE company_research (
   id TEXT PRIMARY KEY,
@@ -44,7 +52,6 @@ CREATE TABLE company_research (
   kind TEXT NOT NULL CHECK (kind IN ('value', 'reference', 'question')),
   data TEXT NOT NULL,
   question_id TEXT REFERENCES questions(id) ON DELETE SET NULL,
-  manual_hold INTEGER NOT NULL DEFAULT 0 CHECK (manual_hold IN (0, 1)),
   UNIQUE (company_id, identity)
 ) STRICT;`;
 
@@ -334,6 +341,7 @@ export function openDatabase(db: DatabaseSync): void {
     db.exec(GOAL_TABLES);
     db.exec(DESIGN_TABLES);
     db.exec(RESEARCH_TABLES);
+    db.exec(RESEARCH_HOLDS);
     for (const [kind, name, body] of PROMPTS) {
       run(db, "INSERT INTO prompts (id, kind, name, body) VALUES (?, ?, ?, ?)", newId(), kind, name, body);
     }
@@ -346,6 +354,7 @@ const UPGRADES: Record<number, (db: DatabaseSync) => void> = { 1: upgradeFrom1, 
 
 function upgradeFrom5(db: DatabaseSync): void {
   db.exec(RESEARCH_TABLES);
+  db.exec(RESEARCH_HOLDS);
   db.exec("PRAGMA user_version = 6");
 }
 

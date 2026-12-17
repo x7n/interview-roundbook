@@ -51,11 +51,13 @@ test("a version 5 workspace gains research storage without changing company prep
   const path = first.workspace.path;
   await first.stop();
   const db = new DatabaseSync(path);
-  db.exec("DROP TABLE company_research; PRAGMA user_version = 5");
+  db.exec("DROP TABLE company_research_holds; DROP TABLE company_research; PRAGMA user_version = 5");
   db.close();
   const reopened = await startApp(t, { home });
   assert.deepEqual(await reopened.api("GET", `/api/companies/${company.id}`), before);
   assert.deepEqual(await reopened.api("GET", `/api/companies/${company.id}/research`), []);
+  const added = await reopened.api<CompanyDetail>("POST", `/api/companies/${company.id}/roles`, { name: "Platform Engineer" });
+  assert.equal(added.roles.length, 2);
 });
 
 test("research provenance and unplaced questions survive workspace backup and restore", async (t) => {
@@ -130,4 +132,31 @@ test("research holds end after deliberate placement or removing and re-adding a 
   const another = await app.api<CompanyDetail>("POST", `/api/companies/${second.id}/roles`, { name: "Platform Engineer" });
   const newProcess = another.processes.find((p) => p.roleIds.includes(another.roles.find((r) => r.name === "Platform Engineer")!.id))!;
   assert.ok(newProcess.rounds.some((r) => r.questions.some((q) => q.id === id)));
+});
+
+test("removing a research record preserves waiting questions, answers and backup state", async (t) => {
+  const app = await startApp(t);
+  const company = await app.api<CompanyDetail>("POST", "/api/companies", { name: "Microsoft", culture: "My original notes." });
+  const saved = await app.api<SavedResearch[]>("POST", `/api/companies/${company.id}/research`, { items: [value, own] });
+  const question = saved.find((item) => item.kind === "question")!;
+  const official = saved.find((item) => item.kind === "value")!;
+  await app.api("PUT", `/api/questions/${encodeURIComponent(question.questionId)}/answer`, { body: "Use a queue and retry failed deliveries." });
+  const remaining = await app.api<SavedResearch[]>("DELETE", `/api/companies/${company.id}/research/${question.id}`);
+  assert.deepEqual(remaining, [official]);
+  const role = await app.api<CompanyDetail>("POST", `/api/companies/${company.id}/roles`, { name: "Backend Engineer" });
+  assert.deepEqual(role.notInRound.map((q) => q.id), [question.questionId]);
+  assert.equal(role.culture, "My original notes.");
+  assert.equal((await app.api<QuestionDetail>("GET", `/api/questions/${encodeURIComponent(question.questionId)}`)).answer, "Use a queue and retry failed deliveries.");
+  const reimported = await app.api<SavedResearch[]>("POST", `/api/companies/${company.id}/research`, { items: [own] });
+  const restoredRecord = reimported.find((item) => item.kind === "question")!;
+  assert.equal(restoredRecord.questionId, question.questionId);
+  assert.equal((await app.api<CompanyDetail>("GET", `/api/companies/${company.id}`)).questions.length, 1);
+  await app.api("DELETE", `/api/companies/${company.id}/research/${restoredRecord.id}`);
+  assert.deepEqual(await app.api("DELETE", `/api/companies/${company.id}/research/${official.id}`), []);
+  const backup = new Uint8Array(await (await app.raw("GET", "/api/backup")).arrayBuffer());
+  const restored = await startApp(t);
+  assert.equal((await restored.raw("POST", "/api/restore", { body: backup })).status, 200);
+  assert.deepEqual(await restored.api("GET", `/api/companies/${company.id}/research`), []);
+  const another = await restored.api<CompanyDetail>("POST", `/api/companies/${company.id}/roles`, { name: "Platform Engineer" });
+  assert.deepEqual(another.notInRound.map((q) => q.id), [question.questionId]);
 });

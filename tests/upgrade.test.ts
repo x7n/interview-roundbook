@@ -171,7 +171,7 @@ function asVersion(file: string, to: 2 | 3): void {
   const { sql } = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'positions'").get() as { sql: string };
   const old = sql.replace(/\n[^\n]*\n\s*at_round TEXT[^\n]*,/, "").replace("CREATE TABLE positions", "CREATE TABLE positions_old");
   assert.ok(!old.includes("at_round"));
-  db.exec("DROP TABLE company_research; DROP TABLE design_parts");
+  db.exec("DROP TABLE company_research_holds; DROP TABLE company_research; DROP TABLE design_parts");
   if (to === 2) db.exec("DROP TABLE goal_steps; DROP TABLE goal_targets; DROP TABLE goal;");
   db.exec(`${old}; INSERT INTO positions_old SELECT id, company_id, posting_id, title, role, location, url, description, status, created_at, updated_at FROM positions;
     DROP TABLE positions; ALTER TABLE positions_old RENAME TO positions; PRAGMA user_version = ${to};`);
@@ -399,10 +399,11 @@ test("a version 4 workspace keeps its design answer and drawing exactly, with a 
 
   new Workspace(home, "default").close();
 
-  const { design_parts: added, company_research: research, ...kept } = everyRow(file);
+  const { design_parts: added, company_research: research, company_research_holds: holds, ...kept } = everyRow(file);
   assert.deepEqual(kept, before);
   assert.deepEqual(added, []);
   assert.deepEqual(research, []);
+  assert.deepEqual(holds, []);
   const copy = readdirSync(dir).filter((name) => name.startsWith("before-upgrade-v4-"));
   assert.equal(copy.length, 1);
   assert.deepEqual(everyRow(join(dir, copy[0]!)), before);

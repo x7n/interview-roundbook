@@ -89,6 +89,7 @@ export function CompanyPage({ id, go, researchOnOpen = false }: { id: string; go
   const [waiting, setWaiting] = useState<string | null>(null);
   const [research, setResearch] = useState(researchOnOpen);
   const [researchRevision, setResearchRevision] = useState(0);
+  const [draftRevision, setDraftRevision] = useState(0);
   const c = company.data;
   if (company.error) return <><p><a href="#/companies">← Companies</a></p><Failed message={company.error} /></>;
   if (!c) return null;
@@ -123,7 +124,7 @@ export function CompanyPage({ id, go, researchOnOpen = false }: { id: string; go
 
       <Culture key={c.id} company={c} onSaved={company.set} />
       <SavedCompanyResearch key={`${c.id}-${researchRevision}`} companyId={c.id} />
-      {research && <CompanyResearch company={c} onClose={() => { setResearch(false); if (researchOnOpen) go(`/companies/${c.id}`); }} onSaved={async () => { setResearchRevision((n) => n + 1); await company.reload(); }} />}
+      <CompanyResearch key={`${c.id}-${draftRevision}`} company={c} open={research} onClose={() => { setResearch(false); if (researchOnOpen) go(`/companies/${c.id}`); }} onDiscard={() => setDraftRevision((n) => n + 1)} onSaved={async () => { setResearchRevision((n) => n + 1); setDraftRevision((n) => n + 1); await company.reload(); }} />
 
       <div className="stack">
         <h2>Interview process by role</h2>

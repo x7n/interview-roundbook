@@ -116,7 +116,7 @@ function companyQuestions(db: DatabaseSync, companyId: string): (RoundQuestion &
 }
 
 function autoPlacementQuestions(db: DatabaseSync, companyId: string) {
-  const manual = new Set(all<{ question_id: string }>(db, "SELECT question_id FROM company_research WHERE company_id = ? AND manual_hold = 1 AND question_id IS NOT NULL", companyId).map((row) => row.question_id));
+  const manual = new Set(all<{ question_id: string }>(db, "SELECT question_id FROM company_research_holds WHERE company_id = ?", companyId).map((row) => row.question_id));
   return companyQuestions(db, companyId).filter((question) => !manual.has(question.id));
 }
 
@@ -187,7 +187,7 @@ export function holdCompanyQuestion(db: DatabaseSync, companyId: string, questio
 
 function place(db: DatabaseSync, roundId: string, questionId: string): void {
   const companyId = processCompany(db, processRoundRow(db, roundId).process_id);
-  run(db, "UPDATE company_research SET manual_hold = 0 WHERE company_id = ? AND question_id = ?", companyId, questionId);
+  run(db, "DELETE FROM company_research_holds WHERE company_id = ? AND question_id = ?", companyId, questionId);
   const { last } = get<{ last: number }>(db, "SELECT coalesce(max(ord), -1) AS last FROM process_round_questions WHERE process_round_id = ?", roundId)!;
   run(db, "INSERT OR IGNORE INTO process_round_questions (process_round_id, question_id, ord) VALUES (?, ?, ?)", roundId, questionId, last + 1);
 }
@@ -225,7 +225,6 @@ export function removeCompanyQuestion(db: DatabaseSync, companyId: string, quest
          (SELECT r.id FROM process_rounds r JOIN processes p ON p.id = r.process_id WHERE p.company_id = ?)`,
       questionId, companyId,
     );
-    run(db, "UPDATE company_research SET manual_hold = 0 WHERE company_id = ? AND question_id = ?", companyId, questionId);
     run(db, "DELETE FROM company_questions WHERE company_id = ? AND question_id = ?", companyId, questionId);
   });
 }

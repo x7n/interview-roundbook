@@ -4,7 +4,7 @@ import { STAGES, type Stage } from "../shared/types.ts";
 import { canonicalResearchUrl, type ResearchItem, type ResearchSource, type SavedResearch } from "../shared/research.ts";
 import { companyRow, holdCompanyQuestion } from "./companies.ts";
 import { all, get, newId, run, tx } from "./db.ts";
-import { AppError } from "./errors.ts";
+import { AppError, notFound } from "./errors.ts";
 import { addQuestion } from "./questions.ts";
 
 const bad = (): never => { throw new AppError(400, "The research item could not be read."); };
@@ -52,6 +52,12 @@ export function readResearch(db: DatabaseSync, companyId: string): SavedResearch
     .map(({ id, data, question_id }) => ({ ...JSON.parse(data), id, questionId: question_id ?? "" }));
 }
 
+function matchingQuestion(db: DatabaseSync, companyId: string, item: ResearchItem): string | undefined {
+  return all<{ id: string; prompt: string; stages: string }>(db,
+    "SELECT q.id, q.prompt, q.stages FROM questions q JOIN company_questions c ON c.question_id = q.id WHERE c.company_id = ?", companyId)
+    .find((question) => normalized(question.prompt) === normalized(item.label) && (JSON.parse(question.stages) as string[]).includes(item.stage))?.id;
+}
+
 export function importResearch(db: DatabaseSync, companyId: string, input: unknown): SavedResearch[] {
   if (!Array.isArray(input) || input.length > 500) return bad();
   const items = input.map(object).filter((item) => item.selected === true).map(parseItem);
@@ -62,25 +68,31 @@ export function importResearch(db: DatabaseSync, companyId: string, input: unkno
       const existing = get<{ id: string; question_id: string | null }>(db, "SELECT id, question_id FROM company_research WHERE company_id = ? AND identity = ?", companyId, identity);
       if (existing) {
         if (item.kind === "question") {
-          const match = readResearch(db, companyId).find((saved) => saved.kind === "question" && saved.questionId && saved.stage === item.stage && normalized(saved.label) === normalized(item.label));
-          const questionId = existing.question_id || item.questionId || match?.questionId || addQuestion(db, { prompt: item.label, roles: [], topics: [], stages: [item.stage] });
+          const questionId = existing.question_id || item.questionId || matchingQuestion(db, companyId, item) || addQuestion(db, { prompt: item.label, roles: [], topics: [], stages: [item.stage] });
           const held = holdCompanyQuestion(db, companyId, questionId);
-          if (held || !existing.question_id) run(db, "UPDATE company_research SET question_id = ?, manual_hold = CASE WHEN ? = 1 THEN 1 ELSE manual_hold END WHERE id = ?", questionId, held ? 1 : 0, existing.id);
+          if (held) run(db, "INSERT OR IGNORE INTO company_research_holds (company_id, question_id) VALUES (?, ?)", companyId, questionId);
+          if (!existing.question_id) run(db, "UPDATE company_research SET question_id = ? WHERE id = ?", questionId, existing.id);
         }
         continue;
       }
       let questionId = item.questionId;
-      let manualHold = false;
       if (item.kind === "question") {
         if (!questionId) {
-          const match = readResearch(db, companyId).find((saved) => saved.kind === "question" && saved.questionId && saved.stage === item.stage && normalized(saved.label) === normalized(item.label));
-          questionId = match?.questionId || addQuestion(db, { prompt: item.label, roles: [], topics: [], stages: [item.stage] });
+          questionId = matchingQuestion(db, companyId, item) || addQuestion(db, { prompt: item.label, roles: [], topics: [], stages: [item.stage] });
         }
-        manualHold = holdCompanyQuestion(db, companyId, questionId);
+        if (holdCompanyQuestion(db, companyId, questionId)) run(db, "INSERT OR IGNORE INTO company_research_holds (company_id, question_id) VALUES (?, ?)", companyId, questionId);
       } else questionId = "";
       const { selected: _, ...data } = item;
-      run(db, "INSERT INTO company_research (id, company_id, identity, kind, data, question_id, manual_hold) VALUES (?, ?, ?, ?, ?, ?, ?)", newId(), companyId, identity, item.kind, JSON.stringify(data), questionId || null, manualHold ? 1 : 0);
+      run(db, "INSERT INTO company_research (id, company_id, identity, kind, data, question_id) VALUES (?, ?, ?, ?, ?, ?)", newId(), companyId, identity, item.kind, JSON.stringify(data), questionId || null);
     }
+    return readResearch(db, companyId);
+  });
+}
+
+export function removeResearch(db: DatabaseSync, companyId: string, id: string): SavedResearch[] {
+  return tx(db, () => {
+    companyRow(db, companyId);
+    if (!run(db, "DELETE FROM company_research WHERE company_id = ? AND id = ?", companyId, id)) throw notFound("This research item");
     return readResearch(db, companyId);
   });
 }

@@ -3,7 +3,7 @@ import "./research.css";
 import { canonicalResearchUrl, researchCategory, type EvidenceKind, type ResearchItem, type ResearchSource, type SavedResearch } from "../../shared/research.ts";
 import type { CompanyDetail, QuestionSummary, Stage } from "../../shared/types.ts";
 import { api, useApi } from "./api.ts";
-import { Button, Dialog, Field, Select, today, useAction } from "./ui.tsx";
+import { Button, ConfirmButton, Dialog, Field, Select, today, useAction } from "./ui.tsx";
 
 const topics: [Stage, string][] = [["behavioral", "Behavioral"], ["system-design", "System Design"], ["coding", "Coding"]];
 const sites = [
@@ -46,16 +46,19 @@ function PreviewLink({ label, url, query }: { label: string; url: string; query?
 }
 
 export function SavedCompanyResearch({ companyId }: { companyId: string }) {
-  const saved = useApi<SavedResearch[]>(`/api/companies/${companyId}/research`);
+  const path = `/api/companies/${companyId}/research`;
+  const saved = useApi<SavedResearch[]>(path);
+  const { busy, act } = useAction();
   if (!saved.data?.length) return null;
   return <section className="stack"><h2>Saved company research</h2><ul className="plain">{saved.data.map((item) => <li key={item.id} className="stack">
     <strong>{item.kind === "reference" ? item.source.name : item.label || "Linked question"}</strong>
     <span className="muted">{evidenceLabel[item.evidence]} · {permissionLabel[item.permission]}{item.source.url && ` · checked ${item.source.checkedOn || "date unknown"}`}{item.source.interviewDate && ` · interview ${item.source.interviewDate}`}{item.source.postDate && ` · posted ${item.source.postDate}`}{item.source.role && ` · ${item.source.role}`}{item.source.level && ` · ${item.source.level}`}{item.source.stage && ` · ${item.source.stage}`}{item.source.employer && ` · ${item.source.employer}`}{item.source.theme && ` · theme: ${item.source.theme}`}</span>
     {item.note && <p>{item.note}</p>}{item.source.url && <PreviewLink label={`source ${item.source.name}`} url={item.source.url} />}
+    <ConfirmButton disabled={!!busy} ask="Remove this research record? Linked questions, answers and company preparation stay." onConfirm={() => act("remove", async () => saved.set(await api<SavedResearch[]>("DELETE", `${path}/${encodeURIComponent(item.id)}`)))}>Remove {item.label || item.source.theme || item.source.name}</ConfirmButton>
   </li>)}</ul></section>;
 }
 
-export function CompanyResearch({ company, onClose, onSaved }: { company: CompanyDetail; onClose: () => void; onSaved: () => Promise<void> }) {
+export function CompanyResearch({ company, open, onClose, onDiscard, onSaved }: { company: CompanyDetail; open: boolean; onClose: () => void; onDiscard: () => void; onSaved: () => Promise<void> }) {
   const [values, setValues] = useState(true);
   const [selectedStages, setStages] = useState<Stage[]>(["behavioral", "system-design"]);
   const [role, setRole] = useState("");
@@ -64,7 +67,7 @@ export function CompanyResearch({ company, onClose, onSaved }: { company: Compan
   const [draft, setDraft] = useState<ResearchItem>(blank);
   const [rows, setRows] = useState<ResearchItem[]>([]);
   const [bankFilter, setBankFilter] = useState("");
-  const bank = useApi<QuestionSummary[]>("/api/questions");
+  const bank = useApi<QuestionSummary[]>(open ? "/api/questions" : null);
   const { busy, act } = useAction();
   const update = (change: Partial<ResearchItem>) => setDraft((old) => ({ ...old, ...change }));
   const source = (change: Partial<ResearchSource>) => setDraft((old) => ({ ...old, source: { ...old.source, ...change } }));
@@ -92,6 +95,7 @@ export function CompanyResearch({ company, onClose, onSaved }: { company: Compan
   const candidates = (bank.data ?? []).filter((q) => !q.retired && q.stages.some((s) => selectedStages.includes(s)) && normalize(q.prompt).includes(normalize(bankFilter))).slice(0, 30);
   const add = () => { setRows((old) => [...old, { ...draft, selected: false }]); setDraft(blank()); };
   const canAdd = draft.kind === "reference" ? !!draft.source.name && !!draft.source.url : draft.kind === "value" ? !!draft.label && !!draft.source.name && !!draft.source.url : !!draft.label && !!draft.stage;
+  if (!open) return null;
   return <Dialog title={`Research ${company.name}`} wide onClose={onClose}>
     <p>Nothing is searched or sent when this panel opens. Check sources yourself; no publisher pages are extracted.</p>
     <fieldset className="research-topics"><legend>What to find</legend>
@@ -132,7 +136,7 @@ export function CompanyResearch({ company, onClose, onSaved }: { company: Compan
         </li>)}</ul>
         </div>)}
       </div>)}
-      <Button tone="primary" disabled={!count || !!busy} onClick={() => act("import", async () => { await api("POST", `/api/companies/${company.id}/research`, { items: rows }); await onSaved(); onClose(); })}>Import {count} selected</Button><Button onClick={onClose}>Cancel</Button>
+      <Button tone="primary" disabled={!count || !!busy} onClick={() => act("import", async () => { await api("POST", `/api/companies/${company.id}/research`, { items: rows }); await onSaved(); onClose(); })}>Import {count} selected</Button><Button onClick={() => { onDiscard(); onClose(); }}>Cancel</Button>
     </section>
   </Dialog>;
 }
