@@ -191,6 +191,7 @@ Roundbook uses the network only when you ask it to:
 | Search, check or mark an opening Interested, or preview a public address | The selected job pages below, or the address you entered | The page address. A separate Himalayas discovery search also receives the role and keywords you typed |
 | Open a company research search or source link | The search provider or source site in your browser | The displayed query (company, selected topics and any role or level), or the source URL; the site also receives ordinary browser metadata |
 | Refresh the question catalog | This repository | The page address |
+| Check for updates, or enable personal Mac notices | GitHub's release API | A metadata request and ordinary connection information; no workspace data or credentials |
 | Use the local model | Ollama on this computer | Your résumé and the posting, to this computer only |
 
 ## Where openings come from
@@ -241,7 +242,7 @@ npm run test:e2e   # the seven steps in your installed Chrome
 npm run desktop:personal # build the Apple Silicon personal app
 npm run desktop:package  # build an Apple Silicon fixture app
 npm run desktop:make     # build the fixture app and DMG
-npm run test:desktop     # run packaged fixture journeys after packaging
+npm run test:desktop     # run desktop journeys after building both fixture and personal apps
 ```
 
 `npm test` builds the web interface before running tests because the fixture stage, restore and update checks

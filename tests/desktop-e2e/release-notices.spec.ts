@@ -23,14 +23,17 @@ test("personal release notices require opt-in and open only the validated releas
   let app: ElectronApplication | undefined;
   try {
     execFileSync("cp", ["-cR", bundle, copy]);
+    const manifest = join(copy, "Contents/Resources/app/package.json");
+    writeFileSync(manifest, JSON.stringify({ ...JSON.parse(readFileSync(manifest, "utf8")), version: "0.1.0" }));
     const main = join(copy, "Contents/Resources/app/desktop/main.cjs");
     const original = readFileSync(main, "utf8");
     const prelude = `
       const testFs = require("node:fs"), testHttps = require("node:https"), { EventEmitter: TestEmitter } = require("node:events"), { Readable: TestReadable } = require("node:stream");
+      const originalTimeout = AbortSignal.timeout; AbortSignal.timeout = (ms) => originalTimeout(Math.min(ms, 50));
       testHttps.get = (url, options, callback) => {
         testFs.appendFileSync(${JSON.stringify(requests)}, JSON.stringify({url, options}) + "\\n");
-        const request = new TestEmitter(); request.destroy = () => request.emit("error", new Error("timeout"));
-        process.nextTick(() => { const fixture = JSON.parse(testFs.readFileSync(${JSON.stringify(feed)}, "utf8")); const response = TestReadable.from([JSON.stringify(fixture.body)]); response.statusCode = fixture.status; response.headers = fixture.headers || {}; callback(response); });
+        const request = new TestEmitter(); request.destroy = () => request.emit("error", new Error("timeout")); options.signal.addEventListener("abort", () => request.destroy());
+        process.nextTick(() => { const fixture = JSON.parse(testFs.readFileSync(${JSON.stringify(feed)}, "utf8")); if (fixture.mode === "timeout") return; const response = TestReadable.from([fixture.mode === "oversized" ? "x".repeat(1024 * 1024 + 1) : JSON.stringify(fixture.body)]); response.statusCode = fixture.status; response.headers = fixture.headers || {}; callback(response); });
         return request;
       };
     `;
@@ -73,6 +76,8 @@ test("personal release notices require opt-in and open only the validated releas
       { status: 200, body: { ...release, assets: [] }, message: "No compatible personal Mac download" },
       { status: 200, body: { ...release, html_url: "https://example.com/unsafe" }, message: "Unable to check for updates" },
       { status: 502, body: {}, message: "Unable to check for updates" },
+      { status: 200, body: {}, mode: "timeout", message: "Unable to check for updates" },
+      { status: 200, body: {}, mode: "oversized", message: "Unable to check for updates" },
     ];
     for (const [index, item] of cases.entries()) {
       writeFileSync(feed, JSON.stringify(item));
@@ -84,23 +89,33 @@ test("personal release notices require opt-in and open only the validated releas
     writeFileSync(feed, JSON.stringify({ status: 200, body: release }));
     await app.evaluate(({ Menu }) => { const item = Menu.getApplicationMenu()!.items[0]!.submenu!.items.find((entry) => entry.label === "Notify me about new versions")!; item.click(undefined as any, undefined as any, undefined as any); });
     await app.evaluate(({ app: electronApp }) => electronApp.emit("browser-window-focus"));
-    await expect.poll(requestCount).toBe(8);
+    await expect.poll(requestCount).toBe(10);
     await app.evaluate(({ app: electronApp }) => electronApp.emit("browser-window-focus"));
-    expect(requestCount()).toBe(8);
+    expect(requestCount()).toBe(10);
     await app.evaluate(({ app: electronApp }) => { const now = Date.now(); Date.now = () => now + 24 * 60 * 60 * 1000 + 1; electronApp.emit("browser-window-focus"); });
-    await expect.poll(requestCount).toBe(9);
-    expect((await notices()).length).toBe(7);
+    await expect.poll(requestCount).toBe(11);
+    expect((await notices()).length).toBe(9);
     writeFileSync(feed, JSON.stringify({ status: 429, body: {}, headers: { "retry-after": "60" } }));
     await invoke("Check for updates…");
-    await expect.poll(async () => (await notices()).length).toBe(8);
+    await expect.poll(async () => (await notices()).length).toBe(10);
     expect((await notices()).at(-1).message).toBe("Unable to check for updates");
     await invoke("Check for updates…");
-    await expect.poll(async () => (await notices()).length).toBe(9);
-    expect(requestCount()).toBe(10);
+    await expect.poll(async () => (await notices()).length).toBe(11);
+    expect(requestCount()).toBe(12);
+    writeFileSync(feed, JSON.stringify({ status: 200, body: release }));
+    await app.evaluate(() => { const now = Date.now(); Date.now = () => now + 61_000; });
+    await invoke("Check for updates…");
+    await expect.poll(requestCount).toBe(13);
+    await expect.poll(async () => (await app!.evaluate(() => (globalThis as any).opened)).length).toBe(2);
+    writeFileSync(feed, JSON.stringify({ status: 403, body: {}, headers: { "x-ratelimit-reset": "9999999999" } }));
+    const now = await app.evaluate(() => Date.now());
+    await invoke("Check for updates…");
+    await expect.poll(async () => (await notices()).length).toBe(13);
     await app.close(); app = undefined;
     const pref = join(data, "Interview Roundbook Personal/electron-data/release-notices.json");
     const stored = JSON.parse(readFileSync(pref, "utf8"));
     expect(stored).toMatchObject({ enabled: true, later: "0.2.0" });
+    expect(stored.backoffUntil).toBe(now + 24 * 60 * 60 * 1000);
   } finally {
     if (app) await app.close().catch(() => {});
     rmSync(root, { recursive: true, force: true });

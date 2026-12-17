@@ -32,17 +32,20 @@ function fetchLatest() {
       const status = response.statusCode;
       if (status === 404) { response.resume(); resolve({ status: "none" }); return; }
       if (status === 403 || status === 429) {
+        const now = Date.now();
         const reset = Number(response.headers["x-ratelimit-reset"]) * 1000;
         const retry = Number(response.headers["retry-after"]) * 1000;
-        const until = Math.max(Date.now() + DAY, Number.isSafeInteger(reset) ? reset : 0, Number.isSafeInteger(retry) && retry >= 0 && retry < 365 * DAY ? Date.now() + retry : 0);
+        const candidates = [reset, retry > 0 ? now + retry : 0].filter((value) => Number.isSafeInteger(value) && value > now);
+        const until = Math.min(now + DAY, Math.max(...(candidates.length ? candidates : [now + 60 * 60 * 1000])));
         response.resume(); resolve({ status: "limited", until }); return;
       }
       if (status !== 200) { response.resume(); resolve({ status: "error" }); return; }
       let body = "";
       response.setEncoding("utf8");
-      response.on("data", (chunk) => { body += chunk; if (body.length > 1024 * 1024) response.destroy(); });
+      response.on("data", (chunk) => { body += chunk; if (body.length > 1024 * 1024) response.destroy(new Error("Release metadata exceeds the size limit.")); });
       response.on("end", () => { try { resolve({ status: "received", release: JSON.parse(body) }); } catch { resolve({ status: "error" }); } });
       response.on("error", () => resolve({ status: "error" }));
+      response.on("aborted", () => resolve({ status: "error" }));
     });
     request.on("timeout", () => request.destroy());
     request.on("error", () => resolve({ status: "error" }));
