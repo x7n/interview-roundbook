@@ -32,8 +32,8 @@ test("personal release notices require opt-in and open only the validated releas
       const originalTimeout = AbortSignal.timeout; AbortSignal.timeout = (ms) => originalTimeout(Math.min(ms, 50));
       testHttps.get = (url, options, callback) => {
         testFs.appendFileSync(${JSON.stringify(requests)}, JSON.stringify({url, options}) + "\\n");
-        const request = new TestEmitter(); request.destroy = () => request.emit("error", new Error("timeout")); options.signal.addEventListener("abort", () => request.destroy());
-        process.nextTick(() => { const fixture = JSON.parse(testFs.readFileSync(${JSON.stringify(feed)}, "utf8")); if (fixture.mode === "timeout") return; let sent = false; const response = fixture.mode === "oversized" ? new TestReadable({ read() { if (!sent) { sent = true; this.push("x".repeat(1024 * 1024 + 1)); } } }) : TestReadable.from([JSON.stringify(fixture.body)]); response.statusCode = fixture.status; response.headers = fixture.headers || {}; callback(response); });
+        const request = new TestEmitter(); request.destroy = () => request.emit("error", new Error("timeout")); const abort = () => request.destroy(); options.signal.addEventListener("abort", abort);
+        process.nextTick(() => { const fixture = JSON.parse(testFs.readFileSync(${JSON.stringify(feed)}, "utf8")); if (fixture.mode === "timeout") return; options.signal.removeEventListener("abort", abort); let sent = false; const response = fixture.mode === "oversized" ? new TestReadable({ read() { if (!sent) { sent = true; this.push("x".repeat(1024 * 1024 + 1)); } } }) : TestReadable.from([JSON.stringify(fixture.body)]); response.statusCode = fixture.status; response.headers = fixture.headers || {}; callback(response); });
         return request;
       };
     `;
