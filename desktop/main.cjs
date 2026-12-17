@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, session, shell, utilityProcess } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, Menu, MenuItem, session, shell, utilityProcess } = require("electron");
 const { randomBytes } = require("node:crypto");
 const { existsSync, mkdirSync, readFileSync, readdirSync, statSync } = require("node:fs");
 const { join, resolve } = require("node:path");
@@ -232,7 +232,10 @@ try {
   const userData = personal ? personalElectronData(home) : join(home, "electron-data");
   if (!personal) mkdirSync(userData, { recursive: true, mode: 0o700 });
   app.setPath("userData", userData);
-  app.whenReady().then(() => showChooser(home)).catch((error) => {
+  app.whenReady().then(() => {
+    if (personal) require("./release-notice-menu.cjs").installReleaseNotices({ app, Menu, MenuItem, dialog, shell, directory: userData, version: require("../package.json").version });
+    showChooser(home);
+  }).catch((error) => {
     dialog.showErrorBox(personal ? "Interview Roundbook" : "Roundbook fixture pilot", error.message);
     app.quit();
   });
