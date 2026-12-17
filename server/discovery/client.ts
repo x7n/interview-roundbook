@@ -177,12 +177,12 @@ export class PublicClient {
     this.#gapMs = gapMs;
   }
 
-  async get(address: string, options: { fresh?: boolean } = {}): Promise<Response> {
+  async get(address: string, options: { fresh?: boolean; onRead?: (at: number, cached: boolean) => void } = {}): Promise<Response> {
     const cached = this.#cache.get(address);
-    if (cached && !options.fresh && Date.now() - cached.at < CACHE_MS) return cached.response;
+    if (cached && !options.fresh && Date.now() - cached.at < CACHE_MS) { options.onRead?.(cached.at, true); return cached.response; }
     let url = new URL(address);
     for (let hop = 0; hop < 5; hop += 1) {
-      if (url.protocol !== "https:") throw new AccessDenied("Only public https pages can be opened.");
+      if (url.protocol !== "https:" || url.username || url.password) throw new AccessDenied("Only public https pages without sign-in credentials can be opened.");
       const rules = await this.#rules(url.origin);
       if (!allowsPath(rules, url.pathname + url.search)) {
         throw new AccessDenied(`${url.host} asks automated readers not to open this page.`);
@@ -192,13 +192,13 @@ export class PublicClient {
         url = new URL(response.location, url);
         continue;
       }
-      if (response.status === 200) this.#cache.set(address, { at: Date.now(), response });
+      if (response.status === 200) { const at = Date.now(); this.#cache.set(address, { at, response }); options.onRead?.(at, false); }
       return response;
     }
     throw new Error("The address redirects too many times.");
   }
 
-  async json(address: string, options: { fresh?: boolean } = {}): Promise<unknown> {
+  async json(address: string, options: { fresh?: boolean; onRead?: (at: number, cached: boolean) => void } = {}): Promise<unknown> {
     const response = await this.get(address, options);
     if (response.status !== 200) throw new Error(`${new URL(address).host} answered with status ${response.status}.`);
     return JSON.parse(response.body);

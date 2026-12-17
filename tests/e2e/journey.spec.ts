@@ -3,7 +3,7 @@
 // practice by round. The board shows which step is next.
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
-import { RESUME, startApp, useBoards } from "../support.ts";
+import { RESUME, saveManual, startApp, useBoards } from "../support.ts";
 import { expect, row, test } from "./browser.ts";
 
 const step = (page: Page, name: string) => page.getByRole("link", { name: new RegExp(`^\\d · ${name}`) });
@@ -22,10 +22,10 @@ test("one opening goes from a general résumé to a practiced round", async ({ p
   await page.getByRole("button", { name: "Find openings" }).click();
   await page.getByLabel("Role", { exact: true }).first().fill("Engineer");
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await expect(page.getByText(/^Checked \d+ sources\. 3 openings match\.$/)).toBeVisible();
-  await page.getByRole("link", { name: /Senior Backend Engineer/ }).click();
-  await expect(page.getByText("Alder Labs is new here.")).toBeVisible();
-  await page.getByRole("button", { name: "Mark Interested" }).click();
+  await expect(page.getByRole("heading", { name: "Search results" })).toBeVisible();
+  const opening = page.locator("li").filter({ has: page.getByText("Senior Backend Engineer", { exact: true }) });
+  await expect(opening.getByText("Mark Interested creates a company record for Alder Labs.")).toBeVisible();
+  await opening.getByRole("button", { name: "Mark Interested", exact: true }).click();
 
   const now = row(page, "Alder Labs").locator(".now");
   await expect(now).toHaveText("Match: Now");
@@ -75,7 +75,7 @@ test("one opening goes from a general résumé to a practiced round", async ({ p
 test("the board filters by company and role and lists every interview process", async ({ page, t }) => {
   const app = await startApp(t);
   const add = async (company: string, title: string) => {
-    const { id } = await app.api("POST", "/api/postings/paste", { company, title, location: "Remote", description: "", url: "" });
+    const { id } = await saveManual(app, { company, title, location: "Remote", description: "", url: "" });
     await app.api("POST", "/api/postings/triage", { ids: [id], triage: "interested" });
   };
   await add("Alder Labs", "Backend Engineer");

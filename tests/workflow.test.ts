@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { roleFromTitle } from "../shared/roles.ts";
 import type { BoardRow, PositionDetail } from "../shared/types.ts";
 import { ashbyJob } from "./fixtures/postings.ts";
-import { generalResume, position, startApp, type App } from "./support.ts";
+import { generalResume, position, saveManual, startApp, type App } from "./support.ts";
 
 const row = async (app: App, id: string) => (await app.api<BoardRow[]>("GET", "/api/board")).find((r) => r.id === id)!;
 const names = (p: PositionDetail) => p.rounds.map((round) => round.name);
@@ -13,7 +13,7 @@ const names = (p: PositionDetail) => p.rounds.map((round) => round.name);
 test("an opening moves through steps 3 to 7 while its status stays separate", async (t) => {
   const app = await startApp(t);
   const version = await generalResume(app);
-  const posting = await app.api("POST", "/api/postings/paste", {
+  const posting = await saveManual(app, {
     company: "Alder Labs", title: "Backend Engineer", location: "Remote", url: "", description: "Requirements\n- Experience with reliable delivery",
   });
   assert.deepEqual([(await row(app, posting.id)).stage, (await row(app, posting.id)).status], [3, "Discovered"]);

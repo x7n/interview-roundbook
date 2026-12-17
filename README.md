@@ -56,7 +56,7 @@ names.
    a Markdown file (`.md` or `.markdown`) onto the same page as a draft of the next version, or switch to **As text**
    to paste. Older, sent and tailored versions are read-only and offer **Start from this one**. See
    [Markdown résumés](#markdown-résumés).
-2. **Find openings** (button on Applications). Search public job pages by role, place and keyword, or add one posting by address or text.
+2. **Find openings** (button on Applications). Search one company or your editable company list by role, place and keyword. Use the separate discovery action for supported job feeds, or preview one posting by address or text. Results are temporary until you save them or mark them Interested.
 3. **Interest.** Mark an opening Interested to add it to the position board with a set of interview rounds.
 4. **Match.** Give points for each thing the posting asks for, backed by passages quoted from your résumé.
    The total shows what your résumé covers. It does not predict an offer.
@@ -149,23 +149,22 @@ Roundbook uses the network only when you ask it to:
 
 | When you | It contacts | It sends |
 | --- | --- | --- |
-| Search, or add, check or mark an opening | The job pages below, or the address you entered | The page address. Himalayas also receives the role and keywords you typed |
+| Search, check or mark an opening Interested, or preview a public address | The selected job pages below, or the address you entered | The page address. A separate Himalayas discovery search also receives the role and keywords you typed |
 | Open a company research search or source link | The search provider or source site in your browser | The displayed query (company, selected topics and any role or level), or the source URL; the site also receives ordinary browser metadata |
 | Refresh the question catalog | This repository | The page address |
 | Use the local model | Ollama on this computer | Your résumé and the posting, to this computer only |
 
 ## Where openings come from
 
-Roundbook reads public pages when you press Search, at most one request a second per site, and follows each
-site's `robots.txt`. It never signs in or applies.
+Roundbook reads public pages when you request a search, check, public-address preview or mark an opening Interested, at most one request a second per site, and follows each
+site's `robots.txt`. It never signs in or applies. A company search checks that company's connected board; a list search checks the connected boards on your list. Discovery searches the enabled job indexes separately.
 
 - Job indexes: [Himalayas](https://himalayas.app), [Arbeitnow](https://www.arbeitnow.com) and
   [Jobicy](https://jobicy.com).
 - Employers' own careers pages on Greenhouse, Lever and Ashby. Thirty employers are included, and you can add
   others by their careers address under Sources.
 
-Each opening keeps its source, a link to the original page and the time it was last checked. An opening that its
-employer removed is marked closed. One that could not be checked is marked unverified.
+The company list starts once from enabled employer boards. Add or remove entries without deleting saved companies, goals or applications; entries without a connected board are manual only. Each preview names its source, original link and last successful check. Save for later keeps a selected opening; Mark Interested creates a job in Applications without applying. A saved opening is marked closed when its employer confirms expiry or a fresh, complete employer board no longer lists it. A failed board read marks its open saved openings unverified; a fresh listing marks them open again.
 
 No search covers every job. For anything else, paste the posting.
 

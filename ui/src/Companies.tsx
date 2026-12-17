@@ -107,6 +107,7 @@ export function CompanyPage({ id, go, researchOnOpen = false }: { id: string; go
         </div>
         <div className="row">
           <Button onClick={() => setResearch(true)}>Research company</Button>
+          <a className="btn" href={`#/openings/target?company=${encodeURIComponent(c.name)}`}>Search positions</a>
           {rename === null ? <Button small onClick={() => setRename(c.name)}>Rename</Button> : (
             <form className="row" onSubmit={(event) => { event.preventDefault(); void change("rename", async () => { const next = await api<CompanyDetail>("PATCH", path, { name: rename }); setRename(null); return next; }); }}>
               <label className="sr" htmlFor="rename">Company name</label>

@@ -114,7 +114,7 @@ export class Workspace {
       catalogVersion: catalogVersion(this.#db),
       catalogCount: counts.catalog,
       privateQuestions: counts.own,
-      lastSearch: search && { role: search.role, location: search.location, keywords: search.keywords },
+      lastSearch: search && { role: search.role, location: search.location, keywords: search.keywords, roles: search.roles },
     };
   }
 

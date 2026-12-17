@@ -6,6 +6,7 @@ import { htmlToText, tidy } from "./text.ts";
 export interface RawPosting {
   source: string;
   externalId: string | null;
+  requisitionId?: string;
   url: string | null;
   company: string;
   title: string;
@@ -33,7 +34,7 @@ const iso = (value: unknown): string | null => {
 export function canonicalUrl(value: string | null | undefined): string | null {
   if (!value || !URL.canParse(value)) return null;
   const url = new URL(value);
-  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  if ((url.protocol !== "https:" && url.protocol !== "http:") || url.username || url.password) return null;
   url.hash = "";
   for (const key of [...url.searchParams.keys()]) {
     if (/^(utm_.*|gh_src|lever-.*|ref|referrer|source|src)$/i.test(key)) url.searchParams.delete(key);
@@ -55,6 +56,7 @@ export function fromGreenhouse(source: string, company: string, job: Json): RawP
   return {
     source,
     externalId: String(job.id),
+    requisitionId: str(job.requisition_id),
     url: canonicalUrl(job.absolute_url),
     company: str(job.company_name) || company,
     title: str(job.title),
@@ -149,49 +151,37 @@ export const INDEXES: { id: string; name: string; home: string }[] = [
   { id: "jobicy", name: "Jobicy", home: "https://jobicy.com" },
 ];
 
-export async function readSource(client: PublicClient, source: Source & { token: string }, query: SearchQuery): Promise<SourceResult> {
+export async function readSource(client: PublicClient, source: Source & { token: string }, query: SearchQuery, fresh = false, onRead?: (at: number, cached: boolean) => void): Promise<SourceResult> {
   if (source.kind === "greenhouse") {
     // Descriptions multiply the size of the answer, so ask for them only when keywords must be found in them.
-    const data = (await client.json(boardUrl.greenhouse(source.token) + (query.keywords ? "?content=true" : ""))) as Json;
+    const data = (await client.json(boardUrl.greenhouse(source.token) + (query.keywords ? "?content=true" : ""), { fresh, onRead })) as Json;
     return { complete: true, postings: (data.jobs as Json[]).map((job) => fromGreenhouse(source.id, source.name, job)) };
   }
   if (source.kind === "lever") {
-    const data = (await client.json(boardUrl.lever(source.token))) as Json[];
+    const data = (await client.json(boardUrl.lever(source.token), { fresh, onRead })) as Json[];
     return { complete: true, postings: data.map((job) => fromLever(source.id, source.name, job)) };
   }
   if (source.kind === "ashby") {
-    const data = (await client.json(boardUrl.ashby(source.token))) as Json;
+    const data = (await client.json(boardUrl.ashby(source.token), { fresh, onRead })) as Json;
     const listed = (data.jobs as Json[]).filter((job) => job.isListed !== false);
     return { complete: true, postings: listed.map((job) => fromAshby(source.id, source.name, job)) };
   }
   if (source.id === "himalayas") {
     const terms = [query.role, query.keywords].filter(Boolean).join(" ");
     // Later pages are off limits under the site's access rules, so one page of the best matches is all there is.
-    const data = (await client.json(`https://himalayas.app/jobs/api/search?q=${encodeURIComponent(terms)}`)) as Json;
+    const data = (await client.json(`https://himalayas.app/jobs/api/search?q=${encodeURIComponent(terms)}`, { fresh, onRead })) as Json;
     return { complete: false, postings: (data.jobs as Json[]).map(fromHimalayas) };
   }
   if (source.id === "jobicy") {
-    const data = (await client.json("https://jobicy.com/api/v2/remote-jobs?count=100")) as Json;
+    const data = (await client.json("https://jobicy.com/api/v2/remote-jobs?count=100", { fresh, onRead })) as Json;
     return { complete: false, postings: (data.jobs as Json[]).map(fromJobicy) };
   }
-  const pages = [1, 2].map((page) => client.json(`https://www.arbeitnow.com/api/job-board-api?page=${page}`) as Promise<Json>);
+  const pages = [1, 2].map((page) => client.json(`https://www.arbeitnow.com/api/job-board-api?page=${page}`, { fresh, onRead }) as Promise<Json>);
   const data = await Promise.all(pages);
   return { complete: false, postings: data.flatMap((page) => (page.data as Json[]).map(fromArbeitnow)) };
 }
 
-/** Recognizes an employer's careers address on a supported hiring system. */
-export function boardFromUrl(address: string): { kind: "greenhouse" | "lever" | "ashby"; token: string; jobId: string | null } | null {
-  if (!URL.canParse(address)) return null;
-  const url = new URL(address);
-  const [first, second, third] = url.pathname.split("/").filter(Boolean);
-  if (/(^|\.)greenhouse\.io$/.test(url.hostname)) {
-    const token = first === "embed" ? url.searchParams.get("for") : first;
-    return token ? { kind: "greenhouse", token, jobId: second === "jobs" ? (third ?? null) : url.searchParams.get("token") } : null;
-  }
-  if (/^jobs\.(eu\.)?lever\.co$/.test(url.hostname) && first) return { kind: "lever", token: first, jobId: second ?? null };
-  if (url.hostname === "jobs.ashbyhq.com" && first) return { kind: "ashby", token: decodeURIComponent(first), jobId: second ?? null };
-  return null;
-}
+export { boardFromUrl } from "../../shared/boards.ts";
 
 /** Reads the schema.org JobPosting block many careers pages publish for search engines. */
 export function fromJobPage(html: string, address: string): RawPosting | null {

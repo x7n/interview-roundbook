@@ -149,7 +149,7 @@ test("restore waits for a request already saving before it snapshots the replace
   retained.close();
 });
 
-test("restore waits for a background search before taking its recovery snapshot", async (t) => {
+test("restore waits for a search preview before taking its recovery snapshot", async (t) => {
   const home = join(tempHome(t), "desktop");
   await createEmptyProfile(home, "source");
   const source = openProfile(home, "source");
@@ -171,8 +171,7 @@ test("restore waits for a background search before taking its recovery snapshot"
   const base = `http://127.0.0.1:${await listen(server, 0)}`;
   t.after(async () => { release(); server.closeAllConnections(); await new Promise<void>((resolve) => server.close(() => resolve())); target.close(); });
   const headers = { "x-roundbook-desktop-session": "fixture-session", "content-type": "application/json" };
-  const search = await fetch(base + "/api/search", { method: "POST", headers, body: JSON.stringify({ role: "Backend Engineer" }) });
-  assert.equal(search.status, 200);
+  const search = fetch(base + "/api/search/preview", { method: "POST", headers, body: JSON.stringify({ role: "Backend Engineer", sourceIds: ["jobicy"] }) });
   await requested;
   const restoreArrived = new Promise<void>((resolve) => server.on("request", (req) => { if (req.url === "/api/restore") resolve(); }));
   let completed = false;
@@ -183,10 +182,12 @@ test("restore waits for a background search before taking its recovery snapshot"
   assert.equal(restoreStartedEarly, false);
   searchReleased = true;
   release();
+  assert.equal((await search).status, 200);
   const response = await restoring;
   assert.equal(response.status, 200);
   const { keptAs } = await response.json() as { keptAs: string };
   const retained = new DatabaseSync(keptAs, { readOnly: true });
-  assert.ok((retained.prepare("SELECT count(*) AS n FROM postings").get() as { n: number }).n > 0);
+  assert.equal((retained.prepare("SELECT count(*) AS n FROM postings").get() as { n: number }).n, 0);
+  assert.ok(retained.prepare("SELECT value FROM meta WHERE key = 'last_search'").get());
   retained.close();
 });
