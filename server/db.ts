@@ -3,7 +3,7 @@ import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 
 // "RBOK": marks a file as a Roundbook workspace, so a restore can refuse any other database.
 export const APPLICATION_ID = 0x52424f4b;
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 const GOAL_TABLES = `
 -- One open goal at most. A step date left null is a suggestion that follows offer_by; a saved one stays put.
@@ -34,6 +34,25 @@ CREATE TABLE goal_steps (
   step TEXT NOT NULL CHECK (step IN ('research', 'apply', 'practice', 'interview', 'offer', 'start')),
   due TEXT NOT NULL,
   done_on TEXT
+) STRICT;`;
+
+const RESEARCH_HOLDS = `
+CREATE TABLE company_research_holds (
+  company_id TEXT NOT NULL,
+  question_id TEXT NOT NULL,
+  PRIMARY KEY (company_id, question_id),
+  FOREIGN KEY (company_id, question_id) REFERENCES company_questions(company_id, question_id) ON DELETE CASCADE
+) STRICT;`;
+
+const RESEARCH_TABLES = `
+CREATE TABLE company_research (
+  id TEXT PRIMARY KEY,
+  company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  identity TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('value', 'reference', 'question')),
+  data TEXT NOT NULL,
+  question_id TEXT REFERENCES questions(id) ON DELETE SET NULL,
+  UNIQUE (company_id, identity)
 ) STRICT;`;
 
 // A system design question's steps, one row for each part that holds something. "flow-diagram" is the data flow's
@@ -321,6 +340,8 @@ export function openDatabase(db: DatabaseSync): void {
     db.exec(SCHEMA);
     db.exec(GOAL_TABLES);
     db.exec(DESIGN_TABLES);
+    db.exec(RESEARCH_TABLES);
+    db.exec(RESEARCH_HOLDS);
     for (const [kind, name, body] of PROMPTS) {
       run(db, "INSERT INTO prompts (id, kind, name, body) VALUES (?, ?, ?, ?)", newId(), kind, name, body);
     }
@@ -329,7 +350,13 @@ export function openDatabase(db: DatabaseSync): void {
 }
 
 /** Each entry upgrades a workspace saved at that version to the next one. */
-const UPGRADES: Record<number, (db: DatabaseSync) => void> = { 1: upgradeFrom1, 2: upgradeFrom2, 3: upgradeFrom3, 4: upgradeFrom4 };
+const UPGRADES: Record<number, (db: DatabaseSync) => void> = { 1: upgradeFrom1, 2: upgradeFrom2, 3: upgradeFrom3, 4: upgradeFrom4, 5: upgradeFrom5 };
+
+function upgradeFrom5(db: DatabaseSync): void {
+  db.exec(RESEARCH_TABLES);
+  db.exec(RESEARCH_HOLDS);
+  db.exec("PRAGMA user_version = 6");
+}
 
 /**
  * Runs the steps one version at a time inside one transaction, so a failure in a

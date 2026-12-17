@@ -31,7 +31,12 @@ names.
 - **Companies** lists every company from A to Z with a box to find one by name or role. A company needs no job:
   open its page to write its culture and core values, give each role an interview process (roles with the same
   process share one row) and prepare questions for each round. Behavioral questions show the company's culture
-  above your answer, from the company page and from a job.
+  above your answer, from the company page and from a job. Optional company research previews browser searches before
+  opening them; it does not fetch publisher pages. Review official value labels, reference links and your own or
+  permitted questions locally, then import only what you select. Sourced values stay separate from typed culture;
+  newly linked research questions wait outside rounds until you place them. Remove a saved research record without
+  removing its linked question. Closing the research panel keeps its draft on the company page. Importing, canceling,
+  leaving the company page or reloading clears the draft. Links and provenance are kept in the workspace backup.
 - **Question bank**: add a question and link it to as many companies as you like. Find them by typing, or type a
   new name to add that company.
 - **Applications** follows every job from the first match to the offer. Four counts (Applied, Past the first screen,
@@ -145,6 +150,7 @@ Roundbook uses the network only when you ask it to:
 | When you | It contacts | It sends |
 | --- | --- | --- |
 | Search, or add, check or mark an opening | The job pages below, or the address you entered | The page address. Himalayas also receives the role and keywords you typed |
+| Open a company research search or source link | The search provider or source site in your browser | The displayed query (company, selected topics and any role or level), or the source URL; the site also receives ordinary browser metadata |
 | Refresh the question catalog | This repository | The page address |
 | Use the local model | Ollama on this computer | Your résumé and the posting, to this computer only |
 
