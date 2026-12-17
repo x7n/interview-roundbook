@@ -2,7 +2,8 @@ import { useMemo, useState } from "react";
 import { STAGES, type CompanyDetail, type CompanyProcess, type CompanyRole, type CompanySummary, type QuestionSummary, type RoundQuestion, type Stage } from "../../shared/types.ts";
 import { api, useApi, useAutosave } from "./api.ts";
 import { REMOVE_LINK } from "./Bank.tsx";
-import { companyName, nameKey } from "./CompanyPicker.tsx";
+import { companyName, nameKey, type Picked } from "./CompanyPicker.tsx";
+import { CompanyCombobox } from "./CompanyCombobox.tsx";
 import { QuestionForm } from "./QuestionForm.tsx";
 import { CompanyResearch, SavedCompanyResearch } from "./CompanyResearch.tsx";
 import { AutosavedText, forgetNotes, QuestionWork } from "./QuestionWork.tsx";
@@ -17,6 +18,7 @@ export function Companies({ go }: { go: (path: string) => void }) {
   const [text, setText] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [name, setName] = useState("");
+  const [selection, setSelection] = useState<Picked | null>(null);
   const { busy, act } = useAction();
   const all = companies.data ?? [];
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
@@ -32,10 +34,23 @@ export function Companies({ go }: { go: (path: string) => void }) {
     act("add", async () => {
       const typed = companyName(name);
       if (!typed) return;
-      const existing = all.find((c) => nameKey(c.name) === nameKey(typed));
-      if (existing) return go(`/companies/${existing.id}${research ? "/research" : ""}`);
-      const created = await api<CompanyDetail>("POST", "/api/companies", { name: typed });
-      go(`/companies/${created.id}${research ? "/research" : ""}`);
+      const open = (id: string) => go(`/companies/${id}${research ? "/research" : ""}`);
+      if (selection?.id && nameKey(selection.name) === nameKey(typed)) return open(selection.id);
+      const matches = all.filter((c) => nameKey(c.name) === nameKey(typed));
+      if (matches.length > 1) throw new Error("More than one saved company matches. Choose a saved company from the list.");
+      if (matches[0]) return open(matches[0].id);
+      try {
+        const created = await api<CompanyDetail>("POST", "/api/companies", { name: typed });
+        open(created.id);
+      } catch (error) {
+        if ((error as { status?: number }).status !== 409) throw error;
+        const fresh = await api<CompanySummary[]>("GET", "/api/companies");
+        companies.set(fresh);
+        const found = fresh.filter((c) => nameKey(c.name) === nameKey(typed));
+        if (found.length > 1) throw new Error("More than one saved company matches. Choose a saved company from the list.");
+        if (!found[0]) throw error;
+        open(found[0].id);
+      }
     });
   return (
     <section className="page">
@@ -46,7 +61,7 @@ export function Companies({ go }: { go: (path: string) => void }) {
         </div>
       </header>
       <form className="filters" onSubmit={(event) => { event.preventDefault(); add(); }}>
-        <Field label="Add a company" className="grow">{(id) => <input id={id} value={name} autoFocus placeholder="Company name" onChange={(event) => setName(event.target.value)} />}</Field>
+        <Field label="Add a company" className="grow">{(id) => <CompanyCombobox id={id} value={name} autoFocus saved={all} onChange={(value) => { setName(value); setSelection(null); }} onChoose={(choice) => { setName(choice.name); setSelection(choice); }} />}</Field>
         <Button tone="primary" type="submit" disabled={!!busy || !companyName(name)}>Add a company</Button>
         <Button disabled={!!busy || !companyName(name)} onClick={() => add(true)}>Add and research</Button>
       </form>

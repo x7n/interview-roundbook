@@ -1,4 +1,4 @@
-import { cpSync } from "node:fs";
+import { cpSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
@@ -23,8 +23,23 @@ function localExcalidrawFonts(): Plugin {
   };
 }
 
+function employerNames(): Plugin {
+  const virtualId = "\0virtual:employer-names";
+  return {
+    name: "employer-name-projection",
+    resolveId: (id) => id === "virtual:employer-names" ? virtualId : undefined,
+    load(id) {
+      if (id !== virtualId) return;
+      const path = fileURLToPath(new URL("./server/discovery/employers.json", import.meta.url));
+      this.addWatchFile(path);
+      const employers = JSON.parse(readFileSync(path, "utf8")) as { name: string }[];
+      return `export default ${JSON.stringify(employers.map((employer) => employer.name))};`;
+    },
+  };
+}
+
 export default defineConfig({
   root: "ui",
   build: { outDir: "../dist/ui", emptyOutDir: true, chunkSizeWarningLimit: 4000 },
-  plugins: [react(), localExcalidrawFonts()],
+  plugins: [react(), employerNames(), localExcalidrawFonts()],
 });

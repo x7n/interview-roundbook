@@ -57,9 +57,9 @@ test("from an empty workspace a company is prepared with no job, and a question 
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Question", { exact: true }).fill("How do you size a migration?");
   await dialog.getByLabel("Find a company").fill("alder");
-  await dialog.getByRole("button", { name: "Alder Labs" }).click();
+  await dialog.getByRole("option", { name: "Alder Labs Saved" }).click();
   await dialog.getByLabel("Find a company").fill("Finch Works");
-  await dialog.getByRole("button", { name: "Add “Finch Works” as a new company" }).click();
+  await dialog.getByRole("option", { name: "Use “Finch Works” as typed" }).click();
   await dialog.getByRole("button", { name: "Add question" }).click();
   await expect(page.getByRole("heading", { name: "How do you size a migration?" })).toBeVisible();
   await expect(page.getByRole("list", { name: "Companies that hold this question" }).getByRole("link")).toHaveText(["Alder Labs", "Finch Works"]);
@@ -216,9 +216,9 @@ test("a failed company link keeps the saved question, retrying adds no second on
   await dialog.getByLabel("Question", { exact: true }).fill("Describe a rollback you ran.");
   await dialog.getByLabel("Interview stage").selectOption("System design");
   await dialog.getByLabel("Find a company").fill("alder");
-  await dialog.getByRole("button", { name: "Alder Labs" }).click();
+  await dialog.getByRole("option", { name: "Alder Labs Saved" }).click();
   await dialog.getByLabel("Find a company").fill("finch");
-  await dialog.getByRole("button", { name: "Finch Works" }).click();
+  await dialog.getByRole("option", { name: "Finch Works Saved" }).click();
   await dialog.getByRole("button", { name: "Add question" }).click();
   await expect(dialog.getByRole("alert")).toContainText("Linking failed.");
   // What is saved is now fixed on screen: the question's fields are locked and the linked company cannot be unticked.
@@ -544,7 +544,7 @@ test("while a question or a link is being saved, its fields and the company pick
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Question", { exact: true }).fill("Describe a rollback you ran.");
   await dialog.getByLabel("Find a company").fill("alder");
-  await dialog.getByRole("button", { name: "Alder Labs" }).click();
+  await dialog.getByRole("option", { name: "Alder Labs Saved" }).click();
   await dialog.getByRole("button", { name: "Add question" }).click();
   await posted;
   await expect(dialog.getByLabel("Question", { exact: true })).toBeDisabled();
@@ -563,7 +563,7 @@ test("while a question or a link is being saved, its fields and the company pick
   });
   const picker = page.getByRole("group", { name: "Add companies" }).getByLabel("Find a company");
   await picker.fill("finch");
-  await page.getByRole("button", { name: "Finch Works" }).click();
+  await page.getByRole("option", { name: "Finch Works Saved" }).click();
   await page.getByRole("button", { name: /^Link to 1 company/ }).click();
   await put;
   await expect(picker).toBeDisabled();
