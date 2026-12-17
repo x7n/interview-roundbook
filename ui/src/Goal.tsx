@@ -13,14 +13,20 @@ const goalRoles = (goal: GoalDetail) => [...new Map(goal.targets.map((target) =>
 
 type GoalResponse = { goal: GoalDetail | null };
 
+declare global {
+  interface Window {
+    roundbookPersonal?: { readGoalSetupFolded: () => boolean; writeGoalSetupFolded: (value: boolean) => void };
+  }
+}
+
 export function Goal() {
   const saved = useApi<GoalResponse>("/api/goal");
   const [editing, setEditing] = useState(false);
-  const [folded, setFolded] = useState(() => localStorage.getItem("goal-setup-folded") === "true");
+  const [folded, setFolded] = useState(() => window.roundbookPersonal?.readGoalSetupFolded() ?? (localStorage.getItem("goal-setup-folded") === "true"));
   if (saved.error) return <Failed message={saved.error} />;
   if (!saved.ready || !saved.data) return null;
   const goal = saved.data.goal;
-  const hide = () => { localStorage.setItem("goal-setup-folded", "true"); setFolded(true); setEditing(false); };
+  const hide = () => { if (window.roundbookPersonal) window.roundbookPersonal.writeGoalSetupFolded(true); else localStorage.setItem("goal-setup-folded", "true"); setFolded(true); setEditing(false); };
   return (
     <>
       {(!goal || editing) && (!folded || editing) && <GoalSetup goal={goal} onSave={(value) => { saved.set(value); setEditing(false); }} onCancel={hide} />}

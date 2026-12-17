@@ -3,9 +3,9 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'"><title>Choose a fixture profile</title><link rel="stylesheet" href="chooser.css"></head>
 <body>
 <main>
-  <h1>Choose a fixture profile</h1>
-  <p>This unfinished pilot is for disposable fixtures only. Do not import personal work.</p>
-  <label for="existing">Existing fixture profiles</label>
+  <h1 id="heading">Choose a fixture profile</h1>
+  <p id="intro">This unfinished pilot is for disposable fixtures only. Do not import personal work.</p>
+  <label id="existing-label" for="existing">Existing fixture profiles</label>
   <div class="row"><select id="existing"><option value="">Choose a profile</option></select><button id="open">Open profile</button></div>
   <label for="snapshot">Recovery snapshot</label>
   <div class="row"><select id="snapshot"><option value="">Choose an older snapshot</option></select><button id="recover" disabled>Recover a copy</button></div>

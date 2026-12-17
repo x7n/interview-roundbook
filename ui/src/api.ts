@@ -24,7 +24,7 @@ export async function api<T = any>(method: string, path: string, body?: unknown)
       body: body === undefined ? undefined : body instanceof Blob ? body : JSON.stringify(body),
     });
   } catch {
-    throw new Error("Roundbook is not running. Start it again with npm start, then retry.");
+    throw new Error(window.roundbookPersonal ? "Roundbook is not responding. Quit and reopen the app, then retry." : "Roundbook is not running. Start it again with npm start, then retry.");
   }
   const answer = await response.json();
   if (!response.ok) throw Object.assign(new Error(answer.error), { status: response.status, confirm: answer.confirm as string | undefined });

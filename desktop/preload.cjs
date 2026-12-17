@@ -1,4 +1,16 @@
-const { ipcRenderer } = require("electron");
+const { contextBridge, ipcRenderer } = require("electron");
+
+if (process.argv.includes("--roundbook-personal")) {
+  const preference = (action, value) => {
+    const result = ipcRenderer.sendSync("personal:preference", action, value);
+    if (result.error) throw new Error(result.error);
+    return result.value;
+  };
+  contextBridge.exposeInMainWorld("roundbookPersonal", {
+    readGoalSetupFolded: () => preference("read"),
+    writeGoalSetupFolded: (value) => preference("write", value),
+  });
+}
 
 document.addEventListener("click", (event) => {
   if (event.defaultPrevented || event.button !== 0) return;

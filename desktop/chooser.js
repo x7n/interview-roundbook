@@ -3,14 +3,25 @@ const api = window.roundbookFixture;
 let selected = false;
 let busy = false;
 let home = "";
+let personal = false;
 function destination() {
-  $("destination").textContent = `Desktop fixture profile: ${home}/profiles/${$("name").value || "default"}`;
+  $("destination").textContent = `Desktop ${personal ? "" : "fixture "}profile: ${home}/profiles/${$("name").value || "default"}`;
 }
 
 async function loadProfiles() {
   const result = await api.profiles();
   const { profiles } = result;
   home = result.home;
+  personal = result.flavor === "personal";
+  if (personal) {
+    document.title = "Choose a profile";
+    $("heading").textContent = "Choose a profile";
+    $("intro").textContent = "This app keeps its profiles separate from browser workspaces.";
+    $("existing-label").textContent = "Existing profiles";
+    $("new").textContent = "Create empty profile";
+    $("choose").textContent = "Choose backup or database";
+    $("source").textContent = "No backup selected.";
+  }
   for (const profile of profiles) {
     const option = document.createElement("option");
     option.value = profile.name;
@@ -58,6 +69,6 @@ $("choose").addEventListener("click", async () => {
   const source = await api.chooseSource();
   selected = !!source;
   $("import").disabled = !selected;
-  $("source").textContent = source ? `Source: ${source.path} · modified ${new Date(source.modified).toLocaleString()}${source.bytes > 2 * 1024 ** 3 ? " · exceeds the current web restore limit" : ""}` : "No fixture selected.";
+  $("source").textContent = source ? `Source: ${source.path} · modified ${new Date(source.modified).toLocaleString()}${source.bytes > 2 * 1024 ** 3 ? " · exceeds the current web restore limit" : ""}` : personal ? "No backup selected." : "No fixture selected.";
 });
 void loadProfiles().catch((error) => { $("error").textContent = error.message; });

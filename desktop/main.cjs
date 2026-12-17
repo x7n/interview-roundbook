@@ -1,27 +1,17 @@
 const { app, BrowserWindow, dialog, ipcMain, session, shell, utilityProcess } = require("electron");
 const { randomBytes } = require("node:crypto");
-const { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } = require("node:fs");
-const { isAbsolute, join } = require("node:path");
+const { existsSync, mkdirSync, readFileSync, readdirSync, statSync } = require("node:fs");
+const { join, resolve } = require("node:path");
+const { fixtureHome } = require("./fixture-home.cjs");
+const { personalHome, personalElectronData } = require("./personal-home.cjs");
+const { readFolded, writeFolded } = require("./preferences.cjs");
+const personal = app.isPackaged && require("../package.json").roundbookFlavor === "personal";
 
 let helper;
 let window;
 let chooser;
 let chosenSource;
 let stopping = false;
-
-function fixtureHome() {
-  const requested = process.env.ROUNDBOOK_DESKTOP_FIXTURE_HOME || join(app.getPath("appData"), "Interview Roundbook Desktop Fixture");
-  if (!isAbsolute(requested)) throw new Error("The fixture workspace path must be absolute.");
-  if (!existsSync(requested)) {
-    mkdirSync(requested, { mode: 0o700 });
-    writeFileSync(join(requested, ".roundbook-desktop-fixture"), "roundbook-fixture-only\n", { mode: 0o600, flag: "wx" });
-  }
-  const home = realpathSync(requested);
-  if (readFileSync(join(home, ".roundbook-desktop-fixture"), "utf8") !== "roundbook-fixture-only\n") {
-    throw new Error("The selected workspace is not marked as a disposable fixture.");
-  }
-  return home;
-}
 
 function external(url) {
   try {
@@ -33,17 +23,17 @@ function external(url) {
 async function start(home, selection) {
   const credential = randomBytes(32).toString("hex");
   const isolated = session.fromPartition(`roundbook-${randomBytes(16).toString("hex")}`);
-  helper = utilityProcess.fork(join(__dirname, "utility.mjs"), [], { serviceName: "Roundbook fixture server", stdio: "ignore" });
+  helper = utilityProcess.fork(join(__dirname, "utility.mjs"), [], { serviceName: personal ? "Roundbook server" : "Roundbook fixture server", stdio: "ignore" });
   let launched = false;
   helper.on("exit", (code) => {
     helper = undefined;
     if (!stopping && launched) {
-      dialog.showErrorBox("Roundbook fixture server stopped", `The fixture server stopped unexpectedly (code ${code}).`);
+      dialog.showErrorBox(personal ? "Roundbook server stopped" : "Roundbook fixture server stopped", `The ${personal ? "server" : "fixture server"} stopped unexpectedly (code ${code}).`);
       app.quit();
     }
   });
   const port = await new Promise((resolve, reject) => {
-    helper.once("exit", () => reject(new Error("The fixture server could not start.")));
+    helper.once("exit", () => reject(new Error(personal ? "The Roundbook server could not start." : "The fixture server could not start.")));
     helper.on("message", (message) => {
       if (message?.type === "ready") resolve(message.port);
       if (message?.type === "error") reject(new Error(message.message));
@@ -63,8 +53,21 @@ async function start(home, selection) {
   });
   window = new BrowserWindow({
     width: 1280, height: 800, show: false,
-    webPreferences: { session: isolated, sandbox: true, contextIsolation: true, nodeIntegration: false, preload: join(__dirname, "preload.cjs") },
+    webPreferences: { session: isolated, sandbox: true, contextIsolation: true, nodeIntegration: false, preload: join(__dirname, "preload.cjs"), additionalArguments: personal ? ["--roundbook-personal"] : [] },
   });
+  if (personal) {
+    const preferences = join(home, "electron-data");
+    const onPreference = (event, action, value) => {
+      try {
+        if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) throw new Error("Invalid preference request.");
+        if (action === "read") event.returnValue = { value: readFolded(preferences) };
+        else if (action === "write" && typeof value === "boolean") { writeFolded(preferences, value); event.returnValue = { value }; }
+        else throw new Error("Invalid preference request.");
+      } catch (error) { event.returnValue = { error: error.message }; }
+    };
+    ipcMain.on("personal:preference", onPreference);
+    window.once("closed", () => ipcMain.removeListener("personal:preference", onPreference));
+  }
   window.webContents.setWindowOpenHandler(({ url }) => {
     const target = new URL(url);
     if (target.origin === origin && /^\/api\/files\/[^/]+$/.test(target.pathname) && target.searchParams.has("view")) {
@@ -160,15 +163,15 @@ function showChooser(home) {
     const profiles = existsSync(root) ? readdirSync(root, { withFileTypes: true })
       .filter((entry) => entry.isDirectory() && /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(entry.name))
       .map((entry) => ({ name: entry.name, active: existsSync(join(root, entry.name, "active.json")) })) : [];
-    return { home, profiles };
+    return { home, profiles, flavor: personal ? "personal" : "fixture" };
   });
   ipcMain.handle("fixture:choose-source", async (event) => {
     fromChooser(event);
-    const result = await dialog.showOpenDialog(chooser, { title: "Choose a disposable fixture backup or database", properties: ["openFile"] });
+    const result = await dialog.showOpenDialog(chooser, { title: personal ? "Choose a backup or database" : "Choose a disposable fixture backup or database", properties: ["openFile"] });
     chosenSource = result.canceled ? undefined : result.filePaths[0];
     if (!chosenSource) return null;
     const stat = statSync(chosenSource);
-    if (!stat.isFile()) throw new Error("Choose a fixture file.");
+    if (!stat.isFile()) throw new Error(personal ? "Choose a backup or database file." : "Choose a fixture file.");
     return { path: chosenSource, modified: stat.mtime.toISOString(), bytes: stat.size };
   });
   ipcMain.handle("fixture:snapshots", (event, profile) => {
@@ -197,7 +200,7 @@ function showChooser(home) {
     if (!selection || !["open", "new", "import", "recover", "generation"].includes(selection.mode) || typeof selection.profile !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(selection.profile)) {
       throw new Error("Choose a valid profile name and action.");
     }
-    if (selection.mode === "import" && !chosenSource) throw new Error("Choose a fixture backup or database first.");
+    if (selection.mode === "import" && !chosenSource) throw new Error(personal ? "Choose a backup or database first." : "Choose a fixture backup or database first.");
     if (selection.mode === "recover") {
       if (typeof selection.snapshot !== "string" || (selection.snapshot !== "original.roundbook-backup" && !/^before-(?:update|restore)-[0-9a-f-]{36}\.roundbook-backup$/.test(selection.snapshot))) throw new Error("Choose a retained snapshot.");
       const confirmed = await dialog.showMessageBox(chooser, { type: "warning", buttons: ["Cancel", "Recover a copy"], defaultId: 0, cancelId: 0,
@@ -210,7 +213,7 @@ function showChooser(home) {
         message: "Open this saved generation?", detail: "Current work stays in a separate generation and will not appear in the selected copy." });
       if (confirmed.response !== 1) return;
     }
-    if (helper) throw new Error("A fixture profile is already starting.");
+    if (helper) throw new Error(personal ? "A profile is already starting." : "A fixture profile is already starting.");
     try {
       await start(home, { mode: selection.mode, profile: selection.profile, ...(selection.mode === "import" ? { source: chosenSource } : {}), ...(selection.mode === "recover" ? { snapshot: selection.snapshot } : {}), ...(selection.mode === "generation" ? { generation: selection.generation } : {}) });
     } catch (error) {
@@ -225,16 +228,16 @@ function showChooser(home) {
 }
 
 try {
-  const home = fixtureHome();
-  const userData = join(home, "electron-data");
-  mkdirSync(userData, { recursive: true, mode: 0o700 });
+  const home = personal ? personalHome(app.getPath("appData"), { bundlePath: resolve(app.getPath("exe"), "../../..") }) : fixtureHome(app.getPath("appData"));
+  const userData = personal ? personalElectronData(home) : join(home, "electron-data");
+  if (!personal) mkdirSync(userData, { recursive: true, mode: 0o700 });
   app.setPath("userData", userData);
   app.whenReady().then(() => showChooser(home)).catch((error) => {
-    dialog.showErrorBox("Roundbook fixture pilot", error.message);
+    dialog.showErrorBox(personal ? "Interview Roundbook" : "Roundbook fixture pilot", error.message);
     app.quit();
   });
 } catch (error) {
-  dialog.showErrorBox("Roundbook fixture pilot", error.message);
+  dialog.showErrorBox(personal ? "Interview Roundbook" : "Roundbook fixture pilot", error.message);
   app.quit();
 }
 app.on("window-all-closed", () => app.quit());
