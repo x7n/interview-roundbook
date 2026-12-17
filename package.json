@@ -20,7 +20,7 @@
     "check:catalog": "node scripts/build-catalog.ts --check",
     "check:public": "node scripts/check-public.ts",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "npm run desktop:helper && node --test \"tests/*.test.ts\"",
+    "test": "npm run build && npm run desktop:helper && node --test \"tests/*.test.ts\"",
     "test:e2e": "vite build && playwright test",
     "test:desktop": "playwright test --config=playwright.desktop.config.ts",
     "check": "npm run typecheck && npm run check:catalog && npm run check:public && npm test"

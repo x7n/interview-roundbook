@@ -203,6 +203,9 @@ npm run desktop:make     # build the fixture app and DMG
 npm run test:desktop     # run packaged fixture journeys after packaging
 ```
 
+`npm test` builds the web interface before running tests because the fixture stage, restore and update checks
+verify that the staged app can serve it.
+
 The unit gate and desktop packaging compile a small POSIX SQLite reservation helper, so they require a C compiler.
 The installed fixture app bundles the helper and does not require a compiler. Direct database import needs write
 permission to reserve SQLite's writer lock but does not write to the source. Use a fresh export for a read-only source
