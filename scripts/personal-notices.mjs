@@ -171,6 +171,10 @@ function buildIndex(contents, renderer, runtimeDir) {
     for (const reason of group.unresolved) unresolved.push({ location: `dist/ui/fonts/${family}`, component: family, reason });
   }
   for (const location of [...rendered].sort()) attribute(location, locations.includes(location));
+  const attributed = new Set([...packages.values()].map(({ name, version }) => `${name}@${version}`));
+  for (const key of Object.keys(policy.packages)) {
+    check(attributed.has(key), `Reviewed package no longer ships: ${key}. Recheck its notice policy.`);
+  }
   const rendererScripts = Object.keys(actualFiles).filter((file) => file.endsWith(".js"));
   const embeddedByHash = new Map();
   for (const file of rendererScripts) {
