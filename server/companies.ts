@@ -4,6 +4,7 @@ import {
   type CompanyDetail, type CompanyProcess, type CompanyRole, type CompanySummary, type RoundOrigin, type RoundQuestion, type Stage, type Status,
 } from "../shared/types.ts";
 import { templateFor } from "../shared/roles.ts";
+import { companyName, companyNameKey } from "../shared/company-name.ts";
 import { all, get, newId, now, run, tx, HAS_ANSWER, HAS_DIAGRAM } from "./db.ts";
 import { AppError, notFound } from "./errors.ts";
 import { sameContent, sameRounds, suggestQuestions, type NewRound } from "./rounds.ts";
@@ -63,9 +64,15 @@ function nameTaken(db: DatabaseSync, name: string, except = ""): boolean {
   return !!get(db, "SELECT 1 FROM companies WHERE name = ? AND id != ?", name, except);
 }
 
+export function matchingCompanies(db: DatabaseSync, name: string): { id: string; name: string }[] {
+  const key = companyNameKey(name);
+  return all<{ id: string; name: string }>(db, "SELECT id, name FROM companies").filter((company) => companyNameKey(company.name) === key);
+}
+
 export function addCompany(db: DatabaseSync, name: string, culture = ""): string {
+  name = companyName(name);
   required(name, "company name");
-  if (nameTaken(db, name)) throw new AppError(409, `${name} is already in your companies.`);
+  if (matchingCompanies(db, name).length) throw new AppError(409, `${name} is already in your companies.`);
   const id = newId();
   run(db, "INSERT INTO companies (id, name, created_at, culture) VALUES (?, ?, ?, ?)", id, name, now(), culture);
   return id;

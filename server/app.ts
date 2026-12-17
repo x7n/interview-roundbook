@@ -106,7 +106,7 @@ export function createApp(workspace: AppWorkspace, client = new PublicClient(), 
       dates: { ...date("research"), ...date("apply"), ...date("practice"), ...date("interview") },
       targets: body.targets.map((entry) => {
         const t = object(entry);
-        return { ...(t.roleId !== undefined && { roleId: line(t.roleId) }), company: line(t.company), role: line(t.role) };
+        return { ...(t.roleId !== undefined && { roleId: line(t.roleId) }), ...(t.companyId !== undefined && { companyId: line(t.companyId) }), company: line(t.company), role: line(t.role) };
       }),
       replace: body.replace === true,
     }));

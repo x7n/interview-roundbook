@@ -369,6 +369,12 @@ dd { overflow-wrap: anywhere; }
 .round-line button[aria-pressed="true"] { background: var(--chosen); border-color: var(--lit); color: var(--lit); }
 .picker { display: grid; gap: 8px; }
 .picker-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.company-combobox { position: relative; min-width: 0; width: 100%; }
+.company-combobox input { width: 100%; }
+.company-suggestions { max-height: 16rem; overflow-y: auto; margin: 4px 0 0; padding: 4px; list-style: none; background: var(--card); border: 1px solid var(--line-strong); border-radius: 6px; box-shadow: 0 4px 12px #0002; }
+.company-suggestions li { display: flex; justify-content: space-between; gap: 8px; padding: 8px; cursor: pointer; overflow-wrap: anywhere; }
+.company-suggestions li[aria-selected="true"], .company-suggestions li:hover { background: var(--chosen); }
+.company-suggestions small { min-width: 0; overflow-wrap: anywhere; text-align: right; }
 .chip-btn { appearance: none; min-height: 30px; padding: 2px 11px; border: 1px solid var(--line-strong); border-radius: 20px; background: var(--card); color: var(--ink); font: inherit; cursor: pointer; }
 .chip-btn[aria-pressed="true"] { background: var(--chosen); border-color: var(--lit); color: var(--lit); }
 .chip-btn[aria-pressed="true"]::before { content: "✓ "; }

@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { DATED_GOAL_STEPS as DATED, dayNumber, suggestedDates, type DatedGoalStep as Dated } from "../shared/goal.ts";
 export { suggestedDates } from "../shared/goal.ts";
 import { GOAL_STEPS, type GoalDetail, type GoalOwnStep, type GoalStep, type GoalTarget } from "../shared/types.ts";
-import { addCompany, addRole, findRole } from "./companies.ts";
+import { addCompany, addRole, findRole, matchingCompanies } from "./companies.ts";
 import { all, get, newId, run, tx } from "./db.ts";
 import { AppError } from "./errors.ts";
 import { checkDay } from "./positions.ts";
@@ -15,7 +15,7 @@ export interface GoalInput {
   /** A step left out keeps its saved date; null resets it to the suggestion. */
   dates: Partial<Record<Dated, string | null>>;
   /** A target already saved is named by its role id and kept even when the role or company was renamed; names are for additions. */
-  targets: { roleId?: string; company?: string; role?: string }[];
+  targets: { roleId?: string; companyId?: string; company?: string; role?: string }[];
   /** Saying so is the only way to replace a goal that was reached. */
   replace?: boolean;
 }
@@ -77,7 +77,9 @@ function checkInput(input: GoalInput, setOn: string, saved: (string | null)[]): 
 }
 
 function findCompany(db: DatabaseSync, name: string): string {
-  return get<{ id: string }>(db, "SELECT id FROM companies WHERE name = ?", name)?.id ?? addCompany(db, name);
+  const matches = matchingCompanies(db, name);
+  if (matches.length > 1) throw new AppError(409, `More than one saved company matches ${name}. Choose a company explicitly; nothing was changed.`);
+  return matches[0]?.id ?? addCompany(db, name);
 }
 
 /**
@@ -103,7 +105,7 @@ export function saveGoal(db: DatabaseSync, input: GoalInput): GoalDetail {
     if (existing && !open) run(db, "DELETE FROM goal");
 
     const wanted = new Set<string>();
-    for (const { roleId, company, role } of input.targets) {
+    for (const { roleId, companyId: selectedCompanyId, company, role } of input.targets) {
       if (roleId) {
         if (!get(db, "SELECT 1 FROM company_roles WHERE id = ?", roleId)) {
           throw new AppError(409, "A position in this goal was removed from its company. Reload the goal and try again; nothing was changed.");
@@ -112,7 +114,10 @@ export function saveGoal(db: DatabaseSync, input: GoalInput): GoalDetail {
         continue;
       }
       if (!company || !role) throw new AppError(400, "Name the company and the position for every target.");
-      const companyId = findCompany(db, company);
+      if (selectedCompanyId && !get(db, "SELECT 1 FROM companies WHERE id = ?", selectedCompanyId)) {
+        throw new AppError(409, "A selected company was removed. Reload and choose a company; nothing was changed.");
+      }
+      const companyId = selectedCompanyId ?? findCompany(db, company);
       wanted.add((findRole(db, companyId, role) ?? { id: addRole(db, companyId, role) }).id);
     }
 

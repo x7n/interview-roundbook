@@ -52,7 +52,9 @@ names.
   removing its linked question. Closing the research panel keeps its draft on the company page. Importing, canceling,
   leaving the company page or reloading clears the draft. Links and provenance are kept in the workspace backup.
 - **Question bank**: add a question and link it to as many companies as you like. Find them by typing, or type a
-  new name to add that company.
+  new name to add that company. Companies, Goal and the question bank offer saved names and a bundled list of tech
+  employers as local suggestions; typing does not search the web or create a company. Choose a name or type your own,
+  then save explicitly.
 - **Applications** follows every job from the first match to the offer. Four counts (Applied, Past the first screen,
   Still going, Offers) sit above one row per kind of round with how many jobs moved on, are there now and ended
   there. Pressing a count or a stage lists exactly those jobs. On each job, **Heard back**, **Passed** and **Ended**

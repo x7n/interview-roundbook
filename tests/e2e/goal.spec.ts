@@ -13,7 +13,7 @@ test("setup saves two companies and positions and source changes reach Goal", as
   const picker = page.getByRole("group", { name: "Target companies" });
   for (const name of ["Northwind", "Finch Works"]) {
     await picker.getByLabel("Find a company").fill(name);
-    await picker.getByRole("button", { name: `Add “${name}” as a new company` }).click();
+    await picker.getByRole("option", { name: `Use “${name}” as typed` }).click();
   }
   for (const role of ["Backend Engineer", "Product Designer"]) await page.getByRole("button", { name: role, exact: true }).click();
   await page.getByLabel("Offer by").fill(plus(90));
