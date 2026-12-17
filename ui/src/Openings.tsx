@@ -284,14 +284,15 @@ function Results({ postings, sources, focus, reload, go }: {
         {shown.length === 0 && <Empty title="Nothing here"><p>Change the filters to see more.</p></Empty>}
         {shown.length > count && <Button onClick={() => setCount(count + PAGE)}>Show {Math.min(PAGE, shown.length - count)} more</Button>}
       </div>
-      {selected && <Detail key={selected.id} id={selected.id} sources={sources} busy={!!busy} reload={reload} onTriage={(to) => triage([selected.id], to)} go={go} />}
+      {selected && <Detail key={selected.id} summary={selected} sources={sources} busy={!!busy} reload={reload} onTriage={(to) => triage([selected.id], to)} go={go} />}
     </div>
   );
 }
 
-function Detail({ id, sources, busy, reload, onTriage, go }: {
-  id: string; sources: Source[]; busy: boolean; reload: () => Promise<void>; onTriage: (to: Triage) => void; go: (path: string) => void;
+function Detail({ summary, sources, busy, reload, onTriage, go }: {
+  summary: PostingSummary; sources: Source[]; busy: boolean; reload: () => Promise<void>; onTriage: (to: Triage) => void; go: (path: string) => void;
 }) {
+  const id = summary.id;
   const posting = useApi<PostingDetail>(`/api/postings/${id}`);
   const { busy: checking, act } = useAction();
   const p = posting.data;
@@ -304,14 +305,14 @@ function Detail({ id, sources, busy, reload, onTriage, go }: {
       <p className="eyebrow">{p.company} · {p.role}</p>
       <h2>{p.title}</h2>
       <p className="muted">{[p.location, p.postedAt && `posted ${day(p.postedAt)}`].filter(Boolean).join(" · ")}</p>
-      <p className="row small"><AvailabilityTag value={p.availability} /><span className="muted">{p.source === "pasted" ? "added" : "checked"} {ago(p.lastCheckedAt)} · {p.url ? <a href={p.url} target="_blank" rel="noreferrer">{from}</a> : from}</span></p>
+      <p className="row small"><AvailabilityTag value={summary.availability} /><span className="muted">{p.source === "pasted" ? "added" : "checked"} {ago(summary.lastCheckedAt)} · {p.url ? <a href={p.url} target="_blank" rel="noreferrer">{from}</a> : from}</span></p>
       {p.sourceReferences.length > 1 && <p className="small">Also listed at {p.sourceReferences.map((reference, index) => <span key={`${reference.source}-${index}`}>{index > 0 && ", "}{reference.url ? <a href={reference.url} target="_blank" rel="noreferrer">{sources.find((source) => source.id === reference.source)?.name ?? reference.source}</a> : reference.source}{reference.checkedAt ? ` · checked ${ago(reference.checkedAt)}` : " · unverified"}</span>)}.</p>}
       <div className="row">
         {p.positionId ? (
           <Button tone="primary" onClick={() => go(`/board/${p.positionId}`)}>Open on the board</Button>
         ) : (
           <>
-            <Button tone="primary" disabled={busy || p.availability === "closed"} onClick={() => onTriage("interested")}>Mark Interested</Button>
+            <Button tone="primary" disabled={busy || summary.availability === "closed"} onClick={() => onTriage("interested")}>Mark Interested</Button>
             {p.triage !== "reviewing" && <Button disabled={busy} onClick={() => onTriage("reviewing")}>Review later</Button>}
             {p.triage === "dismissed" ? <Button tone="quiet" disabled={busy} onClick={() => onTriage("new")}>Bring back</Button> : <Button tone="quiet" disabled={busy} onClick={() => onTriage("dismissed")}>Dismiss</Button>}
           </>
