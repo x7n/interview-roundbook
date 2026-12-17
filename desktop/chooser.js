@@ -3,8 +3,18 @@ const api = window.roundbookFixture;
 let selected = false;
 let busy = false;
 let home = "";
+const personal = api.personal;
+if (!personal) {
+  document.title = "Choose a fixture profile";
+  $("heading").textContent = "Choose a fixture profile";
+  $("intro").textContent = "This unfinished pilot is for disposable fixtures only. Do not import personal work.";
+  $("existing-label").textContent = "Existing fixture profiles";
+  $("new").textContent = "Create empty fixture";
+  $("choose").textContent = "Choose fixture backup or database";
+  $("source").textContent = "No fixture selected.";
+}
 function destination() {
-  $("destination").textContent = `Desktop fixture profile: ${home}/profiles/${$("name").value || "default"}`;
+  $("destination").textContent = `Desktop ${personal ? "" : "fixture "}profile: ${home}/profiles/${$("name").value || "default"}`;
 }
 
 async function loadProfiles() {
@@ -58,6 +68,6 @@ $("choose").addEventListener("click", async () => {
   const source = await api.chooseSource();
   selected = !!source;
   $("import").disabled = !selected;
-  $("source").textContent = source ? `Source: ${source.path} · modified ${new Date(source.modified).toLocaleString()}${source.bytes > 2 * 1024 ** 3 ? " · exceeds the current web restore limit" : ""}` : "No fixture selected.";
+  $("source").textContent = source ? `Source: ${source.path} · modified ${new Date(source.modified).toLocaleString()}${source.bytes > 2 * 1024 ** 3 ? " · exceeds the current web restore limit" : ""}` : personal ? "No backup selected." : "No fixture selected.";
 });
 void loadProfiles().catch((error) => { $("error").textContent = error.message; });

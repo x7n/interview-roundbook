@@ -1,11 +1,11 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'"><title>Choose a fixture profile</title><link rel="stylesheet" href="chooser.css"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'"><title>Choose a profile</title><link rel="stylesheet" href="chooser.css"></head>
 <body>
 <main>
-  <h1>Choose a fixture profile</h1>
-  <p>This unfinished pilot is for disposable fixtures only. Do not import personal work.</p>
-  <label for="existing">Existing fixture profiles</label>
+  <h1 id="heading">Choose a profile</h1>
+  <p id="intro">This app keeps its profiles separate from browser workspaces.</p>
+  <label id="existing-label" for="existing">Existing profiles</label>
   <div class="row"><select id="existing"><option value="">Choose a profile</option></select><button id="open">Open profile</button></div>
   <label for="snapshot">Recovery snapshot</label>
   <div class="row"><select id="snapshot"><option value="">Choose an older snapshot</option></select><button id="recover" disabled>Recover a copy</button></div>
@@ -16,8 +16,8 @@
   <hr>
   <label for="name">New profile name</label><input id="name" maxlength="40" autocomplete="off" placeholder="default">
   <p>Use letters, numbers, hyphens or underscores. Existing profiles are never overwritten.</p>
-  <div class="row"><button id="new">Create empty fixture</button><button id="choose">Choose fixture backup or database</button></div>
-  <p id="source">No fixture selected.</p>
+  <div class="row"><button id="new">Create empty profile</button><button id="choose">Choose backup or database</button></div>
+  <p id="source">No backup selected.</p>
   <p id="destination"></p>
   <button id="import" disabled>Import verified copy</button>
   <p id="warning">An export is a point-in-time copy. Save and close the old server first. The original remains separate and does not sync.</p>

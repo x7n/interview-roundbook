@@ -24,7 +24,7 @@ export function WorkspacePage({ info, reload }: { info: Workspace | null; reload
             <dt>Catalog</dt><dd>Version {info.catalogVersion} · {info.catalogCount} public questions</dd>
             <dt>Your questions</dt><dd>{info.privateQuestions}</dd>
           </dl>
-          <p className="muted small">Another profile has its own folder and sees none of this. Start one with <code>npm start -- --profile name</code>.</p>
+          <p className="muted small">Another profile has its own folder and sees none of this. {window.roundbookPersonal ? "Quit and reopen Interview Roundbook to choose or create another profile." : <>Start one with <code>npm start -- --profile name</code>.</>}</p>
         </section>
         <Backup onRestored={async () => { forgetNotes(); await reload(); setRestored(restored + 1); }} />
         <LocalModel key={`model-${restored}`} />

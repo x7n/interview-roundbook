@@ -6,21 +6,37 @@ import { api, useApi } from "./api.ts";
 import { CompanyPicker, nameKey, type Picked } from "./CompanyPicker.tsx";
 import { Today } from "./Today.tsx";
 import { GoalDashboard } from "./GoalDashboard.tsx";
-import { Button, Failed, today, useAction } from "./ui.tsx";
+import { Button, Failed, today, useAction, useNotify } from "./ui.tsx";
 
 const pairKey = (company: string, role: string) => `${nameKey(company)}\u0000${nameKey(role)}`;
 const goalRoles = (goal: GoalDetail) => [...new Map(goal.targets.map((target) => [nameKey(target.role), target.role])).values()];
 
 type GoalResponse = { goal: GoalDetail | null };
 
+declare global {
+  interface Window {
+    roundbookPersonal?: { readGoalSetupFolded: () => boolean; writeGoalSetupFolded: (value: boolean) => void };
+  }
+}
+
 export function Goal() {
   const saved = useApi<GoalResponse>("/api/goal");
   const [editing, setEditing] = useState(false);
-  const [folded, setFolded] = useState(() => localStorage.getItem("goal-setup-folded") === "true");
+  const notify = useNotify();
+  const [folded, setFolded] = useState(() => {
+    try { return window.roundbookPersonal?.readGoalSetupFolded() ?? (localStorage.getItem("goal-setup-folded") === "true"); }
+    catch { return false; }
+  });
   if (saved.error) return <Failed message={saved.error} />;
   if (!saved.ready || !saved.data) return null;
   const goal = saved.data.goal;
-  const hide = () => { localStorage.setItem("goal-setup-folded", "true"); setFolded(true); setEditing(false); };
+  const hide = () => {
+    try {
+      if (window.roundbookPersonal) window.roundbookPersonal.writeGoalSetupFolded(true);
+      else localStorage.setItem("goal-setup-folded", "true");
+      setFolded(true); setEditing(false);
+    } catch { notify("Could not save the Goal preference. Please try again.", "error"); }
+  };
   return (
     <>
       {(!goal || editing) && (!folded || editing) && <GoalSetup goal={goal} onSave={(value) => { saved.set(value); setEditing(false); }} onCancel={hide} />}

@@ -6,23 +6,35 @@ written answers and architecture diagrams.
 
 Your work is kept in one private folder on your computer. There is no account and no hosted service.
 
-## Install and run (supported path)
+## Install and run on an Apple Silicon Mac
 
-The supported way to use Roundbook is to run it from its source checkout. You need Git, [Node.js](https://nodejs.org)
-24.2 or later (which includes npm), and a browser. No system-wide install or administrator access is needed.
+Build from a clean checkout of the reviewed source. The build needs Git, [Node.js](https://nodejs.org) 24.2 or later,
+npm and a C compiler. No administrator access is needed. Review the [desktop build advisories](#desktop-build-advisories)
+before installing dependencies or packaging the app.
 
 ```shell
 git clone https://github.com/x7n/interview-roundbook.git
 cd interview-roundbook
 npm ci
-npm start
+npm run desktop:personal
 ```
 
-On first launch, Roundbook opens in your browser at `http://127.0.0.1:4317` with an empty personal workspace; it does
-not add sample jobs. Keep the terminal open while you use it, and press Control-C to stop. `npm start -- --help` lists
-the options. Your workspace is stored separately from the checkout; see [What is private and what is public](#what-is-private-and-what-is-public).
+Copy `out/Interview Roundbook-darwin-arm64/Interview Roundbook.app` into your own Applications folder. Open it from
+Finder and create an empty profile or choose an existing one. Starting the app does not require a terminal, a separate
+Node.js installation or a local model. If macOS refuses to open it, stop; do not disable security
+protections to force it open. The app has no published installer, notarization or automatic update.
 
-To update, run `git pull` and `npm ci`, then start it again.
+To update manually, finish pending saves and quit. Keep the previous verified app and a compatible backup in a
+private location. Build the newer reviewed source in a clean checkout using the commands above, then replace the app
+in Applications with the new build. Open it and verify your work. The app keeps a compatible snapshot before opening
+a profile with a different release. If recovery is needed, choose a retained snapshot in the profile chooser and
+recover a copy; keep newer generations and use a compatible app to reopen them. Never overwrite later edits with an
+older backup.
+
+The Mac app and browser workspaces are separate and do not sync. To move a copy, finish browser saves, export a fresh
+backup from Workspace and keep the original privately. Import a copy into a new Mac profile, then verify important
+records, diagrams and attachments. The backup is unencrypted. Source/browser use remains available for development and
+recovery; see [Develop](#develop).
 
 ## Where things are
 
@@ -137,11 +149,12 @@ the PDF you sent.
 | Résumés, sent PDFs, match scores and prompts | The app's code |
 | Positions, statuses and saved openings | |
 
-- The server listens on `127.0.0.1` only, so other computers cannot reach it. Someone else who is logged in to
-  the same computer could open the page while it is running.
-- Private work is kept outside the source folder, in a file only your user account can read. The Workspace page
-  shows where. Set `ROUNDBOOK_HOME` to choose another place.
-- `npm start -- --profile <name>` opens a separate workspace. Profiles share the public questions and nothing else.
+- The server listens on `127.0.0.1` only, so other computers cannot reach it. The desktop app uses a session-bound
+  connection; the source/browser server may be opened by another user on the same computer while it is running.
+- The Mac app keeps its profiles in a separate owner-only application data folder. The source/browser workspace is
+  outside the source folder; its Workspace page shows where, and `ROUNDBOOK_HOME` chooses another browser location.
+- In the source/browser workflow, `npm start -- --profile <name>` opens a separate workspace. Profiles share the
+  public questions and nothing else.
 - **Back up** from the Workspace page. The backup is one file with everything in it. It is not encrypted, so keep
   it somewhere private. Restoring keeps a copy of the work it replaces. When a new Roundbook has to change how
   the workspace is saved, it first writes a `before-upgrade-…` copy of the file beside it, and a backup made by an
@@ -194,10 +207,14 @@ would publish.
 
 ## Develop
 
+For the source/browser workflow, run `npm ci` in a checkout and then `npm start`. Open the shown loopback address in
+a browser, keep the terminal open, and press Control-C to stop. `npm start -- --help` lists profiles and options.
+
 ```shell
 npm run dev        # rebuild the interface as it changes; run npm start beside it
 npm run check      # types, catalog, private files and unit tests
 npm run test:e2e   # the seven steps in your installed Chrome
+npm run desktop:personal # build the Apple Silicon personal app
 npm run desktop:package  # build an Apple Silicon fixture app
 npm run desktop:make     # build the fixture app and DMG
 npm run test:desktop     # run packaged fixture journeys after packaging
@@ -206,20 +223,25 @@ npm run test:desktop     # run packaged fixture journeys after packaging
 `npm test` builds the web interface before running tests because the fixture stage, restore and update checks
 verify that the staged app can serve it.
 
-The unit gate and desktop packaging compile a small POSIX SQLite reservation helper, so they require a C compiler.
-The installed fixture app bundles the helper and does not require a compiler. Direct database import needs write
+The unit gate and desktop packaging compile a small POSIX SQLite reservation helper and, on macOS, an ACL-check
+helper, so they require a C compiler. The packaged apps bundle the helpers and do not require a compiler. Direct database import needs write
 permission to reserve SQLite's writer lock but does not write to the source. Use a fresh export for a read-only source
 or one in WAL mode.
 
-The Apple Silicon desktop pilot is fixture-only and unfinished, not a supported installation path or a release. There
-is no signed, notarized or published desktop installer. It creates a separate fixture-only directory on first launch.
+### Desktop build advisories
+
 The development lockfile has high-severity advisories in the Forge native rebuild and DMG-maker dependency chains.
-These tools run during packaging; the production dependency audit is clean. The supplied dirty development-bundle
-inventory did not contain the five audited package names, but it is not a final app artifact and does not establish
-what a future package contains. Until a supported upstream dependency chain clears the advisories, build only from
-trusted source and lockfile inputs, review changes before running install or packaging commands, and do not use
-untrusted archives or project sources in the build environment. This is build-tool exposure, not evidence of a runtime
-vulnerability in the fixture app; final-artifact reachability remains unverified.
+These tools run when packaging the personal and fixture apps; the production dependency audit is clean. The supplied
+dirty development-bundle inventory did not contain the five audited package names, but it is not a final app artifact
+and does not establish what a future package contains. Until a supported upstream dependency chain clears the
+advisories, build only from trusted source and lockfile inputs, review changes before running install or packaging
+commands, and do not use untrusted archives or project sources in the build environment. This is build-tool exposure,
+not evidence of a runtime vulnerability in either app; final-artifact reachability remains unverified.
+
+### Fixture pilot
+
+The separate Apple Silicon desktop pilot is fixture-only and unfinished; it is not the personal app. It creates a
+separate fixture-only directory on first launch. There is no signed, notarized or published desktop installer.
 
 To use another disposable fixture directory, add a `.roundbook-desktop-fixture` file containing exactly
 `roundbook-fixture-only` followed by a newline, and set `ROUNDBOOK_DESKTOP_FIXTURE_HOME` to that directory's absolute
