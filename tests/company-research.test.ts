@@ -122,12 +122,11 @@ test("research holds end after deliberate placement or removing and re-adding a 
   assert.ok(withRound.processes.find((p) => p.id === process.id)!.rounds.find((r) => r.name === "Architecture discussion")!.questions.some((q) => q.id === id));
 
   const second = await app.api<CompanyDetail>("POST", "/api/companies", { name: "Airbnb" });
-  await app.api("POST", `/api/companies/${second.id}/roles`, { name: "Backend Engineer" });
   const linked = { ...own, label: own.label, questionId: id };
   await app.api("POST", `/api/companies/${second.id}/research`, { items: [linked] });
   await app.api("DELETE", `/api/companies/${second.id}/questions/${encodeURIComponent(id)}`);
   const readded = await app.api<CompanyDetail>("PUT", `/api/companies/${second.id}/questions/${encodeURIComponent(id)}`);
-  assert.ok(readded.processes.flatMap((p) => p.rounds).some((r) => r.questions.some((q) => q.id === id)));
+  assert.deepEqual(readded.notInRound.map((q) => q.id), [id]);
   const another = await app.api<CompanyDetail>("POST", `/api/companies/${second.id}/roles`, { name: "Platform Engineer" });
   const newProcess = another.processes.find((p) => p.roleIds.includes(another.roles.find((r) => r.name === "Platform Engineer")!.id))!;
   assert.ok(newProcess.rounds.some((r) => r.questions.some((q) => q.id === id)));
