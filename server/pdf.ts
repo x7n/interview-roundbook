@@ -115,7 +115,10 @@ interface TextItem {
 }
 
 async function openPdf(bytes: Uint8Array) {
-  const { getDocument, VerbosityLevel } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const { getDocument, GlobalWorkerOptions, VerbosityLevel } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  // PDF.js sets no Node worker default in Electron's utility process.
+  // A local module URL lets its in-process fallback load the matching worker.
+  GlobalWorkerOptions.workerSrc ||= import.meta.resolve("pdfjs-dist/legacy/build/pdf.worker.mjs");
   // pdf.js takes ownership of the buffer it is given, so it gets a copy.
   return getDocument({ data: new Uint8Array(bytes), verbosity: VerbosityLevel.ERRORS });
 }
