@@ -46,7 +46,8 @@ snapshot as a copy instead of downgrading the active database.
 This checklist is preparation only; signing and the first publication require separate approval. Before any future
 release, confirm distribution rights (the public source currently has no code license). Bump the stable package
 version and review the exact commit; tag that commit only when publication is approved. Build the personal arm64 app
-from a clean checkout. For distribution, obtain an approved Developer ID Application signature, enable Hardened
+from a clean checkout. Before signing, [verify the notices in the actual app bundle](release/notices-review.md) and
+resolve every distribution blocker. For distribution, obtain an approved Developer ID Application signature, enable Hardened
 Runtime, notarize and staple the applicable ticket. Package the personal Apple Silicon DMG as
 `Interview-Roundbook-Personal-<version>-darwin-arm64.dmg`; fixture packages and source archives do not qualify.
 Record release notes, supported macOS requirements, source commit and final asset SHA-256. Verify the quarantined

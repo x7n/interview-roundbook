@@ -1,4 +1,6 @@
-import { cpSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { cpSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
@@ -38,8 +40,39 @@ function employerNames(): Plugin {
   };
 }
 
+function personalRendererInventory(): Plugin {
+  const project = fileURLToPath(new URL(".", import.meta.url));
+  const normalize = (id: string, asset: boolean) => {
+    const path = id.replace(/^\0/, "").split("?")[0]!;
+    if (!asset && !isAbsolute(path)) return id;
+    const input = relative(project, resolve(project, "ui", path));
+    if (input === ".." || input.startsWith("../")) throw new Error(`Renderer input is outside the checkout: ${id}`);
+    return input;
+  };
+  return {
+    name: "personal-renderer-inventory",
+    writeBundle: {
+      order: "post",
+      sequential: true,
+      handler({ dir }, bundle) {
+        if (!dir) throw new Error("Missing renderer output directory");
+        const inputs = Object.entries(bundle).sort(([a], [b]) => a.localeCompare(b)).map(([file, output]) => ({
+          file,
+          sources: [...new Set((output.type === "chunk" ? output.moduleIds : output.originalFileNames)
+            .map((id) => normalize(id, output.type === "asset")))].sort(),
+        }));
+        const files = Object.fromEntries(readdirSync(dir, { recursive: true, withFileTypes: true })
+          .filter((entry) => entry.isFile()).map((entry) => relative(dir, join(entry.parentPath, entry.name))).sort()
+          .map((file) => [file, createHash("sha256").update(readFileSync(join(dir, file))).digest("hex")]));
+        writeFileSync(join(dir, "..", "personal-renderer-inventory.json"), JSON.stringify({ inputs, files }));
+      },
+    },
+  };
+}
+
 export default defineConfig({
   root: "ui",
   build: { outDir: "../dist/ui", emptyOutDir: true, chunkSizeWarningLimit: 4000 },
-  plugins: [react(), employerNames(), localExcalidrawFonts()],
+  plugins: [react(), employerNames(), localExcalidrawFonts(),
+    ...(process.env.ROUNDBOOK_PERSONAL_BUILD === "1" ? [personalRendererInventory()] : [])],
 });

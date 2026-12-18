@@ -15,7 +15,7 @@
     "build": "vite build",
     "desktop:helper": "cc -std=c11 -O2 -Wall -Wextra -o desktop/sqlite-reservation-bin desktop/sqlite-reservation.c && if [ \"$(uname -s)\" = Darwin ]; then cc -std=c11 -O2 -Wall -Wextra -o desktop/acl-check-bin desktop/acl-check.c; fi",
     "desktop:package": "npm run desktop:helper && npm run build && electron-forge package --platform=darwin --arch=arm64",
-    "desktop:personal": "npm run desktop:helper && npm run build && node scripts/package-personal.mjs",
+    "desktop:personal": "npm run desktop:helper && ROUNDBOOK_PERSONAL_BUILD=1 npm run build && node scripts/package-personal.mjs",
     "desktop:make": "npm run desktop:helper && npm run build && electron-forge make --platform=darwin --arch=arm64",
     "catalog": "node scripts/build-catalog.ts",
     "check:catalog": "node scripts/build-catalog.ts --check",
