@@ -27,12 +27,13 @@ test("from an empty workspace a company is prepared with no job, and a question 
   await page.getByLabel("Culture and core values").fill("Ownership, plain writing, small teams.");
   await expect(page.getByText("Saved on this computer")).toBeVisible();
 
+  await page.getByRole("button", { name: "Next", exact: true }).click();
   for (const role of ["Backend Engineer", "Platform Engineer", "Product Designer"]) {
     await page.getByLabel("Add a role").fill(role);
     await page.getByRole("button", { name: "Add a role" }).click();
     await expect(page.getByText(role).first()).toBeVisible();
   }
-  const detail = () => app.api<CompanyDetail>("GET", `/api/companies/${new URL(page.url().split("#")[1]!, app.base).pathname.split("/").pop()}`);
+  const detail = () => app.api<CompanyDetail>("GET", `/api/companies/${new URL(page.url().split("#")[1]!, app.base).pathname.split("/")[2]}`);
   expect((await detail()).processes).toHaveLength(3);
 
   // Two roles share one process; the third keeps its own.
