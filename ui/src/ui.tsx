@@ -63,44 +63,59 @@ export function Dialog({ title, onClose, children, wide }: { title: string; onCl
   );
 }
 
-type Notify = (message: string, tone?: "ok" | "error") => void;
-const Notices = createContext<Notify>(() => {});
+type NoticeId = symbol;
+type Notify = (message: string, tone?: "ok" | "error") => NoticeId;
+const Notices = createContext<Notify>(() => Symbol());
+const ClearNotice = createContext<(id: NoticeId) => void>(() => {});
 export const useNotify = () => useContext(Notices);
 
 export function NoticeProvider({ children }: { children: ReactNode }) {
-  const [notice, setNotice] = useState<{ message: string; tone: "ok" | "error"; key: number } | null>(null);
+  const [notice, setNotice] = useState<{ message: string; tone: "ok" | "error"; id: NoticeId; key: number } | null>(null);
   useEffect(() => {
     if (!notice || notice.tone === "error") return;
     const timer = window.setTimeout(() => setNotice(null), 5000);
     return () => window.clearTimeout(timer);
   }, [notice]);
-  const notify: Notify = (message, tone = "ok") => setNotice({ message, tone, key: Date.now() });
+  const notify: Notify = (message, tone = "ok") => {
+    const id = Symbol();
+    setNotice({ message, tone, id, key: Date.now() });
+    return id;
+  };
+  const clearNotice = (id: NoticeId) => setNotice((current) => current?.id === id ? null : current);
   return (
     <Notices.Provider value={notify}>
-      {children}
-      <div className="notice-area" role="status" aria-live="polite">
-        {notice && (
-          <div className={`notice notice-${notice.tone}`} key={notice.key}>
-            <span>{notice.message}</span>
-            <button type="button" aria-label="Dismiss" onClick={() => setNotice(null)}>×</button>
-          </div>
-        )}
-      </div>
+      <ClearNotice.Provider value={clearNotice}>
+        {children}
+        <div className="notice-area" role="status" aria-live="polite">
+          {notice && (
+            <div className={`notice notice-${notice.tone}`} key={notice.key}>
+              <span>{notice.message}</span>
+              <button type="button" aria-label="Dismiss" onClick={() => setNotice(null)}>×</button>
+            </div>
+          )}
+        </div>
+      </ClearNotice.Provider>
     </Notices.Provider>
   );
 }
 
 /** Runs an action once at a time and shows its error where the person is looking. */
-export function useAction() {
+export function useAction({ clearErrorOnSuccess = false }: { clearErrorOnSuccess?: boolean } = {}) {
   const notify = useNotify();
+  const clearNotice = useContext(ClearNotice);
+  const errorNotice = useRef<NoticeId | null>(null);
   const [busy, setBusy] = useState("");
   const act = async (name: string, work: () => Promise<unknown>) => {
     if (busy) return;
     setBusy(name);
     try {
       await work();
+      if (clearErrorOnSuccess && errorNotice.current) {
+        clearNotice(errorNotice.current);
+        errorNotice.current = null;
+      }
     } catch (error) {
-      notify((error as Error).message, "error");
+      errorNotice.current = notify((error as Error).message, "error");
     } finally {
       setBusy("");
     }
