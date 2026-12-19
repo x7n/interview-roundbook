@@ -1,0 +1,26 @@
+// Intent: issue #27 requires out-of-order and coincident goal dates to display coherently.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { timeline } from "../shared/goal.ts";
+import type { GoalDetail } from "../shared/types.ts";
+
+const goal: Pick<GoalDetail, "setOn" | "dates"> = {
+  setOn: "2027-01-01",
+  dates: {
+    research: { date: "2027-01-12", edited: true },
+    apply: { date: "2027-01-08", edited: true },
+    practice: { date: "2027-01-08", edited: true },
+    interview: { date: "2027-04-20", edited: true },
+    offer: { date: "2027-03-18", edited: true },
+    start: { date: "2027-04-17", edited: true },
+  },
+};
+
+test("milestones follow due dates and today uses the midpoint of coincident milestones", () => {
+  const result = timeline(goal, "2027-01-08");
+  assert.deepEqual(result.steps, ["apply", "practice", "research", "offer", "start", "interview"]);
+  assert.equal(result.position, 1 / 6);
+  assert.ok(Math.abs(timeline(goal, "2027-01-10").position - 7 / 24) < 1e-12);
+  assert.equal(timeline(goal, "2026-12-30").position, 0);
+  assert.equal(timeline(goal, "2027-05-01").position, 11 / 12);
+});
