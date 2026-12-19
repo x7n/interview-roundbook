@@ -68,12 +68,7 @@ function checkInput(input: GoalInput, setOn: string, saved: (string | null)[]): 
   const start = checkDay(input.startBy);
   if (dayNumber(offer) - dayNumber(setOn) < MIN_DAYS) throw new AppError(400, `Set the offer date at least ${MIN_DAYS} days after the day the goal was set, so each step has a day.`);
   if (dayNumber(start) < dayNumber(offer)) throw new AppError(400, "Start by must be on or after the offer date.");
-  const suggested = suggestedDates(setOn, offer);
-  const chosen = DATED.map((step, i) => (saved[i] === null ? suggested[step] : checkDay(saved[i]!)));
-  const sequence = [...chosen, offer];
-  for (let i = 1; i < sequence.length; i++) {
-    if (dayNumber(sequence[i]!) < dayNumber(sequence[i - 1]!)) throw new AppError(400, "Step dates must run in order: Research, Apply, Practice, Interview, then the offer date.");
-  }
+  for (const date of saved) if (date !== null) checkDay(date);
 }
 
 function findCompany(db: DatabaseSync, name: string): string {

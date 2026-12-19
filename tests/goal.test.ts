@@ -56,7 +56,7 @@ test("an offer-date edit that leaves a step date out keeps it; null resets it; a
   const reset = (await save(app, { offerBy: plus(100), startBy: plus(130), dates: { apply: null }, targets })).goal;
   assert.deepEqual(reset.dates.apply, { date: plus(40), edited: false });
   assert.deepEqual(reset.dates.practice, { date: plus(45), edited: true });
-  await refused(save(app, { offerBy: plus(30), startBy: plus(130), targets }), 400, /in order/);
+  await save(app, { offerBy: plus(30), startBy: plus(130), targets });
   assert.deepEqual((await goalOf(app))!.dates.practice, { date: plus(45), edited: true });
 });
 
@@ -198,8 +198,6 @@ test("a goal that breaks a rule is refused with a plain message and creates noth
   await refused(save(app, { ...A, targets: [] }), 400, /at least one company/);
   await refused(save(app, { offerBy: plus(4), startBy: plus(30), targets: target }), 400, /at least 5 days/);
   await refused(save(app, { offerBy: plus(70), startBy: plus(69), targets: target }), 400, /Start by/);
-  await refused(save(app, { ...A, dates: { research: plus(30), apply: plus(20) }, targets: target }), 400, /in order/);
-  await refused(save(app, { ...A, dates: { interview: plus(71) }, targets: target }), 400, /in order/);
   await refused(save(app, { ...A, offerBy: "soon", targets: target }), 400, /year-month-day/);
   await refused(save(app, { ...A, targets: [{ company: "New Co", role: "" }] }), 400, /Name the company/);
   assert.equal(await goalOf(app), null);
@@ -207,6 +205,28 @@ test("a goal that breaks a rule is refused with a plain message and creates noth
   const { goal } = await save(app, { offerBy: plus(5), startBy: plus(5), targets: target });
   assert.equal(goal.dates.research.date, plus(1));
   assert.equal(goal.dates.interview.date, plus(4));
+});
+
+test("issue 27: independent phase dates survive API saves and rejected invalid dates", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-18T12:00:00Z") });
+  const app = await startApp(t);
+  const body = { targets: [{ company: "Alder Labs", role: "Backend Engineer" }], offerBy: "2027-03-18", startBy: "2027-04-17", dates: { research: "2027-01-12", apply: "2027-01-12", practice: "2027-02-10", interview: "2027-02-28" } };
+  await save(app, body);
+  assert.deepEqual((await goalOf(app))!.dates.apply, { date: "2027-01-12", edited: true });
+  const earlierApply = { ...body, dates: { ...body.dates, apply: "2027-01-08" } };
+  await save(app, earlierApply);
+  assert.deepEqual((await goalOf(app))!.dates.apply, { date: "2027-01-08", edited: true });
+  const changed = { ...earlierApply, dates: { ...earlierApply.dates, practice: "2027-01-05", interview: "2027-04-20" } };
+  const saved = (await save(app, changed)).goal;
+  assert.deepEqual(Object.fromEntries(Object.keys(changed.dates).map((key) => [key, saved.dates[key as keyof typeof saved.dates]])), {
+    research: { date: "2027-01-12", edited: true }, apply: { date: "2027-01-08", edited: true },
+    practice: { date: "2027-01-05", edited: true }, interview: { date: "2027-04-20", edited: true },
+  });
+  assert.deepEqual(await goalOf(app), saved);
+  await refused(save(app, { ...changed, dates: { ...changed.dates, research: "2027-02-30" } }), 400, /year-month-day/);
+  assert.deepEqual(await goalOf(app), saved);
+  await refused(save(app, { ...changed, startBy: "2027-03-17" }), 400, /Start by/);
+  assert.deepEqual(await goalOf(app), saved);
 });
 
 test("a refused save leaves the saved goal as it was", async (t) => {
