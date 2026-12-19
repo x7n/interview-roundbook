@@ -54,7 +54,7 @@ function GoalSetup({ goal, onSave, onCancel }: { goal: GoalDetail | null; onSave
   const [offerBy, setOffer] = useState(goal && !goal.reachedOn ? goal.offerBy : addDays(today(), 90));
   const [startBy, setStart] = useState(goal && !goal.reachedOn ? goal.startBy : addDays(today(), 120));
   const [dates, setDates] = useState<Partial<Record<Dated, string | null>>>(() => Object.fromEntries(DATED.filter((step) => goal && !goal.reachedOn && goal.dates[step].edited).map((step) => [step, goal!.dates[step].date])));
-  const { busy, act } = useAction();
+  const { busy, act } = useAction({ clearErrorOnSuccess: true });
   const setOn = goal && !goal.reachedOn ? goal.setOn : today();
   const suggested = (step: Dated) => offerBy ? suggestedDates(setOn, offerBy)[step] : "";
   const selected = companies.flatMap((company) => roles.filter((role) => roles.length < 2 || !excluded.includes(pairKey(company.id ?? nameKey(company.name), role))).map((role) => ({ company: company.name, ...(company.id ? { companyId: company.id } : {}), role })) );
