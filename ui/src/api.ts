@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { GOAL_CLIENT, GOAL_CLIENT_HEADER } from "../../shared/goal.ts";
 
 /** Autosaves still on their way. A screen that opens meanwhile waits for them, so it never loads text older than what was typed. */
 const saving = new Set<Promise<unknown>>();
@@ -20,7 +21,7 @@ export async function api<T = any>(method: string, path: string, body?: unknown)
   try {
     response = await fetch(path, {
       method,
-      headers: body === undefined || body instanceof Blob ? undefined : { "content-type": "application/json" },
+      headers: { [GOAL_CLIENT_HEADER]: GOAL_CLIENT, ...(body !== undefined && !(body instanceof Blob) && { "content-type": "application/json" }) },
       body: body === undefined ? undefined : body instanceof Blob ? body : JSON.stringify(body),
     });
   } catch {

@@ -4,6 +4,13 @@ export const DATED_GOAL_STEPS = ["research", "apply", "practice", "interview"] a
 export type DatedGoalStep = (typeof DATED_GOAL_STEPS)[number];
 export const GOAL_LABELS: Record<GoalStep, string> = { research: "Research", apply: "Apply", practice: "Practice", interview: "Interview", offer: "Offer", start: "Start" };
 
+/**
+ * Sent by the page on its requests. A Goal request without it comes from a page loaded before the saved goal's
+ * format changed, which would fail on a goal with no dates, sometimes after its change was already saved.
+ */
+export const GOAL_CLIENT_HEADER = "x-roundbook-goal-format";
+export const GOAL_CLIENT = "7";
+
 const DAY_MS = 86_400_000;
 export const dayNumber = (day: string): number => Date.parse(`${day}T00:00:00Z`) / DAY_MS;
 export const addDays = (day: string, count: number): string => new Date((dayNumber(day) + count) * DAY_MS).toISOString().slice(0, 10);

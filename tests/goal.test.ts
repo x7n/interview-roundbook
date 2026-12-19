@@ -267,20 +267,30 @@ test("an own step left blank under Offer has no due date", async (t) => {
   assert.equal(goal.ownSteps[0]!.due, null);
 });
 
-// Intent: INR-11's approved spec: a page left open from before the update is told to reload, and nothing is saved.
-test("a request in the form used before Anytime is refused and saves nothing", async (t) => {
+// Intent: INR-11's approved spec and the choice made on its review: a page left open from before the update is told
+// to reload before it opens or changes Goal, and nothing is saved.
+test("a Goal request from a page loaded before the update is refused and changes nothing", async (t) => {
   const app = await startApp(t);
   const targets = [{ company: "Alder Labs", role: "Software Engineer" }];
-  const old = { offerBy: plus(90), startBy: plus(120), dates: {}, targets, replace: false };
-  await refused(save(app, old), 400, /out of date\. Reload/);
+  // Such a page sends no format header.
+  const old = async (method: string, path: string, body?: unknown) => {
+    const response = await app.raw(method, path, body === undefined ? {} : { body: JSON.stringify(body) });
+    return [response.status, (await response.json()).error];
+  };
+  const reload = [400, "This page is out of date. Reload it to use Goal. Nothing was changed."];
+  const oldSave = { offerBy: plus(90), startBy: plus(120), dates: {}, targets, replace: false };
+  assert.deepEqual(await old("PUT", "/api/goal", oldSave), reload);
   assert.equal(await goalOf(app), null);
   assert.deepEqual(await app.api("GET", "/api/companies"), []);
-  const saved = (await save(app, { ...A, targets })).goal;
-  await refused(save(app, { ...old, targets: [{ company: "Reed Health", role: "X" }] }), 400, /out of date\. Reload/);
-  await refused(save(app, { ...A, offerBy: plus(90), targets }), 400, /out of date\. Reload/);
+  await save(app, { ...A, targets });
+  const saved = (await app.api<{ goal: GoalDetail }>("POST", "/api/goal/steps", { text: "Ask for a referral", step: "apply" })).goal;
+  const step = `/api/goal/steps/${saved.ownSteps[0]!.id}`;
+  for (const [method, path, body] of [
+    ["GET", "/api/goal"], ["PUT", "/api/goal", oldSave], ["DELETE", "/api/goal"], ["POST", "/api/goal/reached"],
+    ["POST", "/api/goal/steps", { text: "Another", step: "apply" }], ["PUT", step, { done: true }], ["DELETE", step],
+  ] as const) assert.deepEqual(await old(method, path, body), reload, `${method} ${path}`);
   assert.deepEqual(await goalOf(app), saved);
 });
-
 test("a refused save leaves the saved goal as it was", async (t) => {
   const app = await startApp(t);
   const saved = (await save(app, { ...A, targets: [{ company: "Alder Labs", role: "Software Engineer" }] })).goal;

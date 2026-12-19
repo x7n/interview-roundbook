@@ -119,6 +119,22 @@ test("with a start date passed, the countdown says by how many days", async ({ p
   await expect(page.locator(".goal-countdown span")).toHaveText("days past your start dateStart by Dec 24, 2026");
 });
 
+// Intent: the choice made on INR-11's review: a tab left open across the update shows a reload notice for Goal.
+test("a page that sends no format header is shown the reload notice instead of Goal", async ({ page, t }) => {
+  const app = await startApp(t);
+  await app.api("PUT", "/api/goal", { timing: "anytime", targets: [{ company: "Northwind", role: "Backend Engineer" }] });
+  await page.route("**/api/goal", (route) => {
+    const headers = route.request().headers();
+    delete headers["x-roundbook-goal-format"];
+    return route.continue({ headers });
+  });
+  await page.goto(`${app.base}/#/goal`);
+  await expect(page.getByRole("main")).toContainText("This page is out of date. Reload it to use Goal. Nothing was changed.");
+  await page.unroute("**/api/goal");
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Target companies" })).toBeVisible();
+});
+
 // Intent: INR-11's approved spec, points 10 and 11: Next up leads with the current round, then your own dated
 // steps, then the rest in step order; an own step left blank takes its group's date if there is one.
 test("Next up puts your own dated steps first, and a blank own step takes only its group's date", async ({ page, t }) => {

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { createApp, listen } from "../server/app.ts";
 import { PublicClient, type Response as PageResponse, type Transport } from "../server/discovery/client.ts";
 import { Workspace } from "../server/workspace.ts";
+import { GOAL_CLIENT, GOAL_CLIENT_HEADER } from "../shared/goal.ts";
 import type { PositionDetail } from "../shared/types.ts";
 import type { RawPosting } from "../server/discovery/sources.ts";
 import {
@@ -85,7 +86,7 @@ export async function startApp(t: Cleanup, options: { home?: string; profile?: s
   return {
     base, server, workspace, raw, stop,
     api: async (method, path, body) => {
-      const response = await raw(method, path, body === undefined ? {} : { body: JSON.stringify(body) });
+      const response = await raw(method, path, { headers: { [GOAL_CLIENT_HEADER]: GOAL_CLIENT }, ...(body !== undefined && { body: JSON.stringify(body) }) });
       const answer = await response.json();
       if (!response.ok) throw Object.assign(new Error(answer.error), { status: response.status, confirm: answer.confirm });
       return answer;
