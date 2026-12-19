@@ -54,7 +54,7 @@ small, .small { font-size: 12.5px; }
 .shell { display: flex; align-items: flex-start; min-height: 100vh; }
 .side-menu { position: sticky; top: 0; align-self: flex-start; flex: none; width: 200px; height: 100vh; display: flex; flex-direction: column; gap: 2px; padding: 16px 10px; overflow-y: auto; border-right: 1px solid var(--line); background: var(--sunk); }
 .brand { display: flex; align-items: center; gap: 11px; padding: 2px 8px 14px; font-size: 16px; font-weight: 700; text-decoration: none; }
-.mark { width: 12px; height: 15px; background: var(--lit); border-radius: 3px; transform: skew(-16deg); flex: none; }
+.mark { width: 20px; height: 20px; flex: none; }
 .side-menu a.place { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 6px 10px; border-radius: 7px; border: 1px solid transparent; color: var(--muted); text-decoration: none; font-weight: 550; }
 .side-menu a.place:hover { color: var(--ink); background: var(--card); }
 .side-menu a.place[aria-current] { color: var(--lit); border-color: var(--chosen-line); background: var(--chosen); }

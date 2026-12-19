@@ -12,6 +12,7 @@ import { Position } from "./Position.tsx";
 import { Resumes } from "./Resumes.tsx";
 import { Failed, NoticeProvider } from "./ui.tsx";
 import { WorkspacePage } from "./WorkspacePage.tsx";
+import roundbookIcon from "../../shared/assets/roundbook-icon.svg?no-inline";
 import "./styles.css";
 
 declare global {
@@ -40,7 +41,7 @@ function App() {
   return (
     <div className="shell">
       <nav className="side-menu" aria-label="Roundbook">
-        <a className="brand" href="#/goal"><i className="mark" aria-hidden="true" /><span>Roundbook</span></a>
+        <a className="brand" href="#/goal" aria-label="Roundbook"><img className="mark" src={roundbookIcon} alt="" /><span>Roundbook</span></a>
         {PLACES.map(({ path, name, icon, pages }) => (
           <a key={path} className={`place${path === "workspace" ? " last" : ""}`} href={`#/${path}`} aria-current={pages.includes(page) ? "page" : undefined} title={path === "workspace" && profile ? `${name} · ${profile}` : undefined}>
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d={icon} /></svg>
