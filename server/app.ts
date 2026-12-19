@@ -95,10 +95,11 @@ export function createApp(workspace: AppWorkspace, client = new PublicClient(), 
 
   // The job goal
   const goalBody = (goal: unknown) => ({ goal });
-  const onGoal = (route: string, handler: Parameters<typeof router.on>[1]) => router.on(route, (call) => {
-    if (call.req.headers[GOAL_CLIENT_HEADER] !== GOAL_CLIENT) throw new AppError(400, "This page is out of date. Reload it to use Goal. Nothing was changed.");
+  const onCurrentPage = (route: string, reload: string, handler: Parameters<typeof router.on>[1]) => router.on(route, (call) => {
+    if (call.req.headers[GOAL_CLIENT_HEADER] !== GOAL_CLIENT) throw new AppError(400, `This page is out of date. ${reload}`);
     return handler(call);
   });
+  const onGoal = (route: string, handler: Parameters<typeof router.on>[1]) => onCurrentPage(route, "Reload it to use Goal. Nothing was changed.", handler);
   onGoal("GET /api/goal", () => goalBody(readGoal(workspace.db)));
   onGoal("PUT /api/goal", async ({ json }) => {
     const body = object(await json());
@@ -386,7 +387,7 @@ export function createApp(workspace: AppWorkspace, client = new PublicClient(), 
   });
   router.on("PUT /api/sources/:id", async ({ params, json }) => setSourceEnabled(workspace.db, params.id!, (await json()).enabled === true));
   router.on("DELETE /api/sources/:id", ({ params }) => removeSource(workspace.db, params.id!));
-  router.on("GET /api/search/companies", () => companyList(workspace.db));
+  onCurrentPage("GET /api/search/companies", "Reload it to search your company list.", () => companyList(workspace.db));
   router.on("PUT /api/search/companies", async ({ json }) => saveCompanyList(workspace.db, (await json()).companies));
   router.on("POST /api/search/preview", async ({ json }) => {
     const body = await json();

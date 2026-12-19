@@ -289,6 +289,8 @@ test("a Goal request from a page loaded before the update is refused and changes
     ["GET", "/api/goal"], ["PUT", "/api/goal", oldSave], ["DELETE", "/api/goal"], ["POST", "/api/goal/reached"],
     ["POST", "/api/goal/steps", { text: "Another", step: "apply" }], ["PUT", step, { done: true }], ["DELETE", step],
   ] as const) assert.deepEqual(await old(method, path, body), reload, `${method} ${path}`);
+  // The old Openings page shows a refused company list, and keeps quiet about a refused goal.
+  assert.deepEqual(await old("GET", "/api/search/companies"), [400, "This page is out of date. Reload it to search your company list."]);
   assert.deepEqual(await goalOf(app), saved);
 });
 test("a refused save leaves the saved goal as it was", async (t) => {

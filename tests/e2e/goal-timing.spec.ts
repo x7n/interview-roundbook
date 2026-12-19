@@ -135,6 +135,28 @@ test("a page that sends no format header is shown the reload notice instead of G
   await expect(page.getByRole("heading", { name: "Target companies" })).toBeVisible();
 });
 
+// Intent: the choice made on the review of INR-11's build: an older tab shows a reload notice before it can search
+// the company list without the Goal roles.
+test("Openings on a page that sends no format header asks for a reload before the company list is searched", async ({ page, t }) => {
+  const app = await startApp(t);
+  await app.api("PUT", "/api/goal", { timing: "anytime", targets: [{ company: "Northwind", role: "Backend Engineer" }] });
+  const guarded = "**/api/{goal,search/companies}";
+  await page.route(guarded, (route) => {
+    const headers = route.request().headers();
+    delete headers["x-roundbook-goal-format"];
+    return route.continue({ headers });
+  });
+  await page.goto(`${app.base}/#/openings`);
+  const main = page.getByRole("main");
+  await expect(main).toContainText("This page is out of date. Reload it to search your company list.");
+  await expect(page.getByRole("button", { name: "Search", exact: true })).toBeDisabled();
+  await page.unroute(guarded);
+  await page.reload();
+  await expect(page.getByRole("group", { name: "Goal roles for this search" }).getByLabel("Backend Engineer")).toBeChecked();
+  await expect(main).not.toContainText("This page is out of date");
+  await expect(page.getByRole("button", { name: "Search", exact: true })).toBeEnabled();
+});
+
 // Intent: INR-11's approved spec, points 10 and 11: Next up leads with the current round, then your own dated
 // steps, then the rest in step order; an own step left blank takes its group's date if there is one.
 test("Next up puts your own dated steps first, and a blank own step takes only its group's date", async ({ page, t }) => {

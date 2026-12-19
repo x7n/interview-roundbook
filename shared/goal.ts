@@ -5,8 +5,9 @@ export type DatedGoalStep = (typeof DATED_GOAL_STEPS)[number];
 export const GOAL_LABELS: Record<GoalStep, string> = { research: "Research", apply: "Apply", practice: "Practice", interview: "Interview", offer: "Offer", start: "Start" };
 
 /**
- * Sent by the page on its requests. A Goal request without it comes from a page loaded before the saved goal's
- * format changed, which would fail on a goal with no dates, sometimes after its change was already saved.
+ * Sent by the page on its requests. A request without it comes from a page loaded before the saved goal's format
+ * changed: on Goal it would fail on a goal with no dates, sometimes after its change was already saved. Such a
+ * page's Openings ignores a refused Goal read, so its company list is refused too, which it does report.
  */
 export const GOAL_CLIENT_HEADER = "x-roundbook-goal-format";
 export const GOAL_CLIENT = "7";
