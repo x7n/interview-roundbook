@@ -2,10 +2,14 @@
 // the menu, pages and old addresses hold at phone width and with a long company list.
 import type { Page } from "@playwright/test";
 import type { CompanyDetail } from "../../shared/types.ts";
-import { position, SCENE, startApp } from "../support.ts";
+import { position, saveManual, SCENE, startApp } from "../support.ts";
 import { expect, test } from "./browser.ts";
 
-const PLACES = ["Goal", "Applications", "Companies", "Question bank", "Résumé", "Workspace"];
+const PLACES = ["Goal", "Applications", "Openings", "Companies", "Question bank", "Résumé", "Workspace"];
+const current = async (page: Page, name: string) => {
+  await expect(menu(page).locator('[aria-current="page"]')).toHaveCount(1);
+  await expect(menu(page).getByRole("link", { name, exact: true })).toHaveAttribute("aria-current", "page");
+};
 const menu = (page: Page) => page.getByRole("navigation", { name: "Roundbook" });
 
 test("from an empty workspace a company is prepared with no job, and a question is added to two companies from the bank", async ({ page, t }) => {
@@ -71,7 +75,7 @@ test("from an empty workspace a company is prepared with no job, and a question 
   await expect(page.getByRole("heading", { name: "Northwind", level: 1 })).toBeVisible();
 });
 
-test("the menu keeps six places and no company names with 100 companies, by keyboard and at phone width", async ({ page, t }) => {
+test("the menu keeps seven places and no company names with 100 companies, by keyboard and at phone width", async ({ page, t }) => {
   const app = await startApp(t);
   const plain = await (async () => { await page.goto(app.base); return menu(page).innerText(); })();
   for (let i = 1; i <= 100; i++) await app.api("POST", "/api/companies", { name: `Company ${String(i).padStart(3, "0")}` });
@@ -80,6 +84,11 @@ test("the menu keeps six places and no company names with 100 companies, by keyb
   await expect(menu(page)).not.toContainText("Company 001");
 
   // Keyboard: the menu is reachable and opens its places with Enter.
+  await menu(page).getByRole("link", { name: "Openings" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#\/openings$/);
+  await expect(page.getByRole("heading", { name: "Find openings", level: 1 })).toBeVisible();
+  await current(page, "Openings");
   await menu(page).getByRole("link", { name: "Companies" }).focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { name: "Companies", level: 1 })).toBeVisible();
@@ -94,16 +103,27 @@ test("the menu keeps six places and no company names with 100 companies, by keyb
   await expect(page.getByRole("heading", { name: "Companies", level: 1 })).toBeVisible();
 
   await page.setViewportSize({ width: 390, height: 800 });
+  await menu(page).getByRole("link", { name: "Openings" }).click();
+  await expect(page).toHaveURL(/#\/openings$/);
+  await current(page, "Openings");
   const first = (await app.api<{ id: string; name: string }[]>("GET", "/api/companies"))[0]!;
   const pages: [string, string][] = [["today", "Goal"], ["companies", "Companies"], [`companies/${first.id}`, first.name], ["questions", "Question bank"], ["resume", "General résumé"], ["workspace", "Workspace"], ["board", "Position board"]];
   for (const [hash, heading] of pages) {
     await page.goto(`${app.base}/#/${hash}`);
     await expect(page.getByRole("heading", { name: heading, level: 1 }), `${hash} has not loaded`).toBeVisible();
-    await expect(menu(page).getByRole("link")).toHaveCount(7);
+    await expect(menu(page).getByRole("link")).toHaveCount(8);
     const box = (await menu(page).boundingBox())!;
     expect(box.x).toBe(0);
     expect(box.width).toBeLessThan(100);
-    for (const place of PLACES) await expect(menu(page).getByRole("link", { name: place })).toBeVisible();
+    for (const place of PLACES) {
+      const link = menu(page).getByRole("link", { name: place });
+      await expect(link).toBeVisible();
+      const bounds = (await link.boundingBox())!;
+      expect(bounds.x).toBeGreaterThanOrEqual(box.x);
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(box.x + box.width);
+      expect(bounds.y).toBeGreaterThanOrEqual(box.y);
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(box.y + box.height);
+    }
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${hash} is wider than the window`).toBeLessThanOrEqual(0);
   }
 });
@@ -114,20 +134,52 @@ test("existing addresses open the right page and Applications and the position b
   const heading = (name: string) => expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
   await page.goto(`${app.base}/#/board`);
   await heading("Position board");
+  await current(page, "Applications");
   await page.goto(`${app.base}/#/applications`);
   await heading("Applications");
   await expect(menu(page).getByRole("link", { name: "Applications" })).toHaveAttribute("aria-current", "page");
   await page.goto(`${app.base}/#/openings`);
   await heading("Find openings");
-  await expect(menu(page).getByRole("link", { name: "Applications" })).toHaveAttribute("aria-current", "page");
+  await current(page, "Openings");
   await page.goto(`${app.base}/#/position/${alder.id}`);
   await heading("Alder Labs");
+  await current(page, "Applications");
   await page.goto(`${app.base}/#/questions`);
   await heading("Question bank");
   await page.goto(`${app.base}/#/workspace`);
   await expect(menu(page).getByRole("link", { name: "Workspace" })).toHaveAttribute("aria-current", "page");
   await page.goto(`${app.base}/#/resume`);
   await expect(menu(page).getByRole("link", { name: "Résumé" })).toHaveAttribute("aria-current", "page");
+});
+
+// Intent: INR-96 keeps company entry context across saved selection but resets it from the menu.
+test("company entry, menu and saved opening keep their own search context", async ({ page, t }) => {
+  const app = await startApp(t);
+  const company = await app.api<{ id: string }>("POST", "/api/companies", { name: "Alder Labs" });
+  const saved = await saveManual(app, { company: "Alder Labs", title: "Backend Engineer" });
+  await page.goto(`${app.base}/#/companies/${company.id}`);
+  await page.getByRole("link", { name: "Search positions" }).click();
+  await expect(page.getByRole("combobox", { name: "Company", exact: true }).and(page.locator("input"))).toHaveValue("Alder Labs");
+  await current(page, "Openings");
+  await page.getByRole("combobox", { name: "Company", exact: true }).and(page.locator("input")).fill("Alder Labs edited");
+  await page.getByRole("link", { name: /Backend Engineer/ }).click();
+  await expect(page).toHaveURL(new RegExp(`#/openings/${saved.id}$`));
+  await expect(page.getByRole("complementary", { name: "Opening details" }).getByRole("heading", { name: "Backend Engineer" })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Company", exact: true }).and(page.locator("input"))).toHaveValue("Alder Labs edited");
+  await current(page, "Openings");
+  await page.reload();
+  await expect(page.getByRole("complementary", { name: "Opening details" }).getByRole("heading", { name: "Backend Engineer" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Backend Engineer/ })).toHaveAttribute("aria-current", "true");
+  await expect(page.getByRole("button", { name: "My company list", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.goto(`${app.base}/#/companies/${company.id}`);
+  await page.getByRole("link", { name: "Search positions" }).click();
+  await expect(page.getByRole("combobox", { name: "Company", exact: true }).and(page.locator("input"))).toHaveValue("Alder Labs");
+  await menu(page).getByRole("link", { name: "Openings" }).click();
+  await expect(page.getByRole("button", { name: "My company list", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("combobox", { name: "Company", exact: true }).and(page.locator("input"))).toHaveCount(0);
+  await page.goBack();
+  await expect(page.getByRole("combobox", { name: "Company", exact: true }).and(page.locator("input"))).toHaveValue("Alder Labs");
+  await current(page, "Openings");
 });
 
 test("a job's behavioral question shows the company's culture above the answer", async ({ page, t }) => {

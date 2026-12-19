@@ -61,7 +61,7 @@ recovery; see [Develop](#develop).
 
 ## Where things are
 
-A menu on the left, at every width, has six places: **Goal**, **Applications**, **Companies**, **Question bank**,
+A menu on the left, at every width, has seven places: **Goal**, **Applications**, **Openings**, **Companies**, **Question bank**,
 **Résumé** and **Workspace**. It never lists company names. On a narrow window it becomes a slim column of icons and
 names.
 
@@ -95,7 +95,7 @@ names.
    a Markdown file (`.md` or `.markdown`) onto the same page as a draft of the next version, or switch to **As text**
    to paste. Older, sent and tailored versions are read-only and offer **Start from this one**. See
    [Markdown résumés](#markdown-résumés).
-2. **Find openings** (button on Applications). Search one company or your editable company list by role, place and keyword. Use the separate discovery action for supported job feeds, or preview one posting by address or text. Results are temporary until you save them or mark them Interested.
+2. **Find openings** (Openings in the menu, or the button on Applications). Search one company or your editable company list by role, place and keyword. Use the separate discovery action for supported job feeds, or preview one posting by address or text. Results are temporary until you save them or mark them Interested.
 3. **Interest.** Mark an opening Interested to add it to the position board with a set of interview rounds.
 4. **Match.** Give points for each thing the posting asks for, backed by passages quoted from your résumé.
    The total shows what your résumé covers. It does not predict an offer.
