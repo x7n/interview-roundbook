@@ -316,7 +316,7 @@ test("issue 42: the saved architecture remains editable at wide and narrow width
   const legacy = page.getByText("Keep retries in a durable queue.");
   await expect(legacy).toBeVisible();
   const disclosure = page.locator("details").filter({ hasText: "Earlier design notes" });
-  expect((await legacy.boundingBox())!.x).toBeGreaterThan((await disclosure.boundingBox())!.x);
+  expect((await legacy.boundingBox())!.x - (await disclosure.boundingBox())!.x).toBeGreaterThanOrEqual(12);
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(drawing.locator("canvas").last()).toBeVisible();
