@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { boardFromUrl } from "../../shared/boards.ts";
 import { ROLE_FAMILIES } from "../../shared/roles.ts";
 import type { PostingDetail, PostingSummary, SearchQuery, Source, Triage, Workspace } from "../../shared/types.ts";
@@ -13,8 +13,15 @@ type PreviewPosting = { id: string; source: string; requisitionId?: string; comp
 type Preview = { sources: { id: string; name: string; state: string; message: string; checkedAt: string | null; cached?: boolean; read: number; postings: PreviewPosting[] }[] };
 
 export function Openings({ go }: { go: (path: string) => void }) {
-  const target = window.location.hash.startsWith("#/openings/target?") ? new URLSearchParams(window.location.hash.split("?")[1]) : null;
-  const focus = target ? "" : decodeURIComponent(window.location.hash.split("/")[2] ?? "");
+  const hash = window.location.hash;
+  const entry = useRef("#/openings");
+  if (hash === "#/openings" || hash === "#/openings/" || hash.startsWith("#/openings/target?")) entry.current = hash.startsWith("#/openings/target?") ? hash : "#/openings";
+  const focus = hash.startsWith("#/openings/target?") ? "" : decodeURIComponent(hash.split("/")[2] ?? "");
+  return <OpeningsScreen key={entry.current} entry={entry.current} focus={focus} go={go} />;
+}
+
+function OpeningsScreen({ entry, focus, go }: { entry: string; focus: string; go: (path: string) => void }) {
+  const target = entry.startsWith("#/openings/target?") ? new URLSearchParams(entry.slice(entry.indexOf("?") + 1)) : null;
   const workspace = useApi<Workspace>("/api/workspace");
   const goal = useApi<{ goal: { targets: { company: string; role: string }[] } | null }>("/api/goal");
   const postings = useApi<PostingSummary[]>("/api/postings");
