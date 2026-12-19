@@ -16,8 +16,8 @@ test("design notes and a drawn diagram are there after a reload and at another c
   expect(designRound(finch).questions.map((q) => q.id)).toContain(question.id);
   const at = (p: PositionDetail) => `${app.base}/#/position/${p.id}/practice/${designRound(p).id}/${encodeURIComponent(question.id)}`;
 
+  await app.api("PUT", `/api/questions/${question.id}/design/high-level`, { body: "Store the event, then deliver it." });
   await page.goto(at(alder));
-  await page.getByLabel("Design notes").fill("Store the event, then deliver it.");
   await page.getByLabel("Note for Alder Labs").fill("Ask about ordering.");
   await drawQueue(page);
   const diagram = page.getByRole("region", { name: "Architecture diagram" });
@@ -25,7 +25,8 @@ test("design notes and a drawn diagram are there after a reload and at another c
 
   await page.goto(at(finch));
   await page.reload();
-  await expect(page.getByLabel("Design notes")).toHaveValue("Store the event, then deliver it.");
+  await page.getByText("Earlier design notes").click();
+  await expect(page.getByText("Store the event, then deliver it.")).toBeVisible();
   await expect(page.getByLabel("Note for Finch Works")).toHaveValue("");
   const copy = page.waitForEvent("download");
   await diagram.getByRole("button", { name: "Save a copy" }).click();

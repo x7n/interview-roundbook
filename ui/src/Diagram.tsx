@@ -10,8 +10,8 @@ import { Button, Dialog, Failed, Saved, useNotify } from "./ui.tsx";
 const offersClear = (state: { viewModeEnabled: boolean; openDialog: { name: string } | null }) =>
   !state.viewModeEnabled && state.openDialog?.name !== "elementLinkSelector";
 
-export default function Diagram({ path, title, file, onSaved }: {
-  path: string; title: string; /** The name a saved copy takes. */ file: string; /** drawn is false once the canvas is emptied. */ onSaved: (drawn: boolean) => void;
+export default function Diagram({ path, title, file, onSaved, hideTitle = false }: {
+  path: string; title: string; /** The name a saved copy takes. */ file: string; /** drawn is false once the canvas is emptied. */ onSaved: (drawn: boolean) => void; hideTitle?: boolean;
 }) {
   const scene = useApi<ExcalidrawInitialDataState | null>(path);
   const [wide, setWide] = useState(false);
@@ -68,8 +68,8 @@ export default function Diagram({ path, title, file, onSaved }: {
   return (
     <section className={`diagram${wide ? " diagram-wide" : ""}`} aria-label={title}>
       <header className="row between">
-        <h3>{title}</h3>
-        <div className="row">
+        {!hideTitle && <h3>{title}</h3>}
+        <div className="row" style={hideTitle ? { marginLeft: "auto", justifyContent: "flex-end" } : undefined}>
           <Saved state={state} />
           <label className="btn btn-quiet btn-small file-button">
             Open file

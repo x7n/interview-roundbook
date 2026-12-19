@@ -13,7 +13,7 @@ const STEPS = [
   { key: "entities", name: "Core entities", time: "2 min", parts: ["entities"] },
   { key: "api", name: "API", time: "5 min", parts: ["api"] },
   { key: "flow", name: "Data flow", time: "5 min, optional", parts: ["flow"] },
-  { key: "high-level", name: "High-level design", time: "10–15 min", parts: ["high-level"] },
+  { key: "high-level", name: "High-level design", time: "10–15 min", parts: [] },
   { key: "deep-dives", name: "Deep dives", time: "10 min", parts: ["deep-dives"] },
 ] as const satisfies { key: string; name: string; time: string; parts: DesignPart[] }[];
 type Step = (typeof STEPS)[number];
@@ -60,9 +60,9 @@ export function DesignSteps({ question, earlier, onChanged }: {
     setDrawings((now) => ({ ...now, [which]: drawn }));
     onChanged?.();
   };
-  const diagram = (title: string, address: string, file: string, which: keyof typeof drawings) => (
-    <Suspense fallback={<div className="diagram"><h3>{title}</h3><div className="canvas" /></div>}>
-      <Diagram path={`${base}/${address}`} title={title} file={file} onSaved={drew(which)} />
+  const diagram = (title: string, address: string, file: string, which: keyof typeof drawings, hideTitle = false) => (
+    <Suspense fallback={<div className="diagram">{!hideTitle && <h3>{title}</h3>}<div className="canvas" /></div>}>
+      <Diagram path={`${base}/${address}`} title={title} file={file} onSaved={drew(which)} hideTitle={hideTitle} />
     </Suspense>
   );
   const text = (part: DesignPart, label: string, hint: string, rows: number) => {
@@ -105,17 +105,7 @@ export function DesignSteps({ question, earlier, onChanged }: {
         <span className="hint">Worth it when data goes through several stages.</span>
       </div>
     )),
-    "high-level": () => (
-      <>
-        <div className="beside">
-          <Reminder title="Draw the path for each call" empty="Your API calls show here.">
-            {notes.api.value.split("\n").filter((line) => line.trim()).map((line, i) => <li key={i} className="mono">{line}</li>)}
-          </Reminder>
-          {diagram("Architecture diagram", "diagram", "diagram", "architecture")}
-        </div>
-        {text("high-level", "Design notes", "What each part does and which data matters. Let the drawing carry the rest.", 3)}
-      </>
-    ),
+    "high-level": () => diagram("Architecture diagram", "diagram", "diagram", "architecture", true),
     "deep-dives": () => (
       <>
         <Reminder title="Show how you meet each one" empty="Your non-functional requirements show here.">
@@ -135,6 +125,12 @@ export function DesignSteps({ question, earlier, onChanged }: {
             hint="Saved before the steps. It is kept whole; copy what you want into them."
           />
         </div>
+      )}
+      {!!notes["high-level"].value.trim() && (
+        <details className="prep">
+          <summary>Earlier design notes</summary>
+          <div className="stack"><div className="saved-part"><p>{notes["high-level"].value}</p></div></div>
+        </details>
       )}
       <div className="design-head">
         <nav aria-label="Design steps">
@@ -156,7 +152,7 @@ export function DesignSteps({ question, earlier, onChanged }: {
         <section key={step.key} className="design-step" tabIndex={-1} aria-labelledby={`step-${step.key}`} ref={(element) => { sections.current[step.key] = element; }}>
           <header className="row between">
             <h3 id={`step-${step.key}`}>{i + 1}. {step.name}</h3>
-            <span className="muted small">{step.time}</span>
+            {step.key !== "high-level" && <span className="muted small">{step.time}</span>}
           </header>
           {body[step.key]()}
         </section>
