@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { STAGES, type CompanyDetail, type CompanyProcess, type CompanyRole, type CompanySummary, type QuestionSummary, type RoundQuestion, type Stage } from "../../shared/types.ts";
 import { api, useApi, useAutosave } from "./api.ts";
 import { REMOVE_LINK } from "./Bank.tsx";
@@ -30,18 +30,18 @@ export function Companies({ go }: { go: (path: string) => void }) {
   );
   if (companies.error) return <Failed message={companies.error} />;
   if (!companies.data) return null;
-  const add = (research = false) =>
+  const add = () =>
     act("add", async () => {
       const typed = companyName(name);
       if (!typed) return;
-      const open = (id: string) => go(`/companies/${id}${research ? "/research" : ""}`);
+      const open = (id: string) => go(`/companies/${id}`);
       if (selection?.id && nameKey(selection.name) === nameKey(typed)) return open(selection.id);
       const matches = all.filter((c) => nameKey(c.name) === nameKey(typed));
       if (matches.length > 1) throw new Error("More than one saved company matches. Choose a saved company from the list.");
       if (matches[0]) return open(matches[0].id);
       try {
         const created = await api<CompanyDetail>("POST", "/api/companies", { name: typed });
-        open(created.id);
+        go(`/companies/${created.id}/setup`);
       } catch (error) {
         if ((error as { status?: number }).status !== 409) throw error;
         const fresh = await api<CompanySummary[]>("GET", "/api/companies");
@@ -63,7 +63,6 @@ export function Companies({ go }: { go: (path: string) => void }) {
       <form className="filters" onSubmit={(event) => { event.preventDefault(); add(); }}>
         <Field label="Add a company" className="grow">{(id) => <CompanyCombobox id={id} value={name} autoFocus saved={all} onChange={(value) => { setName(value); setSelection(null); }} onChoose={(choice) => { setName(choice.name); setSelection(choice); }} />}</Field>
         <Button tone="primary" type="submit" disabled={!!busy || !companyName(name)}>Add a company</Button>
-        <Button disabled={!!busy || !companyName(name)} onClick={() => add(true)}>Add and research</Button>
       </form>
       {all.length === 0 ? (
         <Empty title="No companies yet"><p>Add a target company above. You do not need a job to prepare for it.</p></Empty>
@@ -94,7 +93,7 @@ export function Companies({ go }: { go: (path: string) => void }) {
   );
 }
 
-export function CompanyPage({ id, go, researchOnOpen = false }: { id: string; go: (path: string) => void; researchOnOpen?: boolean }) {
+export function CompanyPage({ id, go, researchOnOpen = false, setup = false }: { id: string; go: (path: string) => void; researchOnOpen?: boolean; setup?: boolean }) {
   const company = useApi<CompanyDetail>(`/api/companies/${id}`);
   const { busy, act } = useAction();
   const notify = useNotify();
@@ -105,6 +104,22 @@ export function CompanyPage({ id, go, researchOnOpen = false }: { id: string; go
   const [research, setResearch] = useState(researchOnOpen);
   const [researchRevision, setResearchRevision] = useState(0);
   const [draftRevision, setDraftRevision] = useState(0);
+  const steps = ["Culture and core values", "Interview process", "Remaining setup"];
+  const [progress, setProgress] = useState(() => {
+    const [, , , , current, reached] = window.location.hash.split("/");
+    const step = Number(current);
+    const furthest = Number(reached);
+    return setup && Number.isInteger(step) && Number.isInteger(furthest) && step >= 0 && step <= furthest && furthest < steps.length
+      ? { step, furthest } : { step: 0, furthest: 0 };
+  });
+  const { step, furthest } = progress;
+  const stepHeading = useRef<HTMLHeadingElement>(null);
+  const navigateStep = (next: number) => {
+    const reached = Math.max(furthest, next);
+    setProgress({ step: next, furthest: reached });
+    window.history.replaceState(null, "", `#/companies/${encodeURIComponent(id)}/setup/${next}/${reached}`);
+    requestAnimationFrame(() => stepHeading.current?.focus());
+  };
   const c = company.data;
   if (company.error) return <><p><a href="#/companies">← Companies</a></p><Failed message={company.error} /></>;
   if (!c) return null;
@@ -138,11 +153,15 @@ export function CompanyPage({ id, go, researchOnOpen = false }: { id: string; go
         </div>
       </header>
 
-      <Culture key={c.id} company={c} onSaved={company.set} />
-      <SavedCompanyResearch key={`${c.id}-${researchRevision}`} companyId={c.id} />
+      {setup && <nav className="setup-progress" aria-label="Company setup progress"><ol>{steps.map((label, index) => <li key={label}><button type="button" disabled={index > furthest} aria-current={index === step ? "step" : undefined} onClick={() => navigateStep(index)}>{index + 1}. {label} <span>{index === step ? "Current" : index <= furthest ? "Done" : "Upcoming"}</span></button></li>)}</ol></nav>}
+      {setup && <h2 ref={stepHeading} tabIndex={-1} className="setup-heading">Step {step + 1}: {steps[step]}</h2>}
+      <div className="stack-lg" hidden={setup && step !== 0}>
+        <Culture key={c.id} company={c} onSaved={company.set} />
+        <SavedCompanyResearch key={`${c.id}-${researchRevision}`} companyId={c.id} />
+      </div>
       <CompanyResearch key={`${c.id}-${draftRevision}`} company={c} open={research} onClose={() => { setResearch(false); if (researchOnOpen) go(`/companies/${c.id}`); }} onDiscard={() => setDraftRevision((n) => n + 1)} onSaved={async () => { setResearchRevision((n) => n + 1); setDraftRevision((n) => n + 1); await company.reload(); }} />
 
-      <div className="stack">
+      <div className="stack" hidden={setup && step !== 1}>
         <h2>Interview process by role</h2>
         <p className="muted">Each role has its own process. Roles with the same process share one row.</p>
         {groups.length === 0 && <Empty title="No roles yet"><p>Add a role to see its usual interview rounds and prepare questions for each.</p></Empty>}
@@ -166,6 +185,7 @@ export function CompanyPage({ id, go, researchOnOpen = false }: { id: string; go
         </form>
       </div>
 
+      <div className="stack-lg" hidden={setup && step !== 2}>
       {c.notInRound.length > 0 && (
         <div className="stack">
           <h2>Not in a round yet</h2>
@@ -186,6 +206,11 @@ export function CompanyPage({ id, go, researchOnOpen = false }: { id: string; go
           <ul className="plain">{c.positions.map((p) => <li key={p.id}><a href={`#/position/${p.id}`}>{p.title}</a> <span className="muted">· {p.status}</span></li>)}</ul>
         )}
       </div>
+      </div>
+      {setup && <div className="row setup-navigation">
+        {step > 0 && <Button onClick={() => navigateStep(step - 1)}>Back</Button>}
+        {step < steps.length - 1 ? <Button tone="primary" onClick={() => navigateStep(step + 1)}>Next</Button> : <Button tone="primary" onClick={() => go(`/companies/${c.id}`)}>Finish setup</Button>}
+      </div>}
     </section>
   );
 }

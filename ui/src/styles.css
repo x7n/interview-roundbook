@@ -484,3 +484,11 @@ span.chip-btn { display: inline-flex; align-items: center; cursor: default; back
   .goal-timeline small { grid-column: 2 / 4; }
   .goal-target-head { display: none; }
 }
+
+.setup-progress ol { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; list-style: none; }
+.setup-progress button { padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: inherit; }
+.setup-progress button[aria-current="step"] { border-color: var(--chosen-line); background: var(--chosen); font-weight: 700; }
+.setup-progress button span { display: block; font-size: 12px; }
+.setup-progress button:disabled { color: var(--muted); opacity: 0.6; }
+.setup-navigation { margin-top: 20px; }
+.stack[hidden], .stack-lg[hidden] { display: none; }

@@ -65,8 +65,10 @@ A menu on the left, at every width, has seven places: **Goal**, **Applications**
 **Résumé** and **Workspace**. It never lists company names. On a narrow window it becomes a slim column of icons and
 names.
 
-- **Companies** lists every company from A to Z with a box to find one by name or role. A company needs no job:
-  open its page to write its culture and core values, give each role an interview process (roles with the same
+- **Companies** lists every company from A to Z with a box to find one by name or role. Adding a new company opens
+  guided setup for culture and core values, interview process, and remaining setup, with progress, Back, Next and
+  Finish setup. An existing name opens its normal page. A company needs no job: open its page to write its culture and
+  core values, give each role an interview process (roles with the same
   process share one row) and prepare questions for each round. Behavioral questions show the company's culture
   above your answer, from the company page and from a job. Optional company research previews browser searches before
   opening them; it does not fetch publisher pages. Review official value labels, reference links and your own or

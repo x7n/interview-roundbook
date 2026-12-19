@@ -8,7 +8,8 @@ test("a company can be added with research, a query preview and selected-only lo
   const app = await startApp(t, { transport: web.transport });
   await page.goto(`${app.base}/#/companies`);
   await page.getByLabel("Add a company").fill("Microsoft");
-  await page.getByRole("button", { name: "Add and research" }).click();
+  await page.getByRole("button", { name: "Add a company", exact: true }).click();
+  await page.getByRole("button", { name: "Research company" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("heading", { name: "Research Microsoft" })).toBeVisible();
   await expect(dialog.getByLabel("Behavioral", { exact: true })).toBeChecked();
@@ -88,7 +89,8 @@ test("matching prompts are grouped and topic broadening remains deliberate", asy
   const app = await startApp(t);
   await page.goto(`${app.base}/#/companies`);
   await page.getByLabel("Add a company").fill("Microsoft");
-  await page.getByRole("button", { name: "Add and research" }).click();
+  await page.getByRole("button", { name: "Add a company", exact: true }).click();
+  await page.getByRole("button", { name: "Research company" }).click();
   const dialog = page.getByRole("dialog");
   for (const question of ["How do you design a notification service?", "How do you design a notification service"]) {
     await dialog.getByLabel("Item type").selectOption("question");
@@ -115,7 +117,8 @@ test("closing research keeps the draft until cancel, and a saved value can be re
   const app = await startApp(t);
   await page.goto(`${app.base}/#/companies`);
   await page.getByLabel("Add a company").fill("Microsoft");
-  await page.getByRole("button", { name: "Add and research" }).click();
+  await page.getByRole("button", { name: "Add a company", exact: true }).click();
+  await page.getByRole("button", { name: "Research company" }).click();
   let dialog = page.getByRole("dialog");
   await dialog.getByLabel("Value label").fill("Respect");
   await dialog.getByLabel("Source name").fill("Microsoft");
