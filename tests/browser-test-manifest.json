@@ -12,6 +12,7 @@
     "company.test.ts",
     "design.test.ts",
     "discovery.test.ts",
+    "goal-timeline.test.ts",
     "goal.test.ts",
     "isolation.test.ts",
     "lines.test.ts",
