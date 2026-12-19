@@ -344,6 +344,10 @@ test("issue 42: the saved architecture remains editable at wide and narrow width
     await page.mouse.move(point.x + 60, point.y + 50, { steps: 4 });
     await page.mouse.up();
     await savedDrawing;
+    await expect(drawing.getByText("Saved on this computer")).toBeVisible();
+    const savedDiagramBox = (await drawing.boundingBox())!;
+    const savedFullSizeBox = (await drawing.getByRole("button", { name: "Full size" }).boundingBox())!;
+    expect(savedDiagramBox.x + savedDiagramBox.width - (savedFullSizeBox.x + savedFullSizeBox.width)).toBeLessThan(20);
     const count = width === 1440 ? 2 : 3;
     await expect.poll(async () => (await app.api<{ elements: unknown[] }>("GET", `/api/questions/${QUESTION}/diagram`)).elements.length).toBe(count);
     await page.reload();
