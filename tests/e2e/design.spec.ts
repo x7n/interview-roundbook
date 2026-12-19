@@ -1,7 +1,6 @@
 // Intent: a system design question is answered in Hello Interview's steps on one
 // page. Requirements are a checklist to edit, remove and tick off, out of scope
-// is optional, an added data flow has a drawing editor of its own, the API calls
-// stay beside the architecture drawing, and what is entered is all still there
+// is optional, an added data flow has a drawing editor of its own, and what is entered is all still there
 // after a restart or a restore.
 import type { Locator, Page } from "@playwright/test";
 import type { CompanyDetail, QuestionDetail } from "../../shared/types.ts";
@@ -50,7 +49,7 @@ test("requirements are added, edited, ticked off and removed, and every view of 
   await excluded.getByLabel("Out of scope 1").fill("Billing and invoices");
   await excluded.getByRole("button", { name: "Remove A mobile app" }).click();
   await page.getByLabel("API", { exact: true }).fill("POST /events");
-  await expect(page.getByRole("complementary", { name: "Draw the path for each call" })).toContainText("POST /events");
+  await expect(page.getByRole("complementary", { name: "Draw the path for each call" })).toHaveCount(0);
   // Leave at once, before the save's delay has passed.
   await page.getByRole("link", { name: "Workspace" }).click();
 
@@ -131,6 +130,7 @@ test("an earlier answer stays whole above the steps, and other stages keep one a
   await app.api("PUT", `/api/questions/${QUESTION}/diagram`, SCENE);
   await page.goto(bank(app));
   await expect(page.getByLabel("Your earlier answer")).toHaveValue(earlier);
+  await expect(page.getByText("Earlier design notes")).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "Design steps" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Architecture diagram" })).toHaveCount(1);
   expect((await saved(app)).answer).toBe(earlier);
@@ -254,7 +254,8 @@ test("every step entered in the page is still there after a restart and after a 
   await add("Non-functional requirements", "Add non-functional requirement", "Deliver within 5 seconds");
   await page.getByRole("button", { name: "Add out of scope" }).click();
   await page.keyboard.type("Billing");
-  const words = { "Core entities": "Endpoint, Event, Attempt", API: "POST /endpoints", "Data flow": "Event, queue, worker", "Design notes": "A queue per customer", "Deep dives": "Retry with backoff" };
+  await first.api("PUT", `/api/questions/${QUESTION}/design/high-level`, { body: "A queue per customer" });
+  const words = { "Core entities": "Endpoint, Event, Attempt", API: "POST /endpoints", "Data flow": "Event, queue, worker", "Deep dives": "Retry with backoff" };
   await page.getByRole("button", { name: "Add data flow" }).click();
   for (const [label, text] of Object.entries(words)) await page.getByLabel(label, { exact: true }).fill(text);
   await drawQueue(page, page.getByRole("region", { name: "Data flow diagram" }));
@@ -288,22 +289,61 @@ test("every step entered in the page is still there after a restart and after a 
   await expect(page.getByRole("checkbox", { name: "Answered: Deliver within 5 seconds" })).not.toBeChecked();
   await expect.poll(() => texts(group(page, "Out of scope"))).toEqual(["Billing"]);
   for (const [label, text] of Object.entries(words)) await expect(page.getByLabel(label, { exact: true })).toHaveValue(text);
+  await page.getByText("Earlier design notes").click();
+  await expect(page.getByText("A queue per customer")).toBeVisible();
   for (const name of ["Data flow diagram", "Architecture diagram"]) await expect(page.getByRole("region", { name }).locator("canvas").last()).toBeVisible();
 });
 
-test("the API calls sit beside the architecture drawing on a wide window and above it otherwise", async ({ page, t }) => {
+test("issue 42: the saved architecture remains editable at wide and narrow widths without extra copy", async ({ page, t }) => {
   const app = await startApp(t);
-  const reminder = page.getByRole("complementary", { name: "Draw the path for each call" });
+  await app.api("PUT", `/api/questions/${QUESTION}/diagram`, SCENE);
+  await app.api("PUT", `/api/questions/${QUESTION}/design/api`, { body: "POST /events" });
+  await app.api("PUT", `/api/questions/${QUESTION}/design/high-level`, { body: "Keep retries in a durable queue.\nRetain failures." });
+  await app.api("PUT", `/api/questions/${QUESTION}/flow-diagram`, SCENE);
   const drawing = page.getByRole("region", { name: "Architecture diagram" });
-  const boxes = async () => [(await reminder.boundingBox())!, (await drawing.boundingBox())!] as const;
-  await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto(bank(app));
-  await expect(drawing.locator("canvas").last()).toBeVisible();
-  const [beside, wide] = await boxes();
-  expect(beside.x).toBeGreaterThanOrEqual(wide.x + wide.width);
-  expect(wide.width).toBeGreaterThanOrEqual(730);
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await expect.poll(async () => { const [r, d] = await boxes(); return r.y + r.height <= d.y; }).toBe(true);
+  const step = page.getByRole("region", { name: "5. High-level design" });
+  await expect(step.getByRole("heading", { name: "5. High-level design" })).toBeVisible();
+  await expect(step.getByRole("heading", { name: "Architecture diagram" })).toHaveCount(0);
+  await expect(step.getByText("10–15 min")).toHaveCount(0);
+  await expect(step.getByLabel("Design notes")).toHaveCount(0);
+  await expect(page.getByRole("complementary", { name: "Draw the path for each call" })).toHaveCount(0);
+  await page.getByText("Earlier design notes").click();
+  await expect(page.getByText("Keep retries in a durable queue.")).toBeVisible();
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(drawing.locator("canvas").last()).toBeVisible();
+    await drawing.locator("canvas").last().scrollIntoViewIfNeeded();
+    const canvas = drawing.locator("canvas").last();
+    const box = (await canvas.boundingBox())!;
+    await canvas.click({ position: { x: box.width - 40, y: box.height - 80 } });
+    await page.keyboard.press("r");
+    // The rectangle tool opens a properties panel over part of the canvas.
+    const point = await canvas.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      for (let y = 120; y < box.height - 80; y += 20) {
+        for (let x = 20; x < box.width - 80; x += 20) {
+          if ([[0, 0], [60, 0], [0, 50], [60, 50]].every(([dx, dy]) => document.elementFromPoint(box.x + x + dx!, box.y + y + dy!) === element)) return { x: box.x + x, y: box.y + y };
+        }
+      }
+      throw new Error("No unobstructed canvas area for drawing");
+    });
+    const savedDrawing = page.waitForResponse((response) => response.url().endsWith(`/api/questions/${QUESTION}/diagram`) && response.request().method() === "PUT" && response.ok());
+    await page.mouse.move(point.x, point.y);
+    await page.mouse.down();
+    await page.mouse.move(point.x + 60, point.y + 50, { steps: 4 });
+    await page.mouse.up();
+    await savedDrawing;
+    const count = width === 1440 ? 2 : 3;
+    await expect.poll(async () => (await app.api<{ elements: unknown[] }>("GET", `/api/questions/${QUESTION}/diagram`)).elements.length).toBe(count);
+    await page.reload();
+    await expect(drawing.locator("canvas").last()).toBeVisible();
+    expect((await app.api<{ elements: unknown[] }>("GET", `/api/questions/${QUESTION}/diagram`)).elements).toHaveLength(count);
+  }
+  expect((await app.api<{ elements: unknown[] }>("GET", `/api/questions/${QUESTION}/diagram`)).elements).toHaveLength(3);
+  expect(await app.api("GET", `/api/questions/${QUESTION}/flow-diagram`)).toMatchObject({ elements: SCENE.elements });
+  await expect(page.getByLabel("API", { exact: true })).toHaveValue("POST /events");
+  expect((await saved(app)).design["high-level"]).toBe("Keep retries in a durable queue.\nRetain failures.");
 });
 
 test("changing a question's stage changes its editors without reopening it", async ({ page, t }) => {
