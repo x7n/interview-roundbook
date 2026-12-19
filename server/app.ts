@@ -98,11 +98,13 @@ export function createApp(workspace: AppWorkspace, client = new PublicClient(), 
   router.on("PUT /api/goal", async ({ json }) => {
     const body = object(await json());
     if (!Array.isArray(body.targets)) throw new AppError(400, "The request could not be read.");
+    // A page loaded before Anytime existed sends an offer date and no timing.
+    if (body.timing === undefined || body.offerBy !== undefined) throw new AppError(400, "This page is out of date. Reload it, then save your goal again. Nothing was changed.");
     const dates = body.dates === undefined ? {} : object(body.dates);
     // A step left out keeps its saved date; null or an empty string resets it to the suggestion.
     const date = (key: string) => (dates[key] === undefined ? {} : { [key]: dates[key] === null || dates[key] === "" ? null : line(dates[key]) });
     return goalBody(saveGoal(workspace.db, {
-      offerBy: line(body.offerBy), startBy: line(body.startBy),
+      timing: line(body.timing), startBy: body.startBy === undefined || body.startBy === null ? "" : line(body.startBy),
       dates: { ...date("research"), ...date("apply"), ...date("practice"), ...date("interview") },
       targets: body.targets.map((entry) => {
         const t = object(entry);

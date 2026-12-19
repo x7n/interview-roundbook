@@ -26,8 +26,8 @@ window.EXCALIDRAW_ASSET_PATH = "/";
 /** Draws in a 20-unit box with the stroke the menu styles set. */
 const PLACES: { path: string; name: string; icon: string; pages: string[] }[] = [
   { path: "goal", name: "Goal", icon: "M5 17.5V3M5 3.8h10.5l-2.6 3.6 2.6 3.6H5", pages: ["goal", "today"] },
-  { path: "applications", name: "Applications", icon: "M3 7h14v9H3zM7.5 7V4.5h5V7M3 11h14", pages: ["applications", "board", "position"] },
   { path: "openings", name: "Openings", icon: "M8.5 14a5.5 5.5 0 1 1 0-11 5.5 5.5 0 0 1 0 11zM12.5 12.5 17 17", pages: ["openings"] },
+  { path: "applications", name: "Applications", icon: "M3 7h14v9H3zM7.5 7V4.5h5V7M3 11h14", pages: ["applications", "board", "position"] },
   { path: "companies", name: "Companies", icon: "M5 17V4h7v13M12 8h3v9M2.5 17h15M8 7h1M8 10h1M8 13h1", pages: ["companies"] },
   { path: "questions", name: "Question bank", icon: "M10 17.5a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15zM7.8 7.8a2.3 2.3 0 1 1 3.3 2c-.8.4-1.1.9-1.1 1.7M10 14h.01", pages: ["questions"] },
   { path: "resume", name: "Résumé", icon: "M5 2.5h7l3 3v12H5zM12 2.5v3h3M7.5 9h5M7.5 12h5M7.5 15h3", pages: ["resume"] },

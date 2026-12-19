@@ -16,7 +16,7 @@ test("setup saves two companies and positions and source changes reach Goal", as
     await picker.getByRole("option", { name: `Use “${name}” as typed` }).click();
   }
   for (const role of ["Backend Engineer", "Product Designer"]) await page.getByRole("button", { name: role, exact: true }).click();
-  await page.getByLabel("Offer by").fill(plus(90));
+  await page.getByRole("button", { name: "By a start date" }).click();
   await page.getByLabel("Start by").fill(plus(120));
   await page.getByRole("button", { name: "Save goal" }).click();
   await expect(page.getByRole("heading", { name: "Target companies" })).toBeVisible();

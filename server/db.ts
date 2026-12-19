@@ -1,24 +1,41 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+import { addDays, daysBetween } from "../shared/goal.ts";
 
 // "RBOK": marks a file as a Roundbook workspace, so a restore can refuse any other database.
 export const APPLICATION_ID = 0x52424f4b;
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
-const GOAL_TABLES = `
--- One open goal at most. A step date left null is a suggestion that follows offer_by; a saved one stays put.
-CREATE TABLE goal (
+// One open goal at most. A step date left null is a suggestion that follows start_by; a saved one stays put.
+// Anytime keeps any saved dates. offer_by is what a goal saved before version 7 held: kept, and read by nothing.
+const goalTable = (name: string) => `
+CREATE TABLE ${name} (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   set_on TEXT NOT NULL,
-  offer_by TEXT NOT NULL,
-  start_by TEXT NOT NULL,
+  timing TEXT NOT NULL CHECK (timing IN ('anytime', 'start')),
+  offer_by TEXT,
+  start_by TEXT,
   research_by TEXT,
   apply_by TEXT,
   practice_by TEXT,
   interview_by TEXT,
-  reached_on TEXT
-) STRICT;
+  reached_on TEXT,
+  CHECK (timing = 'anytime' OR start_by IS NOT NULL)
+) STRICT;`;
 
+const ownStepTable = (name: string) => `
+CREATE TABLE ${name} (
+  id TEXT PRIMARY KEY,
+  goal_id INTEGER NOT NULL DEFAULT 1 REFERENCES goal(id) ON DELETE CASCADE,
+  ord INTEGER NOT NULL,
+  text TEXT NOT NULL,
+  step TEXT NOT NULL CHECK (step IN ('research', 'apply', 'practice', 'interview', 'offer', 'start')),
+  due TEXT,
+  done_on TEXT
+) STRICT;`;
+
+const GOAL_TABLES = `
+${goalTable("goal")}
 -- A target is a company's role. Deleting a role or company deletes its target row here; deleting the goal or a target deletes only goal rows.
 CREATE TABLE goal_targets (
   role_id TEXT PRIMARY KEY REFERENCES company_roles(id) ON DELETE CASCADE,
@@ -26,15 +43,7 @@ CREATE TABLE goal_targets (
   ord INTEGER NOT NULL
 ) STRICT;
 
-CREATE TABLE goal_steps (
-  id TEXT PRIMARY KEY,
-  goal_id INTEGER NOT NULL DEFAULT 1 REFERENCES goal(id) ON DELETE CASCADE,
-  ord INTEGER NOT NULL,
-  text TEXT NOT NULL,
-  step TEXT NOT NULL CHECK (step IN ('research', 'apply', 'practice', 'interview', 'offer', 'start')),
-  due TEXT NOT NULL,
-  done_on TEXT
-) STRICT;`;
+${ownStepTable("goal_steps")}`;
 
 const RESEARCH_HOLDS = `
 CREATE TABLE company_research_holds (
@@ -350,12 +359,45 @@ export function openDatabase(db: DatabaseSync): void {
 }
 
 /** Each entry upgrades a workspace saved at that version to the next one. */
-const UPGRADES: Record<number, (db: DatabaseSync) => void> = { 1: upgradeFrom1, 2: upgradeFrom2, 3: upgradeFrom3, 4: upgradeFrom4, 5: upgradeFrom5 };
+const UPGRADES: Record<number, (db: DatabaseSync) => void> = { 1: upgradeFrom1, 2: upgradeFrom2, 3: upgradeFrom3, 4: upgradeFrom4, 5: upgradeFrom5, 6: upgradeFrom6 };
 
 function upgradeFrom5(db: DatabaseSync): void {
   db.exec(RESEARCH_TABLES);
   db.exec(RESEARCH_HOLDS);
   db.exec("PRAGMA user_version = 6");
+}
+
+/** The step dates version 6 showed for those a person had not set: one to four fifths of the way to the offer date. */
+export function version6Dates(setOn: string, offerBy: string) {
+  const span = daysBetween(setOn, offerBy);
+  const date = (part: number) => addDays(setOn, Math.round((part * span) / 5));
+  return { research_by: date(1), apply_by: date(2), practice_by: date(3), interview_by: date(4) };
+}
+
+/**
+ * Version 6 to 7: a goal can be for any time, so its dates and an own step's date may be empty. SQLite
+ * cannot drop NOT NULL, so both tables are rebuilt; foreign keys are off, so dropping goal deletes no target.
+ * A saved goal keeps its start date, and its suggested step dates are written down as its own, because
+ * suggestions are now counted to the start date and would otherwise move.
+ */
+function upgradeFrom6(db: DatabaseSync): void {
+  db.exec(`${goalTable("goal_v7")}
+    INSERT INTO goal_v7 (id, set_on, timing, offer_by, start_by, research_by, apply_by, practice_by, interview_by, reached_on)
+      SELECT id, set_on, 'start', offer_by, start_by, research_by, apply_by, practice_by, interview_by, reached_on FROM goal;
+    DROP TABLE goal;
+    ALTER TABLE goal_v7 RENAME TO goal;
+    ${ownStepTable("goal_steps_v7")}
+    INSERT INTO goal_steps_v7 (id, goal_id, ord, text, step, due, done_on) SELECT id, goal_id, ord, text, step, due, done_on FROM goal_steps;
+    DROP TABLE goal_steps;
+    ALTER TABLE goal_steps_v7 RENAME TO goal_steps;
+  `);
+  const goal = get<{ set_on: string; offer_by: string | null }>(db, "SELECT set_on, offer_by FROM goal");
+  if (goal?.offer_by) {
+    for (const [column, date] of Object.entries(version6Dates(goal.set_on, goal.offer_by))) {
+      run(db, `UPDATE goal SET ${column} = coalesce(${column}, ?)`, date);
+    }
+  }
+  db.exec("PRAGMA user_version = 7");
 }
 
 /**

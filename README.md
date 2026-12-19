@@ -61,7 +61,7 @@ recovery; see [Develop](#develop).
 
 ## Where things are
 
-A menu on the left, at every width, has seven places: **Goal**, **Applications**, **Openings**, **Companies**, **Question bank**,
+A menu on the left, at every width, has seven places: **Goal**, **Openings**, **Applications**, **Companies**, **Question bank**,
 **Résumé** and **Workspace**. It never lists company names. On a narrow window it becomes a slim column of icons and
 names.
 
@@ -87,7 +87,7 @@ names.
   pick its round. Jobs not applied for yet have their own list with the next step. The filters by company, role and
   status apply to all of it, and **Find openings** opens from the page. Counts and lists come from your own jobs;
   there are no sample jobs. The position board keeps its steps and rounds views at `#/board`.
-- **Goal** sets target companies and positions, an offer date and a start date. Its timeline reads research, practice and application progress from the existing pages, and links to the next actions. You can add your own steps and mark a goal reached. Without a goal, the page keeps the next application steps and companies with no job; **Not now** folds setup until you choose **Set a goal**. The old `#/today` address still opens Goal. Searching for openings, adding a company and writing a résumé can be done in any order.
+- **Goal** sets target companies and positions, and by when: **Anytime**, with no dates, or **By a start date**, with a countdown to it and a date for each step but Offer. Its timeline reads research, practice and application progress from the existing pages, and links to the next actions. You can add your own steps and mark a goal reached. Without a goal, the page keeps the next application steps and companies with no job; **Not now** folds setup until you choose **Set a goal**. The old `#/today` address still opens Goal. Searching for openings, adding a company and writing a résumé can be done in any order.
 
 ## The seven steps
 

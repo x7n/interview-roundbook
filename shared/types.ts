@@ -372,10 +372,13 @@ export interface Workspace {
 export const GOAL_STEPS = ["research", "apply", "practice", "interview", "offer", "start"] as const;
 export type GoalStep = (typeof GOAL_STEPS)[number];
 
+/** Whether the goal is for any time, or to start a job by a date. */
+export type GoalTiming = "anytime" | "start";
+
 export interface GoalDate {
-  /** Year-month-day. */
-  date: string;
-  /** false while the date is still a suggestion that moves with the offer date. */
+  /** Year-month-day. null when there is none: the Offer step, and suggestions before a start date was ever saved. */
+  date: string | null;
+  /** false while the date is still a suggestion that moves with the start date. */
   edited: boolean;
 }
 
@@ -390,17 +393,18 @@ export interface GoalOwnStep {
   id: string;
   text: string;
   step: GoalStep;
-  due: string;
+  due: string | null;
   doneOn: string | null;
 }
 
 /** The one saved job goal. Counts for each step are read from the pages they come from, never saved here. */
 export interface GoalDetail {
   setOn: string;
-  offerBy: string;
-  startBy: string;
+  timing: GoalTiming;
+  /** Kept while the timing is Anytime, so choosing a start date again brings it back. */
+  startBy: string | null;
   reachedOn: string | null;
-  /** Research to Interview are the four step dates; Offer and Start are the two goal dates. */
+  /** As saved. Read a step's due date with dueDate in shared/goal.ts, which hides these for Anytime. */
   dates: Record<GoalStep, GoalDate>;
   /** In the order they were added. */
   targets: GoalTarget[];

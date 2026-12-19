@@ -461,6 +461,8 @@ span.chip-btn { display: inline-flex; align-items: center; cursor: default; back
 .goal-done { text-decoration: line-through; color: var(--muted); }
 .goal-timeline-wrap { position: relative; padding-top: 38px; }
 .goal-timeline-wrap::before { content: ""; position: absolute; top: 58px; left: 0; right: 0; height: 3px; background: var(--line); }
+.goal-timeline-wrap.undated { padding-top: 0; }
+.goal-timeline-wrap.undated::before { top: 20px; }
 .goal-today { position: absolute; top: 0; left: clamp(0px, var(--goal-position), calc(100% - 130px)); color: var(--lit); font-size: 12px; font-weight: 600; white-space: nowrap; }
 .goal-today::after { content: ""; display: block; width: 2px; height: 25px; margin-left: 2px; background: var(--lit); }
 .goal-timeline button i { display: grid; place-items: center; width: 28px; height: 28px; margin-bottom: 5px; border: 2px solid var(--line-strong); border-radius: 50%; background: var(--card); color: var(--muted); font-style: normal; font-weight: 650; }

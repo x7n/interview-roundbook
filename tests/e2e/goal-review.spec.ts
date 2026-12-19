@@ -7,7 +7,7 @@ const plus = (n: number) => new Date(Date.now() + n * 86_400_000).toLocaleDateSt
 
 test("a job can use the typed position saved at its company", async ({ page, t }) => {
   const app = await startApp(t);
-  await app.api("PUT", "/api/goal", { offerBy: plus(90), startBy: plus(120), targets: [{ company: "Northwind", role: "Senior Backend Engineer" }] });
+  await app.api("PUT", "/api/goal", { timing: "start", startBy: plus(120), targets: [{ company: "Northwind", role: "Senior Backend Engineer" }] });
   const job = await position(app, { company: "Northwind", title: "Senior Backend Engineer" });
   await page.goto(`${app.base}/#/position/${job.id}/posting`);
   await page.getByRole("button", { name: "Edit details" }).click();
@@ -23,7 +23,7 @@ test("a job can use the typed position saved at its company", async ({ page, t }
 
 test("company names differing by non-ASCII case remain distinct", async ({ page, t }) => {
   const app = await startApp(t);
-  const { goal } = await app.api<{ goal: GoalDetail }>("PUT", "/api/goal", { offerBy: plus(90), startBy: plus(120), targets: [{ company: "Élan", role: "Backend Engineer" }] });
+  const { goal } = await app.api<{ goal: GoalDetail }>("PUT", "/api/goal", { timing: "start", startBy: plus(120), targets: [{ company: "Élan", role: "Backend Engineer" }] });
   const other = await position(app, { company: "élan", title: "Backend Engineer" });
   expect(other.companyId).not.toBe(goal.targets[0]!.companyId);
   await page.goto(`${app.base}/#/goal`);

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import type { Applications, BoardRow, CompanyDetail, PositionDetail, QuestionDetail } from "../shared/types.ts";
+import type { Applications, BoardRow, CompanyDetail, GoalDetail, PositionDetail, QuestionDetail } from "../shared/types.ts";
 import { SCHEMA_VERSION } from "../server/db.ts";
 import { today } from "../server/goal.ts";
 import { Workspace } from "../server/workspace.ts";
@@ -164,7 +164,13 @@ test("an upgrade that cannot finish leaves the file exactly as it was", (t) => {
   db.close();
 });
 
-/** Takes a current file back to the layout an earlier version saved: no picked-round column, and before version 3 no goal. */
+// A real version 6 workspace, written by the version 6 code: a goal with an offer and a start date, two step
+// dates a person set, two left suggested, and own steps.
+const V6_SQL = fileURLToPath(new URL("./fixtures/workspace-v6.sql", import.meta.url));
+/** The version 6 layout of one goal table, as that code wrote it. */
+const v6Table = (name: string) => new RegExp(`^CREATE TABLE ${name} \\([\\s\\S]*?\\) STRICT;`, "m").exec(readFileSync(V6_SQL, "utf8"))![0];
+
+/** Takes a current file back to the layout an earlier version saved: no picked-round column, before version 3 no goal, and a goal with both dates required. */
 function asVersion(file: string, to: 2 | 3): void {
   const db = new DatabaseSync(file);
   db.exec("PRAGMA foreign_keys = OFF");
@@ -173,6 +179,13 @@ function asVersion(file: string, to: 2 | 3): void {
   assert.ok(!old.includes("at_round"));
   db.exec("DROP TABLE company_research_holds; DROP TABLE company_research; DROP TABLE design_parts");
   if (to === 2) db.exec("DROP TABLE goal_steps; DROP TABLE goal_targets; DROP TABLE goal;");
+  else {
+    // Version 6 and earlier required an offer date; the start date stands in for one here.
+    db.exec(`CREATE TABLE kept_goal AS SELECT * FROM goal; CREATE TABLE kept_steps AS SELECT * FROM goal_steps; DROP TABLE goal; DROP TABLE goal_steps;
+      ${v6Table("goal")} ${v6Table("goal_steps")}
+      INSERT INTO goal SELECT id, set_on, start_by, start_by, research_by, apply_by, practice_by, interview_by, reached_on FROM kept_goal;
+      INSERT INTO goal_steps SELECT * FROM kept_steps; DROP TABLE kept_goal; DROP TABLE kept_steps;`);
+  }
   db.exec(`${old}; INSERT INTO positions_old SELECT id, company_id, posting_id, title, role, location, url, description, status, created_at, updated_at FROM positions;
     DROP TABLE positions; ALTER TABLE positions_old RENAME TO positions; PRAGMA user_version = ${to};`);
   db.close();
@@ -211,7 +224,8 @@ test("a version 3 workspace keeps its job goal and applications when it is opene
   await first.api("PATCH", `/api/positions/${job.id}`, { status: "Applied" });
   await first.api("PUT", `/api/rounds/${job.rounds[0]!.id}/result`, { result: "passed", on: "2026-12-10" });
   const day = (days: number) => new Date(Date.parse(`${today()}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
-  await first.api("PUT", "/api/goal", { offerBy: day(70), startBy: day(100), targets: [{ company: "Alder Labs", role: "Backend Engineer" }] });
+  // Every step date is set, so the upgrade has no suggestion to write down and the goal reads back exactly.
+  await first.api("PUT", "/api/goal", { timing: "start", startBy: day(100), dates: { research: day(10), apply: day(20), practice: day(30), interview: day(40) }, targets: [{ company: "Alder Labs", role: "Backend Engineer" }] });
   await first.api("POST", "/api/goal/steps", { text: "Ask a friend for a mock interview", step: "practice" });
   const keep = async (app: typeof first) => ({
     goal: await app.api("GET", "/api/goal"),
@@ -399,8 +413,15 @@ test("a version 4 workspace keeps its design answer and drawing exactly, with a 
 
   new Workspace(home, "default").close();
 
-  const { design_parts: added, company_research: research, company_research_holds: holds, ...kept } = everyRow(file);
-  assert.deepEqual(kept, before);
+  const { design_parts: added, company_research: research, company_research_holds: holds, goal, ...kept } = everyRow(file);
+  const { goal: savedGoal, ...others } = before;
+  assert.deepEqual(kept, others);
+  // The goal was set on Dec 16 with an offer date 75 days on, so version 6 showed its steps every 15 days.
+  assert.equal(savedGoal!.length, 1);
+  assert.deepEqual({ ...goal![0] }, {
+    id: 1, set_on: "2026-12-16", timing: "start", offer_by: "2027-03-01", start_by: "2027-04-01",
+    research_by: "2026-12-31", apply_by: "2027-01-15", practice_by: "2027-01-30", interview_by: "2027-02-14", reached_on: null,
+  });
   assert.deepEqual(added, []);
   assert.deepEqual(research, []);
   assert.deepEqual(holds, []);
@@ -437,3 +458,62 @@ test("a version 4 upgrade that fails leaves the file at version 4", (t) => {
   assert.equal(version(db), 4);
   db.close();
 });
+
+// Intent: INR-11's approved spec: every saved goal becomes a start-date goal with its own start date; the offer
+// date is kept and never shown or used as another date; no step date moves; on opening and on restore.
+const V6_DATES = {
+  research: { date: "2027-01-12", edited: true }, apply: { date: "2027-01-24", edited: true },
+  practice: { date: "2027-02-10", edited: true }, interview: { date: "2027-03-01", edited: true },
+  offer: { date: null, edited: false }, start: { date: "2027-04-18", edited: true },
+};
+
+function writeV6(path: string, reachedOn: string | null): void {
+  const db = new DatabaseSync(path);
+  db.exec(readFileSync(V6_SQL, "utf8"));
+  db.prepare("UPDATE goal SET reached_on = ?").run(reachedOn);
+  db.close();
+}
+
+async function assertUpgradedV6(app: Awaited<ReturnType<typeof startApp>>, before: ReturnType<typeof everyRow>, reachedOn: string | null) {
+  assert.equal(version(app.workspace.db), SCHEMA_VERSION);
+  const { goal } = await app.api<{ goal: GoalDetail }>("GET", "/api/goal");
+  assert.deepEqual([goal.timing, goal.setOn, goal.startBy, goal.reachedOn], ["start", "2026-12-19", "2027-04-18", reachedOn]);
+  assert.deepEqual(goal.dates, V6_DATES);
+  assert.equal("offerBy" in goal, false);
+  assert.deepEqual(goal.targets.map((x) => [x.company, x.role]), [["Alder Labs", "Backend Engineer"], ["Finch Works", "Product Designer"]]);
+  assert.deepEqual(goal.ownSteps.map((x) => [x.text, x.step, x.due, x.doneOn]), [
+    ["Ask a former teammate for a referral", "apply", "2027-01-05", "2026-12-19"],
+    ["Compare the offers with a friend", "offer", "2027-03-19", null],
+    ["Book a mock interview", "interview", "2027-03-01", null],
+  ]);
+  assert.equal((app.workspace.db.prepare("SELECT offer_by FROM goal").get() as { offer_by: string }).offer_by, "2027-03-19");
+  assert.deepEqual(app.workspace.db.prepare("SELECT * FROM goal_targets ORDER BY rowid").all(), before.goal_targets);
+  assert.deepEqual(app.workspace.db.prepare("SELECT * FROM goal_steps ORDER BY rowid").all(), before.goal_steps);
+  assert.deepEqual(app.workspace.db.prepare("PRAGMA foreign_key_check").all(), []);
+  const copy = readdirSync(app.workspace.dir).filter((name) => name.startsWith("before-upgrade-v6-"));
+  assert.equal(copy.length, 1);
+  assert.deepEqual(everyRow(join(app.workspace.dir, copy[0]!)), before);
+}
+
+for (const reachedOn of [null, "2026-12-19"]) {
+  const which = reachedOn ? "a reached version 6 goal" : "a version 6 goal";
+
+  test(`${which} keeps every date and its offer date when the workspace is opened`, async (t) => {
+    const home = tempHome(t);
+    const dir = join(home, "profiles", "default");
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const file = join(dir, "roundbook.db");
+    writeV6(file, reachedOn);
+    const before = everyRow(file);
+    await assertUpgradedV6(await startApp(t, { home }), before, reachedOn);
+  });
+
+  test(`${which} keeps every date and its offer date when a backup is restored`, async (t) => {
+    const app = await startApp(t);
+    const file = join(tempHome(t), "v6.db");
+    writeV6(file, reachedOn);
+    const before = everyRow(file);
+    assert.equal((await app.raw("POST", "/api/restore", { body: new Uint8Array(readFileSync(file)) })).status, 200);
+    await assertUpgradedV6(app, before, reachedOn);
+  });
+}
