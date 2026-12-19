@@ -104,13 +104,20 @@ export function CompanyPage({ id, go, researchOnOpen = false, setup = false }: {
   const [research, setResearch] = useState(researchOnOpen);
   const [researchRevision, setResearchRevision] = useState(0);
   const [draftRevision, setDraftRevision] = useState(0);
-  const [step, setStep] = useState(0);
-  const [furthest, setFurthest] = useState(0);
-  const stepHeading = useRef<HTMLHeadingElement>(null);
   const steps = ["Culture and core values", "Interview process", "Remaining setup"];
+  const [progress, setProgress] = useState(() => {
+    const [, , , , current, reached] = window.location.hash.split("/");
+    const step = Number(current);
+    const furthest = Number(reached);
+    return setup && Number.isInteger(step) && Number.isInteger(furthest) && step >= 0 && step <= furthest && furthest < steps.length
+      ? { step, furthest } : { step: 0, furthest: 0 };
+  });
+  const { step, furthest } = progress;
+  const stepHeading = useRef<HTMLHeadingElement>(null);
   const navigateStep = (next: number) => {
-    setStep(next);
-    setFurthest((current) => Math.max(current, next));
+    const reached = Math.max(furthest, next);
+    setProgress({ step: next, furthest: reached });
+    window.history.replaceState(null, "", `#/companies/${encodeURIComponent(id)}/setup/${next}/${reached}`);
     requestAnimationFrame(() => stepHeading.current?.focus());
   };
   const c = company.data;
@@ -146,9 +153,9 @@ export function CompanyPage({ id, go, researchOnOpen = false, setup = false }: {
         </div>
       </header>
 
-      {setup && <nav className="setup-progress" aria-label="Company setup progress"><ol>{steps.map((label, index) => <li key={label}><button type="button" disabled={index > furthest} aria-current={index === step ? "step" : undefined} onClick={() => navigateStep(index)}>{index + 1}. {label} <span>{index === step ? "Current" : index < furthest ? "Done" : "Upcoming"}</span></button></li>)}</ol></nav>}
+      {setup && <nav className="setup-progress" aria-label="Company setup progress"><ol>{steps.map((label, index) => <li key={label}><button type="button" disabled={index > furthest} aria-current={index === step ? "step" : undefined} onClick={() => navigateStep(index)}>{index + 1}. {label} <span>{index === step ? "Current" : index <= furthest ? "Done" : "Upcoming"}</span></button></li>)}</ol></nav>}
       {setup && <h2 ref={stepHeading} tabIndex={-1} className="setup-heading">Step {step + 1}: {steps[step]}</h2>}
-      <div hidden={setup && step !== 0}>
+      <div className="stack-lg" hidden={setup && step !== 0}>
         <Culture key={c.id} company={c} onSaved={company.set} />
         <SavedCompanyResearch key={`${c.id}-${researchRevision}`} companyId={c.id} />
       </div>
@@ -178,7 +185,7 @@ export function CompanyPage({ id, go, researchOnOpen = false, setup = false }: {
         </form>
       </div>
 
-      <div hidden={setup && step !== 2}>
+      <div className="stack-lg" hidden={setup && step !== 2}>
       {c.notInRound.length > 0 && (
         <div className="stack">
           <h2>Not in a round yet</h2>

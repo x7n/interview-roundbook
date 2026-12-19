@@ -26,7 +26,14 @@ test("new setup keeps progress and edits while existing companies reuse the norm
   await expect(page.getByRole("heading", { name: "Step 1: Culture and core values" })).toBeFocused();
   await page.reload();
   await expect(page.getByLabel("Culture and core values")).toHaveValue("Ownership and clear writing");
-  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(progress.getByText("Done")).toHaveCount(2);
+  const process = progress.getByRole("button", { name: /Interview process/ });
+  await expect(process).toBeEnabled();
+  await process.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Backend Engineer").first()).toBeVisible();
+  await page.reload();
+  await expect(progress.getByRole("button", { name: /Interview process/ })).toHaveAttribute("aria-current", "step");
   await expect(page.getByText("Backend Engineer").first()).toBeVisible();
   await page.getByRole("button", { name: "Back", exact: true }).click();
   await expect(page.getByLabel("Culture and core values")).toHaveValue("Ownership and clear writing");
