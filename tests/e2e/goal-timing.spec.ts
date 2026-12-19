@@ -119,7 +119,7 @@ test("with a start date passed, the countdown says by how many days", async ({ p
   await expect(page.locator(".goal-countdown span")).toHaveText("days past your start dateStart by Dec 24, 2026");
 });
 
-// Intent: the choice made on INR-11's review: a tab left open across the update shows a reload notice for Goal.
+// Intent: the choice made on the review of INR-11's build: a tab left open across the update shows a reload notice for Goal.
 test("a page that sends no format header is shown the reload notice instead of Goal", async ({ page, t }) => {
   const app = await startApp(t);
   await app.api("PUT", "/api/goal", { timing: "anytime", targets: [{ company: "Northwind", role: "Backend Engineer" }] });

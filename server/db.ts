@@ -7,7 +7,8 @@ export const APPLICATION_ID = 0x52424f4b;
 export const SCHEMA_VERSION = 7;
 
 // One open goal at most. A step date left null is a suggestion that follows start_by; a saved one stays put.
-// Anytime keeps any saved dates. offer_by is what a goal saved before version 7 held: kept, and read by nothing.
+// Anytime keeps any saved dates. offer_by is what a goal saved before version 7 held: kept for the upgrade and
+// its preservation check, and never a deadline.
 const goalTable = (name: string) => `
 CREATE TABLE ${name} (
   id INTEGER PRIMARY KEY CHECK (id = 1),

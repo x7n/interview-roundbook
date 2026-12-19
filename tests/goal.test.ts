@@ -267,8 +267,8 @@ test("an own step left blank under Offer has no due date", async (t) => {
   assert.equal(goal.ownSteps[0]!.due, null);
 });
 
-// Intent: INR-11's approved spec and the choice made on its review: a page left open from before the update is told
-// to reload before it opens or changes Goal, and nothing is saved.
+// Intent: INR-11's approved spec tells a page left open from before the update to reload, saving nothing; the choice
+// made on the review of its build extends that to opening and changing Goal.
 test("a Goal request from a page loaded before the update is refused and changes nothing", async (t) => {
   const app = await startApp(t);
   const targets = [{ company: "Alder Labs", role: "Software Engineer" }];
