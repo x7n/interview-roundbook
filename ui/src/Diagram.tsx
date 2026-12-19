@@ -69,7 +69,7 @@ export default function Diagram({ path, title, file, onSaved, hideTitle = false 
     <section className={`diagram${wide ? " diagram-wide" : ""}`} aria-label={title}>
       <header className="row between">
         {!hideTitle && <h3>{title}</h3>}
-        <div className="row">
+        <div className="row" style={hideTitle ? { marginLeft: "auto" } : undefined}>
           <Saved state={state} />
           <label className="btn btn-quiet btn-small file-button">
             Open file

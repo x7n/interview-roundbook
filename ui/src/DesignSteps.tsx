@@ -13,7 +13,7 @@ const STEPS = [
   { key: "entities", name: "Core entities", time: "2 min", parts: ["entities"] },
   { key: "api", name: "API", time: "5 min", parts: ["api"] },
   { key: "flow", name: "Data flow", time: "5 min, optional", parts: ["flow"] },
-  { key: "high-level", name: "High-level design", time: "10–15 min", parts: ["high-level"] },
+  { key: "high-level", name: "High-level design", time: "10–15 min", parts: [] },
   { key: "deep-dives", name: "Deep dives", time: "10 min", parts: ["deep-dives"] },
 ] as const satisfies { key: string; name: string; time: string; parts: DesignPart[] }[];
 type Step = (typeof STEPS)[number];
@@ -129,7 +129,7 @@ export function DesignSteps({ question, earlier, onChanged }: {
       {!!notes["high-level"].value.trim() && (
         <details className="prep">
           <summary>Earlier design notes</summary>
-          <div className="saved-part"><p>{notes["high-level"].value}</p></div>
+          <div className="stack"><div className="saved-part"><p>{notes["high-level"].value}</p></div></div>
         </details>
       )}
       <div className="design-head">

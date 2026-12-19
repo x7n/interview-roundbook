@@ -296,12 +296,16 @@ test("every step entered in the page is still there after a restart and after a 
 
 test("issue 42: the saved architecture remains editable at wide and narrow widths without extra copy", async ({ page, t }) => {
   const app = await startApp(t);
-  await app.api("PUT", `/api/questions/${QUESTION}/diagram`, SCENE);
   await app.api("PUT", `/api/questions/${QUESTION}/design/api`, { body: "POST /events" });
   await app.api("PUT", `/api/questions/${QUESTION}/design/high-level`, { body: "Keep retries in a durable queue.\nRetain failures." });
   await app.api("PUT", `/api/questions/${QUESTION}/flow-diagram`, SCENE);
   const drawing = page.getByRole("region", { name: "Architecture diagram" });
   await page.goto(bank(app));
+  const marker = page.getByRole("navigation", { name: "Design steps" }).getByRole("button", { name: /High-level design/ });
+  await expect(marker).not.toHaveClass(/step-filled/);
+  await app.api("PUT", `/api/questions/${QUESTION}/diagram`, SCENE);
+  await page.reload();
+  await expect(marker).toHaveClass(/step-filled/);
   const step = page.getByRole("region", { name: "5. High-level design" });
   await expect(step.getByRole("heading", { name: "5. High-level design" })).toBeVisible();
   await expect(step.getByRole("heading", { name: "Architecture diagram" })).toHaveCount(0);
@@ -309,10 +313,16 @@ test("issue 42: the saved architecture remains editable at wide and narrow width
   await expect(step.getByLabel("Design notes")).toHaveCount(0);
   await expect(page.getByRole("complementary", { name: "Draw the path for each call" })).toHaveCount(0);
   await page.getByText("Earlier design notes").click();
-  await expect(page.getByText("Keep retries in a durable queue.")).toBeVisible();
+  const legacy = page.getByText("Keep retries in a durable queue.");
+  await expect(legacy).toBeVisible();
+  const disclosure = page.locator("details").filter({ hasText: "Earlier design notes" });
+  expect((await legacy.boundingBox())!.x).toBeGreaterThan((await disclosure.boundingBox())!.x);
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(drawing.locator("canvas").last()).toBeVisible();
+    const diagramBox = (await drawing.boundingBox())!;
+    const fullSizeBox = (await drawing.getByRole("button", { name: "Full size" }).boundingBox())!;
+    expect(diagramBox.x + diagramBox.width - (fullSizeBox.x + fullSizeBox.width)).toBeLessThan(20);
     await drawing.locator("canvas").last().scrollIntoViewIfNeeded();
     const canvas = drawing.locator("canvas").last();
     const box = (await canvas.boundingBox())!;

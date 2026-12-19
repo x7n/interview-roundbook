@@ -139,7 +139,7 @@ the prompts are Roundbook's own. Every step is optional and saves as you type.
 2. **Core entities**
 3. **API**
 4. **Data flow**: optional. Add it to get a text box and a drawing of its own.
-5. **High-level design**: the architecture diagram and notes, with your API calls beside the diagram, or above it where the window is narrow.
+5. **High-level design**: the architecture diagram. Notes written here before remain readable above the steps under **Earlier design notes**.
 6. **Deep dives**: with your non-functional requirements above.
 
 An answer written before the steps existed stays whole above them, as **Your earlier answer**. A question moved to
