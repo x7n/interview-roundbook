@@ -24,7 +24,9 @@
     "test": "npm run build && npm run desktop:helper && node --test \"tests/*.test.ts\"",
     "test:e2e": "vite build && playwright test",
     "test:desktop": "playwright test --config=playwright.desktop.config.ts",
-    "check": "npm run typecheck && npm run check:catalog && npm run check:public && npm test"
+    "check": "npm run typecheck && npm run check:catalog && npm run check:public && npm test",
+    "test:browser": "node scripts/test-browser.ts",
+    "check:browser": "npm run typecheck && npm run check:catalog && npm run check:public && npm run build && npm run test:browser"
   },
   "dependencies": {
     "@excalidraw/excalidraw": "0.18.1",
