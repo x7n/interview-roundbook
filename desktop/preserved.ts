@@ -5,10 +5,11 @@ import { verifyWorkspace } from "./snapshot.ts";
 
 /** Version 7 writes down the step dates a goal only suggested: each must be the saved date, or else the one version 6 showed. */
 function assertGoalDates(before: DatabaseSync, after: DatabaseSync): void {
-  const read = (db: DatabaseSync) => db.prepare("SELECT set_on, offer_by, research_by, apply_by, practice_by, interview_by FROM goal").get() as Record<string, string | null> | undefined;
+  const read = (db: DatabaseSync, extra = "") => db.prepare(`SELECT set_on, offer_by, research_by, apply_by, practice_by, interview_by${extra} FROM goal`).get() as Record<string, string | null> | undefined;
   const old = read(before);
   if (!old) return;
-  const now = read(after)!;
+  const now = read(after, ", timing")!;
+  if (now.timing !== "start") throw new Error("Saved rows changed during migration: goal.");
   for (const [column, suggested] of Object.entries(version6Dates(old.set_on!, old.offer_by!))) {
     if (now[column] !== (old[column] ?? suggested)) throw new Error("Saved rows changed during migration: goal.");
   }

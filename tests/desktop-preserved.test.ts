@@ -41,8 +41,8 @@ test("a version 6 goal passes with its suggested dates written down, and a moved
   const staged = new Workspace(join(root, "stage"), "default");
   t.after(() => { source.close(); staged.close(); });
   assert.doesNotThrow(() => assertPreserved(source, staged.db));
-  // A suggested date (apply), a date the person set (research) and the offer date.
-  for (const [column, moved, saved] of [["apply_by", "2027-01-25", "2027-01-24"], ["research_by", "2027-01-13", "2027-01-12"], ["offer_by", null, "2027-03-19"]] as const) {
+  // A suggested date (apply), a date the person set (research), the offer date and the timing the upgrade adds.
+  for (const [column, moved, saved] of [["apply_by", "2027-01-25", "2027-01-24"], ["research_by", "2027-01-13", "2027-01-12"], ["offer_by", null, "2027-03-19"], ["timing", "anytime", "start"]] as const) {
     const set = staged.db.prepare(`UPDATE goal SET ${column} = ?`);
     set.run(moved);
     assert.throws(() => assertPreserved(source, staged.db), /goal/, column);

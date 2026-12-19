@@ -232,7 +232,8 @@ test("issue 27: independent phase dates survive API saves and rejected invalid d
   assert.deepEqual(await goalOf(app), saved);
 });
 
-// Intent: the captain's "anytime or by a start date"; INR-11's approved spec says Anytime shows no date anywhere.
+// Intent: the captain's "anytime or by a start date"; INR-11's approved spec gives Anytime no step deadlines,
+// while a date the person gives their own step is kept.
 test("an Anytime goal is saved with no date on any step, and an own step left blank has none", async (t) => {
   const app = await startApp(t);
   const targets = [{ company: "Alder Labs", role: "Software Engineer" }];

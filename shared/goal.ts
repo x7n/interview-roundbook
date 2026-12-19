@@ -20,16 +20,11 @@ export function timeline(goal: Pick<GoalDetail, "timing" | "dates" | "setOn">, t
   if (dated.length === 0) return { steps: [...GOAL_STEPS], position: null };
   const steps: GoalStep[] = dated.sort((a, b) => a.date.localeCompare(b.date)).map(({ step }) => step);
   steps.splice(steps.indexOf("start"), 0, "offer");
-  const points: { date: string; position: number }[] = [];
-  for (let i = 0; i < steps.length;) {
-    const date = dueDate(goal, steps[i]!);
-    if (date === null) { i++; continue; }
-    let end = i + 1;
-    while (end < steps.length && dueDate(goal, steps[end]!) === date) end++;
-    points.push({ date, position: (i + end) / (2 * steps.length) });
-    i = end;
-  }
-  const first = points[0]!;
+  // A day's marker sits midway between its first and last steps, which Offer can stand between.
+  const points = [...new Set(dated.map(({ date }) => date))].map((date) => {
+    const at = steps.flatMap((step, i) => dueDate(goal, step) === date ? [i] : []);
+    return { date, position: (at[0]! + at[at.length - 1]! + 1) / (2 * steps.length) };
+  });  const first = points[0]!;
   if (today < first.date) {
     const span = daysBetween(goal.setOn, first.date);
     return { steps, position: span > 0 ? Math.max(0, first.position * daysBetween(goal.setOn, today) / span) : 0 };

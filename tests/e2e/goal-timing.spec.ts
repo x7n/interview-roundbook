@@ -3,11 +3,19 @@
 // the Offer step has none (INR-11's approved spec and checks).
 import { mock } from "node:test";
 import type { Page } from "@playwright/test";
-import type { GoalDetail } from "../../shared/types.ts";
-import { startApp } from "../support.ts";
+import type { GoalDetail, PositionDetail } from "../../shared/types.ts";
+import { generalResume, position, startApp } from "../support.ts";
 import { expect, test } from "./browser.ts";
 
-test.use({ timezoneId: "America/Los_Angeles", locale: "en-US" });
+const ZONE = "America/Los_Angeles";
+test.use({ timezoneId: ZONE, locale: "en-US" });
+// The server runs in this process and decides which day a goal was set, so it needs the browser's zone.
+let previousZone: string | undefined;
+test.beforeEach(() => { previousZone = process.env.TZ; process.env.TZ = ZONE; });
+test.afterEach(() => {
+  if (previousZone === undefined) delete process.env.TZ;
+  else process.env.TZ = previousZone;
+});
 
 const SET_ON = new Date("2026-12-19T12:00:00-08:00");
 const DATED = ["Research", "Apply", "Practice", "Interview"];
@@ -65,6 +73,11 @@ test("Anytime shows counts only, and a start date and Anytime switch without los
   await page.getByRole("button", { name: "Save goal" }).click();
   await expect(page.locator(".notice-error")).toHaveText(/Choose a start date, or pick Anytime\./);
   expect((await goalOf(app)).timing).toBe("anytime");
+  // A year past 9999 gets no suggestions, and saving it is refused with the form still filled in.
+  await startBy.fill("20270-04-18");
+  await expect.poll(() => values(page)).toEqual(["", "", "", ""]);
+  await page.getByRole("button", { name: "Save goal" }).click();
+  await expect(page.locator(".notice-error")).toHaveText(/year-month-day/);
   await startBy.fill("2027-04-18");
   await save(page);
 
@@ -102,5 +115,45 @@ test("with a start date passed, the countdown says by how many days", async ({ p
   await app.api("PUT", "/api/goal", { timing: "start", startBy: "2026-12-24", targets: [{ company: "Northwind", role: "Backend Engineer" }] });
   await page.clock.setFixedTime(new Date("2026-12-27T12:00:00-08:00"));
   await page.goto(`${app.base}/#/goal`);
-  await expect(page.locator(".goal-countdown")).toHaveText("03 days past your start dateStart by Dec 24, 2026");
+  await expect(page.locator(".goal-countdown b")).toHaveText("3");
+  await expect(page.locator(".goal-countdown span")).toHaveText("days past your start dateStart by Dec 24, 2026");
+});
+
+// Intent: INR-11's approved spec, points 10 and 11: Next up leads with the current round, then your own dated
+// steps, then the rest in step order; an own step left blank takes its group's date if there is one.
+test("Next up puts your own dated steps first, and a blank own step takes only its group's date", async ({ page, t }) => {
+  mock.timers.enable({ apis: ["Date"], now: SET_ON });
+  t.after(() => mock.timers.reset());
+  await page.clock.setFixedTime(SET_ON);
+  const app = await startApp(t);
+  const job = await position(app, { company: "Northwind", title: "Backend Engineer" });
+  await app.api("POST", `/api/positions/${job.id}/submissions`, { resumeVersionId: await generalResume(app), submittedOn: "2026-12-19", note: "" });
+  // Hearing back puts the job at its first round, which makes that round the current one.
+  const sent = await app.api<PositionDetail>("GET", `/api/positions/${job.id}`);
+  const round = (await app.api<PositionDetail>("POST", `/api/positions/${job.id}/heard-back`, { expected: sent.updatedAt })).rounds[0]!;
+  await app.api("PUT", `/api/rounds/${round.id}/questions/design-webhook-delivery`);  const goal = { startBy: "2027-04-18", targets: [{ company: "Northwind", role: "Backend Engineer" }] };
+  const { goal: saved } = await app.api<{ goal: GoalDetail }>("PUT", "/api/goal", { ...goal, timing: "start" });
+  // Due after every built-in step, and after the other dated own step, which is added later.
+  await app.api("POST", "/api/goal/steps", { text: "Ask for references", step: "research", due: "2027-05-01" });
+  await app.api("POST", "/api/goal/steps", { text: "Book a mock interview", step: "offer", due: "2027-03-20" });
+  await app.api("POST", "/api/goal/steps", { text: "Tidy the portfolio", step: "apply" });
+  await app.api("POST", "/api/goal/steps", { text: "Compare the offers", step: "offer" });
+  await page.goto(`${app.base}/#/goal`);
+
+  const next = page.locator("ul.company-list").first().locator("li");
+  // "Tidy the portfolio" was left blank under Apply, so it is one of your dated steps, with Apply's date.
+  const expected = [`Practice ${round.name} for Northwind`, "Tidy the portfolio", "Book a mock interview", "Ask for references", "Write Northwind’s culture", "Check the interview process at Northwind"];
+  const showAll = async () => { await page.getByRole("button", { name: /\d+ more$/ }).click(); };
+  await showAll();
+  await expect(next).toContainText([...expected, "Compare the offers"]);
+  await expect(next.filter({ hasText: "Tidy the portfolio" })).toContainText("by Jan 28, 2027");
+  await expect(next.filter({ hasText: "Compare the offers" })).not.toContainText("· by");
+
+  await app.api("PUT", "/api/goal", { timing: "anytime", targets: saved.targets.map(({ roleId }) => ({ roleId })) });
+  await app.api("POST", "/api/goal/steps", { text: "Thank the referrer", step: "research" });
+  await page.reload();
+  await showAll();
+  await expect(next).toContainText([`Practice ${round.name} for Northwind`, "Tidy the portfolio", "Book a mock interview", "Ask for references", "Write Northwind’s culture"]);
+  await expect(next.filter({ hasText: "Thank the referrer" })).not.toContainText("· by");
+  await expect(next.filter({ hasText: "Write Northwind’s culture" }).locator("small")).toHaveCount(0);
 });

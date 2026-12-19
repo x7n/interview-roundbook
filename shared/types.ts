@@ -404,7 +404,7 @@ export interface GoalDetail {
   /** Kept while the timing is Anytime, so choosing a start date again brings it back. */
   startBy: string | null;
   reachedOn: string | null;
-  /** As saved. Read a step's due date with dueDate in shared/goal.ts, which hides these for Anytime. */
+  /** Saved dates, or suggestions for steps not edited. Read a step's due date with dueDate in shared/goal.ts, which hides these for Anytime. */
   dates: Record<GoalStep, GoalDate>;
   /** In the order they were added. */
   targets: GoalTarget[];

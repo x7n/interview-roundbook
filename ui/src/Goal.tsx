@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ROLE_FAMILIES } from "../../shared/roles.ts";
-import { addDays, DATED_GOAL_STEPS as DATED, GOAL_LABELS, suggestedDates, type DatedGoalStep as Dated } from "../../shared/goal.ts";
+import { addDays, DATED_GOAL_STEPS as DATED, dayNumber, GOAL_LABELS, suggestedDates, type DatedGoalStep as Dated } from "../../shared/goal.ts";
 import type { GoalDetail, GoalTiming } from "../../shared/types.ts";
 import { api, useApi } from "./api.ts";
 import { CompanyPicker, nameKey, type Picked } from "./CompanyPicker.tsx";
@@ -56,7 +56,9 @@ function GoalSetup({ goal, onSave, onCancel }: { goal: GoalDetail | null; onSave
   const [dates, setDates] = useState<Partial<Record<Dated, string | null>>>(() => Object.fromEntries(DATED.filter((step) => goal && !goal.reachedOn && goal.dates[step].edited).map((step) => [step, goal!.dates[step].date])));
   const { busy, act } = useAction({ clearErrorOnSuccess: true });
   const setOn = goal && !goal.reachedOn ? goal.setOn : today();
-  const suggested = (step: Dated) => startBy ? suggestedDates(setOn, startBy)[step] : "";
+  // A date input accepts years past 9999, which day arithmetic cannot read; saving is what refuses them.
+  const suggestions = Number.isFinite(dayNumber(startBy)) ? suggestedDates(setOn, startBy) : null;
+  const suggested = (step: Dated) => suggestions?.[step] ?? "";
   const selected = companies.flatMap((company) => roles.filter((role) => roles.length < 2 || !excluded.includes(pairKey(company.id ?? nameKey(company.name), role))).map((role) => ({ company: company.name, ...(company.id ? { companyId: company.id } : {}), role })) );
   const toggleRole = (role: string) => setRoles((current) => current.includes(role) ? current.filter((r) => r !== role) : [...current, role]);
   const addRole = () => { const text = roleText.replace(/\s+/g, " ").trim(); if (!text) return; if (!roles.some((r) => nameKey(r) === nameKey(text))) setRoles([...roles, text]); setRoleText(""); };
