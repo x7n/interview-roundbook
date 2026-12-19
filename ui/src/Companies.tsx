@@ -232,17 +232,29 @@ function Culture({ company, onSaved }: { company: CompanyDetail; onSaved: (next:
 
 type Change = (name: string, work: () => Promise<CompanyDetail>) => Promise<void>;
 
+const ROUND_TEMPLATES: { name: string; stage: Stage }[] = [
+  { name: "Recruiter screen", stage: "screen" },
+  { name: "Hiring manager screen", stage: "screen" },
+  { name: "Coding screen", stage: "coding" },
+  { name: "System design", stage: "system-design" },
+  { name: "Behavioral and leadership", stage: "behavioral" },
+  { name: "Onsite loop", stage: "final" },
+];
+
 function ProcessView({ company, process, roles, change, apply, refresh, busy }: { company: CompanyDetail; process: CompanyProcess; roles: CompanyRole[]; change: Change; apply: (next: CompanyDetail) => void; refresh: () => Promise<void>; busy: boolean }) {
   const [roundId, setRoundId] = useState<string | null>(null);
   const [questionId, setQuestionId] = useState<string | null>(null);
   const [dialog, setDialog] = useState<"pick" | "edit-round" | null>(null);
   const [newRound, setNewRound] = useState({ name: "", stage: "coding" as Stage });
+  const [templateName, setTemplateName] = useState("");
   const [ask, setAsk] = useState<{ role: CompanyRole; other: CompanyRole; message: string; confirm: string } | null>(null);
   const [shareWith, setShareWith] = useState("");
   const notify = useNotify();
   const base = `/api/companies/${company.id}`;
   const round = process.rounds.find((r) => r.id === roundId) ?? process.rounds[0];
   const question = round?.questions.find((q) => q.id === questionId) ?? round?.questions[0];
+  const template = ROUND_TEMPLATES.find((item) => item.name === templateName);
+  const duplicate = template && process.rounds.some((item) => item.name.trim().toLocaleLowerCase() === template.name.toLocaleLowerCase());
   const others = company.roles.filter((r) => r.processId !== process.id);
   const move = (index: number, by: -1 | 1) => {
     const ids = process.rounds.map((r) => r.id);
@@ -333,6 +345,11 @@ function ProcessView({ company, process, roles, change, apply, refresh, busy }: 
             <Button small onClick={() => setDialog("pick")}>Add a question</Button>
           </div>
         )}
+        <form className="filters" onSubmit={(event) => { event.preventDefault(); if (!template || duplicate) return; void change("template", async () => { const next = await api<CompanyDetail>("POST", `/api/processes/${process.id}/rounds`, template); setTemplateName(""); notify("Round added from template."); return next; }); }}>
+          <Select label="Round template" value={templateName} onChange={setTemplateName} options={[["", "Choose a template"], ...ROUND_TEMPLATES.map((item): [string, string] => [item.name, item.name])]} />
+          <Button type="submit" disabled={busy || !template || !!duplicate}>Add template round</Button>
+          {duplicate && <p role="status">A round named {template.name} already exists in this process.</p>}
+        </form>
         <form className="filters" onSubmit={(event) => { event.preventDefault(); void change("round", async () => { const next = await api<CompanyDetail>("POST", `/api/processes/${process.id}/rounds`, newRound); setNewRound({ ...newRound, name: "" }); notify("Round added."); return next; }); }}>
           <Field label="New round" className="grow">{(fid) => <input id={fid} value={newRound.name} placeholder="Onsite coding" onChange={(event) => setNewRound({ ...newRound, name: event.target.value })} />}</Field>
           <Select label="Kind of interview" value={newRound.stage} onChange={(stage) => setNewRound({ ...newRound, stage: stage as Stage })} options={Object.entries(STAGES)} />
