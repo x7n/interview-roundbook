@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
-import type { JobFields } from "../../shared/resumeJobs.ts";
+import { useLayoutEffect, useRef, type ClipboardEvent, type KeyboardEvent } from "react";
+import { normalizePastedAchievements, type JobFields } from "../../shared/resumeJobs.ts";
 
 export function ResumeJobFields({ job, onChange }: { job: JobFields; onChange: (job: JobFields) => void }) {
   const box = useRef<HTMLTextAreaElement>(null);
@@ -33,6 +33,14 @@ export function ResumeJobFields({ job, onChange }: { job: JobFields; onChange: (
     caret.current = start + 3;
     update({ achievements: next });
   };
+  const paste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    event.preventDefault();
+    const input = event.currentTarget;
+    const start = input.selectionStart;
+    const text = normalizePastedAchievements(event.clipboardData.getData("text"));
+    caret.current = start + text.length;
+    update({ achievements: input.value.slice(0, start) + text + input.value.slice(input.selectionEnd) });
+  };
   const achievements = (value: string) => {
     const normalized = value.split("\n").map((line) => line.replace(/^\s*[-*•]\s+/, "• ")).join("\n");
     update({ achievements: job.achievements === "" && normalized && !/^\s*• /.test(normalized) ? `• ${normalized}` : normalized });
@@ -44,6 +52,6 @@ export function ResumeJobFields({ job, onChange }: { job: JobFields; onChange: (
     <label>Start<input value={job.start} onChange={(event) => update({ start: event.target.value })} /></label>
     <label>End<input value={job.end === "Present" ? "" : job.end} disabled={job.end === "Present"} onChange={(event) => update({ end: event.target.value })} /></label>
     <label><input type="checkbox" checked={job.end === "Present"} onChange={(event) => update({ end: event.target.checked ? "Present" : "" })} /> I work here now</label>
-    <label className="resume-achievements">Achievements and responsibilities<textarea ref={box} rows={7} value={job.achievements} onChange={(event) => achievements(event.target.value)} onKeyDown={key} /></label>
+    <label className="resume-achievements">Achievements and responsibilities<textarea ref={box} rows={7} value={job.achievements} onChange={(event) => achievements(event.target.value)} onKeyDown={key} onPaste={paste} /></label>
   </div>;
 }

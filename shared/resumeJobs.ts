@@ -11,6 +11,10 @@ export interface JobFields {
 
 const display = (line: Line): string => line.kind === "bullet" ? `• ${line.text}` : line.text;
 
+export function normalizePastedAchievements(text: string): string {
+  return text.replace(/\r\n?/g, "\n").split("\n").map((line) => line.replace(/^\s*[-*•]\s+/, "• ")).join("\n");
+}
+
 function splitTitle(title: string): [string, string] {
   const parts = title.split(/, /);
   if (parts.length < 2) return [title, ""];
