@@ -23,7 +23,7 @@ export function Resumes({ versionId, go }: { versionId: string | undefined; go: 
     <section className="page">
       <header className="page-head">
         <div>
-          <h1>General résumé</h1>
+          <h1>Résumé</h1>
           <p>Keep one source of facts for every role. Tailoring for a position never edits it.</p>
         </div>
         {current && <Button onClick={() => setCreating(true)}>New résumé</Button>}
@@ -31,33 +31,9 @@ export function Resumes({ versionId, go }: { versionId: string | undefined; go: 
       {!current || !version ? (
         <div className="panel narrow"><NewResume onCreated={created} /></div>
       ) : (
-        <div className="library">
-          <nav aria-label="Saved résumés" className="library-list">
-            {[["For any role", general], ["For one position", tailored]].map(([label, group]) => (group as Resume[]).length > 0 && (
-              <div key={label as string}>
-                <h2>{label as string}</h2>
-                {(group as Resume[]).map((resume) => (
-                  <details key={resume.id} open={resume === current || undefined}>
-                    <summary>{resume.name}</summary>
-                    <ul>
-                      {resume.versions.toReversed().map((v) => (
-                        <li key={v.id}>
-                          <a href={`#/resume/${v.id}`} aria-current={v === version ? "true" : undefined}>
-                            <span>v{v.number}{v.submissions > 0 && <b className="sent">Sent</b>}</span>
-                            <small>{[day(v.createdAt), v.note].filter(Boolean).join(" · ")}</small>
-                          </a>
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                ))}
-              </div>
-            ))}
-          </nav>
-          <div className="stack">
-            <ResumeHeader resume={current} versionId={version.id} fileId={version.fileId} label={version.label} preview={preview} setPreview={setPreview} reload={resumes.reload} />
-            <ResumeWorkbench key={version.id} resume={current} version={version} preview={preview} reload={resumes.reload} go={go} />
-          </div>
+        <div className="stack">
+          <ResumeHeader resume={current} general={general} tailored={tailored} versionId={version.id} fileId={version.fileId} label={version.label} preview={preview} setPreview={setPreview} reload={resumes.reload} />
+          <ResumeWorkbench key={version.id} resume={current} version={version} preview={preview} reload={resumes.reload} go={go} />
         </div>
       )}
       {creating && <Dialog title="New résumé" onClose={() => setCreating(false)}><NewResume onCreated={created} /></Dialog>}
@@ -65,19 +41,32 @@ export function Resumes({ versionId, go }: { versionId: string | undefined; go: 
   );
 }
 
-function ResumeHeader({ resume, versionId, fileId, label, preview, setPreview, reload }: { resume: Resume; versionId: string; fileId: string | null; label: string; preview: boolean; setPreview: (value: boolean) => void; reload: () => Promise<void> }) {
+function ResumeHeader({ resume, general, tailored, versionId, fileId, label, preview, setPreview, reload }: { resume: Resume; general: Resume[]; tailored: Resume[]; versionId: string; fileId: string | null; label: string; preview: boolean; setPreview: (value: boolean) => void; reload: () => Promise<void> }) {
   const [name, setName] = useState<string | null>(null);
   const { act } = useAction();
   return (
     <div className="row between">
-      {name === null ? (
-        <div className="row"><h2>{label}</h2><Button tone="quiet" small onClick={() => setName(resume.name)}>Rename</Button></div>
-      ) : (
-        <form className="row" onSubmit={(event) => { event.preventDefault(); void act("rename", async () => { await api("PATCH", `/api/resumes/${resume.id}`, { name }); await reload(); setName(null); }); }}>
-          <input aria-label="Résumé name" value={name} autoFocus onChange={(event) => setName(event.target.value)} />
-          <Button type="submit" small>Save name</Button>
-        </form>
-      )}
+      <details className="resume-version-menu">
+        <summary><h2>{label}</h2></summary>
+        <nav aria-label="Saved résumés" className="library-list resume-version-list">
+          {([["For any role", general], ["For one position", tailored]] as const).map(([groupLabel, group]) => group.length > 0 && <div key={groupLabel}>
+            <h3>{groupLabel}</h3>
+            {group.map((item) => <div key={item.id}>
+              <strong>{item.name}</strong>
+              <ul>{item.versions.toReversed().map((v) => <li key={v.id}>
+                <a href={`#/resume/${v.id}`} aria-current={v.id === versionId ? "true" : undefined} onClick={(event) => event.currentTarget.closest("details")?.removeAttribute("open")}>
+                  <span>v{v.number}{v.submissions > 0 && <b className="sent">Sent</b>}</span>
+                  <small>{[day(v.createdAt), v.note].filter(Boolean).join(" · ")}</small>
+                </a>
+              </li>)}</ul>
+            </div>)}
+          </div>)}
+          {name === null ? <Button tone="quiet" small onClick={() => setName(resume.name)}>Rename</Button> : <form className="row" onSubmit={(event) => { event.preventDefault(); void act("rename", async () => { await api("PATCH", `/api/resumes/${resume.id}`, { name }); await reload(); setName(null); }); }}>
+            <input aria-label="Résumé name" value={name} autoFocus onChange={(event) => setName(event.target.value)} />
+            <Button type="submit" small>Save name</Button>
+          </form>}
+        </nav>
+      </details>
       <div className="row">
         <Button small aria-expanded={preview} onClick={() => setPreview(!preview)}>{preview ? "Hide preview" : "Preview"}</Button>
         {fileId && <a className="btn btn-small" href={`/api/files/${fileId}`}>Original file</a>}

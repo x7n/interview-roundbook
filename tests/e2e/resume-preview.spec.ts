@@ -16,6 +16,8 @@ test("preview opens on request, follows a draft and closes on a new visit", asyn
   await page.getByRole("button", { name: "Save as version 2" }).click();
   await expect(page.getByRole("heading", { name: "General v2" })).toBeVisible();
   await expect(page.locator(".sheet")).toContainText("Maya Updated");
+  await expect(page.getByRole("navigation", { name: "Saved résumés" })).toBeHidden();
+  await page.locator(".resume-version-menu > summary").click();
   await page.getByRole("link", { name: /^v1/ }).click();
   await expect(page.locator(".sheet")).toBeVisible();
   await expect(page.locator(".sheet")).not.toContainText("Maya Updated");

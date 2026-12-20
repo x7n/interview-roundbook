@@ -301,6 +301,11 @@ blockquote { padding: 2px 0 2px 12px; border-left: 2px solid var(--chosen-line);
 /* Résumés and workspace */
 .library { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 28px; align-items: start; }
 .library-list { display: grid; gap: 20px; }
+.resume-version-menu { position: relative; }
+.resume-version-menu > summary { cursor: pointer; }
+.resume-version-menu > summary h2 { display: inline; }
+.resume-version-list { position: absolute; z-index: 4; top: 100%; left: 0; width: min(320px, 85vw); max-height: 60vh; overflow: auto; padding: 12px; background: var(--card); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: 0 6px 18px #0002; }
+.resume-version-list h3 { font-size: 12px; color: var(--muted); }
 .library-list h2 { font-size: 12.5px; color: var(--muted); margin-bottom: 6px; }
 .library-list summary { padding: 5px 0; font-weight: 600; }
 .library-list li a { display: grid; gap: 1px; padding: 7px 10px; border-radius: 6px; text-decoration: none; }
