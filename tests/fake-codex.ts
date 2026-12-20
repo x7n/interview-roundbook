@@ -18,7 +18,7 @@ export interface Ran {
 }
 
 const SCRIPT = `
-const { appendFileSync, readFileSync, readdirSync, writeFileSync } = require("node:fs");
+const { appendFileSync, readFileSync, readdirSync, watch, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const args = process.argv.slice(2);
 appendFileSync(join(__dirname, "ran.jsonl"), JSON.stringify({ args, cwd: process.cwd(), files: readdirSync("."), env: process.env }) + "\\n");
@@ -28,6 +28,10 @@ if (args[0] === "login") {
   process.exit(state.signIn.exit);
 }
 if (args[0] === "app-server") {
+  if (state.loginMode === "stall") {
+    watch(__dirname, (_event, name) => { if (name === "release-stall") process.exit(0); });
+    writeFileSync(join(__dirname, "stall-ready"), "ready");
+  }
   const readline = require("node:readline");
   const send = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
   readline.createInterface({ input: process.stdin }).on("line", (line) => {
@@ -43,6 +47,7 @@ if (args[0] === "app-server") {
         writeFileSync(join(__dirname, "state.json"), JSON.stringify(state));
         send({ method: "account/login/completed", params: { loginId: "fixture-login", success: true } });
       }
+      if (state.loginMode === "exit-wait") process.stdout.write("", () => process.exit(1));
       if (state.loginMode === "mismatch") {
         send({ method: "account/login/completed", params: { loginId: "older-login", success: true } });
         send({ method: "account/login/completed", params: { loginId: "fixture-login", success: false, error: "private provider output" } });
@@ -73,6 +78,8 @@ export function fakeCodex(t: Cleanup, env: NodeJS.ProcessEnv = {}) {
     dir,
     agent: new CodexCli({ ...env, PATH: dir }, []),
     set: (change: Partial<typeof state>) => { Object.assign(state, change); save(); },
+    stallReady: () => existsSync(join(dir, "stall-ready")),
+    releaseStall: () => writeFileSync(join(dir, "release-stall"), "release"),
     ran: (): Ran[] => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line) as Ran) : []),
     protocol: (): any[] => {
       const path = join(dir, "protocol.jsonl");

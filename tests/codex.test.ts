@@ -2,16 +2,29 @@
 // test it without any API key, keep no credential, and disconnect without logging the CLI out.
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import { CodexCli } from "../server/codex.ts";
-import type { AgentStatus } from "../shared/types.ts";
+import type { AgentAttempt, AgentStatus } from "../shared/types.ts";
 import { fakeCodex, SIGN_IN } from "./fake-codex.ts";
-import { startApp, tempHome } from "./support.ts";
+import { startApp, tempHome, type App } from "./support.ts";
+
+async function connect(app: App, wanted: AgentAttempt["state"]): Promise<AgentAttempt> {
+  const started = await app.api<AgentAttempt>("POST", "/api/agent/attempt", {});
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline) {
+    const { attempt } = await app.api<{ attempt: AgentAttempt | null }>("GET", "/api/agent/attempt");
+    if (attempt?.id === started.id && (attempt.state === wanted || attempt.state === "failed")) return attempt;
+    await delay(20);
+  }
+  throw new Error(`The connection did not reach ${wanted}.`);
+}
 
 test("without an installed Codex it says so and connects nothing", async (t) => {
   const app = await startApp(t, { agent: new CodexCli({ PATH: tempHome(t) }, []) });
   assert.deepEqual(await app.api<AgentStatus>("GET", "/api/agent"), { signIn: "not-installed", added: false });
-  await assert.rejects(app.api("POST", "/api/agent"), /Nothing was sent/);
+  assert.match((await connect(app, "failed")).error!, /Install the Codex CLI/);
+  assert.equal((await app.api<AgentStatus>("GET", "/api/agent")).added, false);
 });
 
 test("Codex installed outside a short PATH is still found", async (t) => {
@@ -19,13 +32,15 @@ test("Codex installed outside a short PATH is still found", async (t) => {
   assert.equal(await new CodexCli({ PATH: tempHome(t) }, [codex.dir]).detect(), "logged-in");
 });
 
-test("a signed-out or API-key Codex is never sent a test", async (t) => {
+test("a signed-out or API-key Codex is never sent a test before ChatGPT sign-in", async (t) => {
   const codex = fakeCodex(t);
-  const app = await startApp(t, { agent: codex.agent });
+  const app = await startApp(t, { agent: codex.agent, openAuth: async () => {} });
   for (const [signIn, expected] of [[SIGN_IN.none, "not-logged-in"], [SIGN_IN.apiKey, "other-sign-in"]] as const) {
     codex.set({ signIn });
     assert.deepEqual(await app.api<AgentStatus>("GET", "/api/agent"), { signIn: expected, added: false });
-    await assert.rejects(app.api("POST", "/api/agent"), /Nothing was sent/);
+    const attempt = await connect(app, expected === "not-logged-in" ? "waiting" : "failed");
+    if (expected === "not-logged-in") await app.api("DELETE", `/api/agent/attempt/${attempt.id}`);
+    else assert.match(attempt.error!, /Sign in with ChatGPT instead/);
   }
   assert.deepEqual(codex.ran().filter((run) => run.args[0] === "exec"), []);
 });
@@ -33,7 +48,8 @@ test("a signed-out or API-key Codex is never sent a test", async (t) => {
 test("connecting runs one isolated test with no API key in its environment", async (t) => {
   const codex = fakeCodex(t, { OPENAI_API_KEY: "sk-synthetic-openai", CODEX_API_KEY: "sk-synthetic-codex", ROUNDBOOK_MARK: "kept" });
   const app = await startApp(t, { agent: codex.agent });
-  assert.deepEqual(await app.api<AgentStatus>("POST", "/api/agent"), { signIn: "logged-in", added: true });
+  assert.equal((await connect(app, "connected")).state, "connected");
+  assert.deepEqual(await app.api<AgentStatus>("GET", "/api/agent"), { signIn: "logged-in", added: true });
   const tests = codex.ran().filter((run) => run.args[0] === "exec");
   assert.equal(tests.length, 1);
   assert.deepEqual(tests[0]!.args.slice(0, -1), ["exec", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config"]);
@@ -49,7 +65,7 @@ test("a failed test leaves Codex unconnected", async (t) => {
   const codex = fakeCodex(t);
   codex.set({ exec: 1 });
   const app = await startApp(t, { agent: codex.agent });
-  await assert.rejects(app.api("POST", "/api/agent"), /did not answer the test/);
+  assert.match((await connect(app, "failed")).error!, /did not answer the test/);
   assert.equal((await app.api<AgentStatus>("GET", "/api/agent")).added, false);
 });
 
@@ -57,7 +73,7 @@ test("the choice is kept with the workspace, and disconnecting does not log Code
   const codex = fakeCodex(t);
   const home = tempHome(t);
   const first = await startApp(t, { home, agent: codex.agent });
-  await first.api("POST", "/api/agent");
+  assert.equal((await connect(first, "connected")).state, "connected");
   await first.stop();
   const app = await startApp(t, { home, agent: codex.agent });
   assert.equal((await app.api<AgentStatus>("GET", "/api/agent")).added, true);

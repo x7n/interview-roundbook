@@ -196,7 +196,7 @@ Roundbook uses the network only when you ask it to:
 | Refresh the question catalog | This repository | The page address |
 | Check for updates, or enable personal Mac notices | GitHub's release API | A metadata request and ordinary connection information; no workspace data or credentials |
 | Use the local model | Ollama on this computer | Your résumé and the posting, to this computer only |
-| Connect Codex | OpenAI, through your Codex CLI | One short test message with none of your work |
+| Connect Codex | OpenAI sign-in in your browser, then OpenAI through your Codex CLI | Browser and sign-in information for authentication, then one short test message with none of your work |
 
 ## Optional Codex connection
 

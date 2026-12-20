@@ -3,26 +3,20 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AppError } from "./errors.ts";
+import type { AgentSignInSession } from "./agent-provider.ts";
 
-export interface CodexLoginSession {
-  readonly ready: Promise<string>;
-  readonly completed: Promise<void>;
-  cancel(): Promise<void>;
-}
-
-const failed = () => new AppError(502, "Codex could not start browser sign-in. Update the Codex CLI, then check again.");
+const failed = () => new AppError(502, "Codex could not start browser sign-in. Update the Codex CLI if needed, then try connecting again.");
+const interrupted = () => new AppError(502, "Codex sign-in stopped before it finished. Try connecting again.");
 const cancelled = () => new AppError(409, "Codex sign-in was cancelled.");
 
 /** Owns one App Server process; the caller owns opening the returned URL. */
-export function startCodexLogin(command: string, env: NodeJS.ProcessEnv, deadlineMs = 5 * 60_000): CodexLoginSession {
+export function startCodexLogin(command: string, env: NodeJS.ProcessEnv, deadlineMs = 5 * 60_000): AgentSignInSession {
   const cwd = mkdtempSync(join(tmpdir(), "roundbook-codex-login-"));
   const child = spawn(command, ["app-server"], { cwd, env, stdio: ["pipe", "pipe", "ignore"] });
   let buffer = "";
   child.stdout.setEncoding("utf8");
-  let state: "initialize" | "start" | "waiting" | "cancelled" | "finished" = "initialize";
+  let state: "initialize" | "start" | "waiting" | "finished" = "initialize";
   let loginId: string | undefined;
-  let readyDone = false;
-  let completionDone = false;
   let closed = false;
   let terminate: NodeJS.Timeout | undefined;
   let resolveReady!: (value: string) => void;
@@ -44,14 +38,11 @@ export function startCodexLogin(command: string, env: NodeJS.ProcessEnv, deadlin
   };
   const timer = setTimeout(() => stop(new AppError(408, "Codex sign-in timed out. Try again.")), deadlineMs);
   timer.unref();
-  const finishPromises = (error: Error) => {
-    if (!readyDone) { readyDone = true; rejectReady(error); }
-    if (!completionDone) { completionDone = true; rejectCompletion(error); }
-  };
   const stop = (error: Error) => {
-    if (state === "finished" || state === "cancelled") return;
+    if (state === "finished") return;
     state = "finished";
-    finishPromises(error);
+    rejectReady(error);
+    rejectCompletion(error);
     clearTimeout(timer);
     if (loginId) {
       send({ id: 3, method: "account/login/cancel", params: { loginId } });
@@ -62,18 +53,18 @@ export function startCodexLogin(command: string, env: NodeJS.ProcessEnv, deadlin
   const send = (message: object) => {
     if (!child.stdin.destroyed) child.stdin.write(JSON.stringify(message) + "\n");
   };
-  child.on("error", () => stop(failed()));
-  child.stdin.on("error", () => stop(failed()));
+  child.on("error", () => stop(state === "waiting" ? interrupted() : failed()));
+  child.stdin.on("error", () => stop(state === "waiting" ? interrupted() : failed()));
   child.on("close", () => {
     closed = true;
-    if (state !== "finished" && state !== "cancelled") stop(failed());
+    if (state !== "finished") stop(state === "waiting" ? interrupted() : failed());
     clearTimeout(timer);
     clearTimeout(terminate);
     rmSync(cwd, { recursive: true, force: true });
     resolveClosed();
   });
   const onLine = (line: string) => {
-    if (state === "finished" || state === "cancelled") return;
+    if (state === "finished") return;
     if (line.length > 1024 * 1024) { stop(failed()); return; }
     let message: any;
     try { message = JSON.parse(line); } catch { stop(failed()); return; }
@@ -91,11 +82,9 @@ export function startCodexLogin(command: string, env: NodeJS.ProcessEnv, deadlin
         if (url.origin !== "https://auth.openai.com" || url.pathname !== "/oauth/authorize" || url.username || url.password || url.hash) throw new Error();
       } catch { stop(failed()); return; }
       state = "waiting";
-      readyDone = true;
       resolveReady(result.authUrl);
     } else if (state === "waiting" && message?.method === "account/login/completed" && message.params?.loginId === loginId) {
       state = "finished";
-      completionDone = true;
       if (message.params.success === true) resolveCompletion();
       else rejectCompletion(new AppError(502, "Codex sign-in did not finish. Try again."));
       clearTimeout(timer);
@@ -117,17 +106,8 @@ export function startCodexLogin(command: string, env: NodeJS.ProcessEnv, deadlin
     ready,
     completed,
     async cancel() {
-      if (state !== "finished" && state !== "cancelled") {
-        const pendingId = loginId;
-        state = "cancelled";
-        finishPromises(cancelled());
-        clearTimeout(timer);
-        if (pendingId) send({ id: 3, method: "account/login/cancel", params: { loginId: pendingId } });
-        const kill = setTimeout(() => child.kill("SIGKILL"), pendingId ? 500 : 0);
-        kill.unref();
-        await waitClosed();
-        if (closed) clearTimeout(kill);
-      } else await waitClosed();
+      stop(cancelled());
+      await waitClosed();
     },
   };
 }

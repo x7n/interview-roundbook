@@ -1,5 +1,5 @@
 import { forgetNotes } from "./QuestionWork.tsx";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { AgentAttempt, AgentStatus, Prompt, Workspace } from "../../shared/types.ts";
 import { api, settleSaves, useApi } from "./api.ts";
 import { Button, ConfirmButton, Field, useAction, useNotify } from "./ui.tsx";
@@ -74,39 +74,26 @@ function ConnectAgent() {
   const agent = useApi<AgentStatus>("/api/agent");
   const attempts = useApi<{ attempt: AgentAttempt | null }>("/api/agent/attempt");
   const { busy, act } = useAction();
-  const [watchError, setWatchError] = useState("");
-  const revision = useRef(0);
   const status = agent.data;
   const attempt = attempts.data?.attempt;
   const active = attempt && ["checking", "waiting", "testing"].includes(attempt.state);
   const connected = status?.added && status.signIn === "logged-in";
 
   useEffect(() => {
-    if (!active || !attempt) return;
+    if (!active) return;
     let alive = true;
     let timer: number;
     const poll = async () => {
-      const ticket = revision.current;
-      try {
-        const next = await api<AgentAttempt>("GET", `/api/agent/attempt/${attempt.id}`);
-        if (!alive) return;
-        if (ticket !== revision.current) { timer = window.setTimeout(poll, 400); return; }
-        setWatchError("");
-        if (["connected", "failed", "cancelled"].includes(next.state)) {
-          await agent.reload();
-          if (alive && ticket === revision.current) attempts.set({ attempt: next });
-          else if (alive) timer = window.setTimeout(poll, 400);
-          return;
-        }
-        attempts.set({ attempt: next });
-      } catch (error) {
-        if (alive && ticket === revision.current) setWatchError((error as Error).message);
-      }
+      await attempts.reload();
       if (alive) timer = window.setTimeout(poll, 400);
     };
     timer = window.setTimeout(poll, 400);
     return () => { alive = false; window.clearTimeout(timer); };
-  }, [attempt?.id, attempt?.state, active, agent.reload, attempts.set]);
+  }, [active, attempts.reload]);
+
+  useEffect(() => {
+    if (attempts.ready && !active) void agent.reload();
+  }, [attempt?.id, attempt?.state, attempts.ready, active, agent.reload]);
 
   return (
     <section className="panel stack" aria-labelledby="connect-agent">
@@ -115,7 +102,6 @@ function ConnectAgent() {
       <h3>Codex</h3>
       {agent.error && <p role="alert">{agent.error}</p>}
       {attempts.error && <p role="alert">{attempts.error}</p>}
-      {watchError && <p role="alert">{watchError}</p>}
       {!status ? !agent.error && <p className="muted">Checking Codex…</p> : (
         <>
           <p className="row">
@@ -130,26 +116,18 @@ function ConnectAgent() {
           {attempt?.state === "cancelled" && <p>No new connection was added. Codex may still be signed in if sign-in finished.</p>}
           <div className="row">
             {active ? <Button disabled={!!busy} onClick={() => act("cancel", async () => {
-              revision.current += 1;
-              const next = await api<AgentAttempt>("DELETE", `/api/agent/attempt/${attempt.id}`);
-              revision.current += 1;
+              attempts.set(await api<{ attempt: AgentAttempt | null }>("DELETE", `/api/agent/attempt/${attempt.id}`));
               await agent.reload();
-              attempts.set({ attempt: next });
             })}>Cancel</Button> : !connected && status.signIn !== "not-installed" && (
               <Button tone="primary" disabled={!!busy || !attempts.ready} onClick={() => act("connect", async () => {
-                revision.current += 1;
                 const next = await api<AgentAttempt>("POST", "/api/agent/attempt", { switchSignIn: status.signIn === "other-sign-in" });
-                revision.current += 1;
                 attempts.set({ attempt: next });
               })}>{status.signIn === "other-sign-in" ? "Sign in with ChatGPT instead" : attempt?.state === "failed" && status.signIn === "logged-in" ? "Retry connection" : "Connect Codex"}</Button>
             )}
             {!connected && !active && <Button disabled={!!busy} onClick={() => act("check", async () => { await agent.reload(); await attempts.reload(); })}>Check again</Button>}
             {status.added && <Button disabled={!!busy} onClick={() => act("disconnect", async () => {
-              revision.current += 1;
-              const next = await api<AgentStatus>("DELETE", "/api/agent");
-              revision.current += 1;
-              agent.set(next);
-              attempts.set({ attempt: null });
+              agent.set(await api<AgentStatus>("DELETE", "/api/agent"));
+              await attempts.reload();
             })}>Disconnect</Button>}
           </div>
           {status.added && <p className="muted small">Disconnect removes Codex from this workspace only. You stay logged in to the Codex CLI.</p>}

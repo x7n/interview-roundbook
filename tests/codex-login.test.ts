@@ -1,6 +1,7 @@
 // Intent: INR-12's approved browser sign-in uses one bounded managed Codex login and ignores stale results.
 import assert from "node:assert/strict";
 import { existsSync, rmSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import { fakeCodex } from "./fake-codex.ts";
 
@@ -69,8 +70,27 @@ test("cancelling before the login starts stops the owned process", async (t) => 
   const session = codex.agent.startSignIn(5_000);
   const ready = assert.rejects(session.ready, /cancelled/);
   const completion = assert.rejects(session.completed, /cancelled/);
+  const deadline = Date.now() + 5_000;
+  while (!codex.stallReady() && Date.now() < deadline) await delay(20);
+  assert.equal(codex.stallReady(), true);
+  const cwd = codex.ran()[0]!.cwd;
+  try {
+    await session.cancel();
+    await Promise.all([ready, completion]);
+    assert.equal(existsSync(cwd), false);
+  } finally {
+    codex.releaseStall();
+    await session.cancel();
+  }
+});
+
+test("Codex exiting during browser sign-in reports an interrupted attempt", async (t) => {
+  const codex = fakeCodex(t);
+  codex.set({ loginMode: "exit-wait" });
+  const session = codex.agent.startSignIn(5_000);
+  assert.equal(await session.ready, authorization);
+  await assert.rejects(session.completed, /sign-in stopped before it finished/);
   await session.cancel();
-  await Promise.all([ready, completion]);
 });
 
 test("a login deadline cancels an active Codex login before cleanup", async (t) => {

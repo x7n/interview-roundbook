@@ -90,7 +90,7 @@ export function createApp(workspace: AppWorkspace, client = new PublicClient(), 
   let activeApi = 0;
   const drainWaiters = new Set<() => void>();
   const searches = new Searches(client);
-  const connection = new AgentConnection([agent], () => workspace.db, openAuth);
+  const connection = new AgentConnection(agent, () => workspace.db, openAuth);
   // Read through the workspace each time: a restore replaces the open database.
   const database = () => workspace.db;
   // A restore swaps the open database; a file read while one happened must not be stored into the other.
@@ -588,20 +588,15 @@ export function createApp(workspace: AppWorkspace, client = new PublicClient(), 
     return { signIn, added: getMeta(workspace.db, "agent_provider") === agent.id };
   };
   router.on("GET /api/agent", agentStatus);
-  router.on("POST /api/agent", async () => {
-    await connection.connectExisting();
-    return agentStatus();
-  });
   router.on("POST /api/agent/attempt", async ({ json }) => {
     const body = object(await json());
     if (body.switchSignIn !== undefined && typeof body.switchSignIn !== "boolean") throw new AppError(400, "The request could not be read.");
     return connection.start(body.switchSignIn === true);
   });
   router.on("GET /api/agent/attempt", () => ({ attempt: connection.latest() }));
-  router.on("GET /api/agent/attempt/:id", ({ params }) => connection.current(params.id!));
   router.on("DELETE /api/agent/attempt/:id", async ({ params }) => {
     await connection.cancel(params.id!);
-    return connection.current(params.id!);
+    return { attempt: connection.latest() };
   });
   router.on("DELETE /api/agent", async () => {
     await connection.cancel();
@@ -625,7 +620,6 @@ export function createApp(workspace: AppWorkspace, client = new PublicClient(), 
     await pipeline(copy.createReadStream(), res);
   });
   router.on("POST /api/restore", async ({ req }) => {
-    await connection.cancel();
     const upload = join(workspace.dir, `.restore-${newId()}`);
     try {
       let size = 0;
@@ -636,7 +630,9 @@ export function createApp(workspace: AppWorkspace, client = new PublicClient(), 
         },
       });
       await pipeline(req, limit, createWriteStream(upload, { mode: 0o600 }));
-      return await workspace.restore(upload);
+      const cancelling = connection.cancel();
+      try { return workspace.restore(upload); }
+      finally { await cancelling; }
     } finally {
       rmSync(upload, { force: true });
     }

@@ -79,7 +79,50 @@ test("missing and unsupported Codex versions offer installation or update guidan
   await page.goto(`${old.base}/#/workspace`);
   await panel.getByRole("button", { name: "Connect Codex" }).click();
   await expect(panel.getByRole("alert")).toContainText("Update the Codex CLI");
-  await expect(panel.getByRole("button", { name: "Check again" })).toBeVisible();
+  await expect(panel.getByRole("alert")).toContainText("try connecting again");
+  await panel.getByRole("button", { name: "Check again" }).click();
+  await expect(panel.getByRole("alert")).toContainText("try connecting again");
   expect(urls).toEqual([]);
+  expect(codex.ran().filter((run) => run.args[0] === "exec")).toEqual([]);
+});
+
+test("another tab can replace or disconnect a waiting attempt without leaving stale controls", async ({ page, t }) => {
+  const codex = fakeCodex(t);
+  codex.set({ signIn: SIGN_IN.none, loginMode: "wait" });
+  const app = await startApp(t, { agent: codex.agent, openAuth: async () => {} });
+  let hold = false;
+  let release!: () => void;
+  let intercepted!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const polling = new Promise<void>((resolve) => { intercepted = resolve; });
+  t.after(release);
+  await page.route("**/api/agent/attempt", async (route) => {
+    if (hold && route.request().method() === "GET") { intercepted(); await gate; }
+    await route.continue();
+  });
+  await page.goto(`${app.base}/#/workspace`);
+  const panel = page.getByRole("region", { name: "Connect agent" });
+  await panel.getByRole("button", { name: "Connect Codex" }).click();
+  await expect(panel.getByText("Finish signing in in your browser.")).toBeVisible();
+  hold = true;
+  await polling;
+  const first = (await app.api("GET", "/api/agent/attempt")).attempt;
+  await app.api("DELETE", `/api/agent/attempt/${first.id}`);
+  const replacement = await app.api("POST", "/api/agent/attempt", {});
+  const observed = page.waitForResponse(async (response) => response.request().method() === "GET" && response.url().endsWith("/api/agent/attempt") && (await response.json()).attempt?.id === replacement.id);
+  hold = false;
+  release();
+  await observed;
+  await panel.getByRole("button", { name: "Cancel" }).click();
+  await expect(panel.getByText(/No new connection was added/)).toBeVisible();
+  expect((await app.api("GET", "/api/agent/attempt")).attempt).toEqual({ id: replacement.id, state: "cancelled" });
+
+  await panel.getByRole("button", { name: "Connect Codex" }).click();
+  await expect(panel.getByText("Finish signing in in your browser.")).toBeVisible();
+  const statusRefresh = page.waitForResponse((response) => response.request().method() === "GET" && response.url().endsWith("/api/agent"));
+  await app.api("DELETE", "/api/agent");
+  await expect(panel.getByRole("button", { name: "Connect Codex" })).toBeVisible();
+  await statusRefresh;
+  await expect(panel.getByRole("button", { name: "Cancel" })).toHaveCount(0);
   expect(codex.ran().filter((run) => run.args[0] === "exec")).toEqual([]);
 });

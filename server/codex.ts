@@ -4,8 +4,8 @@ import { homedir, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import type { AgentSignIn } from "../shared/types.ts";
 import { AppError } from "./errors.ts";
-import { startCodexLogin, type CodexLoginSession } from "./codex-login.ts";
-import type { AgentProvider } from "./agent-provider.ts";
+import { startCodexLogin } from "./codex-login.ts";
+import type { AgentProvider, AgentSignInSession } from "./agent-provider.ts";
 
 /** Either variable would make Codex bill an API key instead of the ChatGPT subscription. */
 const BILLING_KEYS = ["OPENAI_API_KEY", "CODEX_API_KEY"];
@@ -63,7 +63,7 @@ export class CodexCli implements AgentProvider {
     return /logged in using chatgpt/i.test(output) ? "logged-in" : "other-sign-in";
   }
 
-  startSignIn(deadlineMs?: number): CodexLoginSession {
+  startSignIn(deadlineMs?: number): AgentSignInSession {
     const command = this.#find();
     if (!command) throw new AppError(409, "Install the Codex CLI, then check again.");
     return startCodexLogin(command, { ...this.#env, PATH: this.#folders.join(delimiter) }, deadlineMs);

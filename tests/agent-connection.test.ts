@@ -1,8 +1,10 @@
 // Intent: INR-12 connects a workspace only after explicit managed sign-in and one isolated test.
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
+import { request } from "node:http";
 import { test } from "node:test";
 import type { AgentAttempt, AgentStatus } from "../shared/types.ts";
+import { AgentConnection } from "../server/agent-connection.ts";
 import { fakeCodex, SIGN_IN } from "./fake-codex.ts";
 import { startApp, type App } from "./support.ts";
 
@@ -15,8 +17,8 @@ function deferred() {
 async function state(app: App, id: string, wanted: AgentAttempt["state"]): Promise<AgentAttempt> {
   const deadline = Date.now() + 10_000;
   while (Date.now() < deadline) {
-    const value = await app.api<AgentAttempt>("GET", `/api/agent/attempt/${id}`);
-    if (value.state === wanted || value.state === "failed") return value;
+    const { attempt: value } = await app.api<{ attempt: AgentAttempt | null }>("GET", "/api/agent/attempt");
+    if (value?.id === id && (value.state === wanted || value.state === "failed")) return value;
     await delay(20);
   }
   throw new Error(`The connection did not reach ${wanted}.`);
@@ -48,7 +50,7 @@ test("browser sign-in waits for the opener and matching login before one test an
   assert.deepEqual(urls, []);
   const attempt = await app.api<AgentAttempt>("POST", "/api/agent/attempt", {});
   await opened.promise;
-  assert.equal((await app.api<AgentAttempt>("GET", `/api/agent/attempt/${attempt.id}`)).state, "waiting");
+  assert.equal((await app.api<{ attempt: AgentAttempt }>("GET", "/api/agent/attempt")).attempt.state, "waiting");
   assert.deepEqual(await app.api("GET", "/api/agent/attempt"), { attempt: { id: attempt.id, state: "waiting" } });
   assert.equal((await app.api<AgentStatus>("GET", "/api/agent")).added, false);
   assert.deepEqual(codex.ran().filter((run) => run.args[0] === "exec"), []);
@@ -71,7 +73,7 @@ test("cancel during browser handoff ignores the already delivered success", asyn
   const app = await startApp(t, { agent: codex.agent, openAuth: async () => { opened.resolve(); await release.promise; } });
   const attempt = await app.api<AgentAttempt>("POST", "/api/agent/attempt", {});
   await opened.promise;
-  assert.equal((await app.api<AgentAttempt>("DELETE", `/api/agent/attempt/${attempt.id}`)).state, "cancelled");
+  assert.equal((await app.api<{ attempt: AgentAttempt }>("DELETE", `/api/agent/attempt/${attempt.id}`)).attempt.state, "cancelled");
   release.resolve();
   assert.equal((await app.api<AgentStatus>("GET", "/api/agent")).added, false);
   assert.deepEqual(codex.ran().filter((run) => run.args[0] === "exec"), []);
@@ -86,7 +88,7 @@ test("cancelling verification stops the test process and saves no connection", a
   while (!codex.ran().some((run) => run.args[0] === "exec") && Date.now() < deadline) await delay(20);
   const run = codex.ran().find((item) => item.args[0] === "exec");
   assert.ok(run, "The stand-in verification process did not start.");
-  assert.equal((await app.api<AgentAttempt>("DELETE", `/api/agent/attempt/${attempt.id}`)).state, "cancelled");
+  assert.equal((await app.api<{ attempt: AgentAttempt }>("DELETE", `/api/agent/attempt/${attempt.id}`)).attempt.state, "cancelled");
   assert.equal((await app.api<AgentStatus>("GET", "/api/agent")).added, false);
   const { existsSync } = await import("node:fs");
   assert.equal(existsSync(run.cwd), false);
@@ -104,9 +106,54 @@ test("restoring the workspace cancels a waiting attempt before late completion",
   await opened.promise;
   assert.equal((await app.raw("POST", "/api/restore", { body: backup })).status, 200);
   release.resolve();
-  assert.equal((await app.api<AgentAttempt>("GET", `/api/agent/attempt/${attempt.id}`)).state, "cancelled");
+  assert.deepEqual((await app.api<{ attempt: AgentAttempt }>("GET", "/api/agent/attempt")).attempt, { id: attempt.id, state: "cancelled" });
   assert.equal((await app.api<AgentStatus>("GET", "/api/agent")).added, false);
   assert.deepEqual(codex.ran().filter((run) => run.args[0] === "exec"), []);
+});
+
+test("a replaced workspace invalidates a still-running attempt without leaving it waiting", async (t) => {
+  const codex = fakeCodex(t);
+  codex.set({ signIn: SIGN_IN.none, loginMode: "success" });
+  const first = await startApp(t);
+  const second = await startApp(t);
+  let database = first.workspace.db;
+  const opened = deferred();
+  const release = deferred();
+  t.after(release.resolve);
+  const connection = new AgentConnection(codex.agent, () => database, async () => { opened.resolve(); await release.promise; });
+  const attempt = connection.start();
+  await opened.promise;
+  database = second.workspace.db;
+  release.resolve();
+  const deadline = Date.now() + 10_000;
+  while (connection.latest()?.state !== "cancelled" && Date.now() < deadline) await delay(20);
+  assert.deepEqual(connection.latest(), { id: attempt.id, state: "cancelled" });
+  assert.deepEqual(codex.ran().filter((run) => run.args[0] === "exec"), []);
+});
+
+test("restore cancels an attempt that starts while the backup is uploading", async (t) => {
+  const codex = fakeCodex(t);
+  codex.set({ signIn: SIGN_IN.none });
+  const opened = deferred();
+  const app = await startApp(t, { agent: codex.agent, openAuth: async () => { opened.resolve(); } });
+  const backup = Buffer.from(await (await app.raw("GET", "/api/backup")).arrayBuffer());
+  const upload = request(`${app.base}/api/restore`, { method: "POST" });
+  const restored = new Promise<number>((resolve, reject) => {
+    upload.once("response", (response) => { response.resume(); response.once("end", () => resolve(response.statusCode!)); });
+    upload.once("error", reject);
+  });
+  try {
+    upload.write(backup.subarray(0, 512));
+    const attempt = await app.api<AgentAttempt>("POST", "/api/agent/attempt", {});
+    await opened.promise;
+    upload.end(backup.subarray(512));
+    assert.equal(await restored, 200);
+    assert.deepEqual((await app.api<{ attempt: AgentAttempt }>("GET", "/api/agent/attempt")).attempt, { id: attempt.id, state: "cancelled" });
+    assert.equal((await app.api<AgentStatus>("GET", "/api/agent")).added, false);
+    assert.deepEqual(codex.ran().filter((run) => run.args[0] === "exec"), []);
+  } finally {
+    upload.destroy();
+  }
 });
 
 test("another sign-in is changed only after an explicit switch action", async (t) => {
