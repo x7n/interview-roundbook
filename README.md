@@ -198,10 +198,11 @@ Roundbook uses the network only when you ask it to:
 | Use the local model | Ollama on this computer | Your résumé and the posting, to this computer only |
 | Connect Codex | OpenAI sign-in in your browser, then OpenAI through your Codex CLI | Browser and sign-in information for authentication, then one short test message with none of your work |
 
-## Optional Codex connection
+## Agent connection
 
-The Workspace page can connect the installed [Codex CLI](https://developers.openai.com/codex/cli) using your ChatGPT
-subscription. If sign-in is needed, **Connect Codex** opens Codex's OpenAI sign-in in the default browser; a valid
+Agent-powered features require a connected agent; other workspace features remain available without one. The Workspace
+page can connect the installed [Codex CLI](https://developers.openai.com/codex/cli) using your ChatGPT subscription.
+If sign-in is needed, **Codex (default browser)** opens Codex's OpenAI sign-in in the default browser; a valid
 ChatGPT session skips that step. The managed browser protocol is supported by Codex CLI 0.179.0 and later compatible
 releases; earlier compatible releases may also work. An unsupported CLI needs an update, not a reinstall by Roundbook.
 

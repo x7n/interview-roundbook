@@ -1,4 +1,4 @@
-// Intent: INR-12 connects Codex through the default browser, with cancellation and workspace-only disconnect.
+// Intent: browser-first Codex connection; an agent is required only for agent-powered features.
 import { CodexCli } from "../../server/codex.ts";
 import { fakeCodex, SIGN_IN } from "../fake-codex.ts";
 import { startApp, tempHome } from "../support.ts";
@@ -15,12 +15,13 @@ test("Codex browser sign-in can be cancelled, retried and disconnected", async (
   await page.goto(`${app.base}/#/workspace`);
   const panel = page.getByRole("region", { name: "Connect agent" });
   await expect(panel.getByText("Not logged in", { exact: true })).toBeVisible();
-  await expect(panel.getByText(/default browser/)).toBeVisible();
+  await expect(panel.getByText(/Agent-powered features require a connected agent/)).toBeVisible();
+  await expect(panel.getByText("If sign-in is needed, Codex opens OpenAI sign-in in your default browser.")).toBeVisible();
   await panel.getByRole("button", { name: "Check again" }).click();
   expect(urls).toEqual([]);
   expect(codex.ran().filter((run) => run.args[0] === "exec")).toEqual([]);
 
-  await panel.getByRole("button", { name: "Connect Codex" }).click();
+  await panel.getByRole("button", { name: "Codex (default browser)" }).click();
   await expect(panel.getByText("Finish signing in in your browser.")).toBeVisible();
   await page.reload();
   await expect(panel.getByText("Finish signing in in your browser.")).toBeVisible();
@@ -30,7 +31,7 @@ test("Codex browser sign-in can be cancelled, retried and disconnected", async (
   expect(codex.ran().filter((run) => run.args[0] === "exec")).toEqual([]);
 
   codex.set({ signIn: SIGN_IN.none, loginMode: "success" });
-  await panel.getByRole("button", { name: "Connect Codex" }).click();
+  await panel.getByRole("button", { name: "Codex (default browser)" }).click();
   await expect(panel.getByText("Finish signing in in your browser.")).toBeVisible();
   await expect(panel.getByText("Connected", { exact: true })).toHaveCount(0);
   expect(codex.ran().filter((run) => run.args[0] === "exec")).toEqual([]);
@@ -41,7 +42,7 @@ test("Codex browser sign-in can be cancelled, retried and disconnected", async (
 
   await panel.getByRole("button", { name: "Disconnect" }).click();
   await expect(panel.getByText("Not connected", { exact: true })).toBeVisible();
-  await expect(panel.getByRole("button", { name: "Connect Codex" })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Codex (default browser)" })).toBeVisible();
 });
 
 test("switching to ChatGPT is explicit and a failed test can be retried without another browser", async ({ page, t }) => {
@@ -70,14 +71,14 @@ test("missing and unsupported Codex versions offer installation or update guidan
   const panel = page.getByRole("region", { name: "Connect agent" });
   await expect(panel.getByText("Not installed", { exact: true })).toBeVisible();
   await expect(panel.getByRole("link", { name: "Codex CLI" })).toHaveAttribute("href", "https://developers.openai.com/codex/cli");
-  await expect(panel.getByRole("button", { name: "Connect Codex" })).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "Codex (default browser)" })).toHaveCount(0);
 
   const codex = fakeCodex(t);
   codex.set({ signIn: SIGN_IN.none, loginMode: "unsupported" });
   const urls: string[] = [];
   const old = await startApp(t, { agent: codex.agent, openAuth: async (url) => { urls.push(url); } });
   await page.goto(`${old.base}/#/workspace`);
-  await panel.getByRole("button", { name: "Connect Codex" }).click();
+  await panel.getByRole("button", { name: "Codex (default browser)" }).click();
   await expect(panel.getByRole("alert")).toContainText("Update the Codex CLI");
   await expect(panel.getByRole("alert")).toContainText("try connecting again");
   await panel.getByRole("button", { name: "Check again" }).click();
@@ -103,7 +104,7 @@ test("another tab can replace or disconnect a waiting attempt without leaving st
   });
   await page.goto(`${app.base}/#/workspace`);
   const panel = page.getByRole("region", { name: "Connect agent" });
-  await panel.getByRole("button", { name: "Connect Codex" }).click();
+  await panel.getByRole("button", { name: "Codex (default browser)" }).click();
   await expect(panel.getByText("Finish signing in in your browser.")).toBeVisible();
   hold = true;
   await polling;
@@ -118,11 +119,11 @@ test("another tab can replace or disconnect a waiting attempt without leaving st
   await expect(panel.getByText(/No new connection was added/)).toBeVisible();
   expect((await app.api("GET", "/api/agent/attempt")).attempt).toEqual({ id: replacement.id, state: "cancelled" });
 
-  await panel.getByRole("button", { name: "Connect Codex" }).click();
+  await panel.getByRole("button", { name: "Codex (default browser)" }).click();
   await expect(panel.getByText("Finish signing in in your browser.")).toBeVisible();
   const statusRefresh = page.waitForResponse((response) => response.request().method() === "GET" && response.url().endsWith("/api/agent"));
   await app.api("DELETE", "/api/agent");
-  await expect(panel.getByRole("button", { name: "Connect Codex" })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Codex (default browser)" })).toBeVisible();
   await statusRefresh;
   await expect(panel.getByRole("button", { name: "Cancel" })).toHaveCount(0);
   expect(codex.ran().filter((run) => run.args[0] === "exec")).toEqual([]);

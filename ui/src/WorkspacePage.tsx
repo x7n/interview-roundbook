@@ -66,7 +66,7 @@ function Backup({ onRestored }: { onRestored: () => Promise<void> }) {
 
 const GUIDANCE: Record<Exclude<AgentStatus["signIn"], "logged-in">, { tag: string; next: ReactNode }> = {
   "not-installed": { tag: "Not installed", next: <>Install the <a href="https://developers.openai.com/codex/cli" target="_blank" rel="noreferrer">Codex CLI</a>, then check again.</> },
-  "not-logged-in": { tag: "Not logged in", next: <>Connect Codex opens OpenAI sign-in in your default browser.</> },
+  "not-logged-in": { tag: "Not logged in", next: <>If sign-in is needed, Codex opens OpenAI sign-in in your default browser.</> },
   "other-sign-in": { tag: "Not logged in with ChatGPT", next: <>Codex is using another sign-in. Choosing ChatGPT instead can change the CLI sign-in outside Roundbook.</> },
 };
 
@@ -100,7 +100,7 @@ function ConnectAgent() {
   return (
     <section className="panel stack" aria-labelledby="connect-agent">
       <h2 id="connect-agent">Connect agent</h2>
-      <p>Optional. Use the Codex CLI on this computer with your ChatGPT subscription. Roundbook never reads or stores its sign-in.</p>
+      <p>Agent-powered features require a connected agent. Use the Codex CLI on this computer with your ChatGPT subscription. Roundbook never reads or stores its sign-in.</p>
       <h3>Codex</h3>
       {agent.error && <p role="alert">{agent.error}</p>}
       {attempts.error && <p role="alert">{attempts.error}</p>}
@@ -123,7 +123,7 @@ function ConnectAgent() {
               <Button tone="primary" disabled={!!busy || !attempts.ready} onClick={() => act("connect", async () => {
                 const next = await api<AgentAttempt>("POST", "/api/agent/attempt", { switchSignIn: status.signIn === "other-sign-in" });
                 attempts.set({ attempt: next });
-              })}>{status.signIn === "other-sign-in" ? "Sign in with ChatGPT instead" : attempt?.state === "failed" && status.signIn === "logged-in" ? "Retry connection" : "Connect Codex"}</Button>
+              })}>{status.signIn === "other-sign-in" ? "Sign in with ChatGPT instead" : attempt?.state === "failed" && status.signIn === "logged-in" ? "Retry connection" : "Codex (default browser)"}</Button>
             )}
             {!connected && !active && <Button disabled={!!busy} onClick={() => act("check", async () => { await agent.reload(); await attempts.reload(); })}>Check again</Button>}
             {status.added && <Button disabled={!!busy} onClick={() => act("disconnect", async () => {

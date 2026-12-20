@@ -33,7 +33,7 @@ for (const outcome of ["success", "failure"] as const) {
       await page.evaluate(() => { location.hash = "#/workspace"; });
       const panel = page.getByRole("region", { name: "Connect agent" });
       await expect(panel.getByText("Not logged in", { exact: true })).toBeVisible();
-      await panel.getByRole("button", { name: "Connect Codex" }).click();
+      await panel.getByRole("button", { name: "Codex (default browser)" }).click();
       if (outcome === "success") {
         await expect(panel.getByText("Connected", { exact: true })).toBeVisible();
         expect(codex.ran().filter((run) => run.args[0] === "exec")).toHaveLength(1);
