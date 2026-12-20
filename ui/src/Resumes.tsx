@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { BLANK_RESUME } from "../../shared/resume.ts";
+import { ambiguous, cleaned, parseLines, unnamed } from "../../shared/lines.ts";
 import { orderImportedSections } from "../../shared/resumeImportOrder.ts";
 import type { Resume } from "../../shared/types.ts";
 import { api, sendPdf, useApi } from "./api.ts";
 import { ResumeWorkbench } from "./ResumeWorkbench.tsx";
+import { ResumeLines } from "./ResumeLines.tsx";
 import { ImportNotes, useGlyphCheck, type Imported } from "./resumeImport.tsx";
 import { Button, day, Dialog, Failed, Field, useAction } from "./ui.tsx";
 
@@ -79,12 +81,13 @@ function ResumeHeader({ resume, general, tailored, versionId, fileId, label, pre
 
 function NewResume({ onCreated }: { onCreated: (versionId: string) => Promise<void> }) {
   const [name, setName] = useState("General");
-  const [body, setBody] = useState("");
+  const [body, setBody] = useState(BLANK_RESUME);
+  const [mode, setMode] = useState<"structured" | "text">("structured");
   const [imported, setImported] = useState<Imported | null>(null);
   const { busy, act } = useAction();
   const glyphs = useGlyphCheck(body, imported?.kind === "markdown");
   useEffect(() => {
-    if (!body && !imported && name === "General") return;
+    if (body === BLANK_RESUME && !imported && name === "General") return;
     const leaving = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener("beforeunload", leaving);
     return () => window.removeEventListener("beforeunload", leaving);
@@ -103,7 +106,7 @@ function NewResume({ onCreated }: { onCreated: (versionId: string) => Promise<vo
       onSubmit={(event) => {
         event.preventDefault();
         void act("save", async () => {
-          const { versionId } = await api("POST", "/api/resumes", { name, body, fileId: imported?.fileId, note: imported ? `Imported from ${imported.name}` : "" });
+          const { versionId } = await api("POST", "/api/resumes", { name, body: cleaned(body), fileId: imported?.fileId, note: imported ? `Imported from ${imported.name}` : "" });
           await onCreated(versionId);
         });
       }}
@@ -116,9 +119,14 @@ function NewResume({ onCreated }: { onCreated: (versionId: string) => Promise<vo
         <Button onClick={() => { setBody(BLANK_RESUME); setImported(null); }}>Start from a blank outline</Button>
       </div>
       <ImportNotes imported={imported} glyphs={glyphs} body={body} />
-      <Field label="Name">{(id) => <input id={id} value={name} required onChange={(event) => setName(event.target.value)} />}</Field>
-      <Field label="Résumé text" hint="Or paste your résumé. Imported Markdown is converted to this form. Use # name, ## section, ### title | dates, - bullet and **bold**.">{(id) => <textarea id={id} className="mono" rows={14} required value={body} onChange={(event) => setBody(event.target.value)} />}</Field>
-      <div><Button tone="primary" type="submit" disabled={!!busy || !body.trim() || glyphs.blocked}>Save as version 1</Button></div>
+      <Field label="Résumé name">{(id) => <input id={id} value={name} required onChange={(event) => setName(event.target.value)} />}</Field>
+      <details className="resume-more">
+        <summary className="btn btn-small">More</summary>
+        <div className="resume-more-menu"><Button small onClick={() => setMode(mode === "structured" ? "text" : "structured")}>{mode === "structured" ? "As text" : "Structured"}</Button></div>
+      </details>
+      {mode === "structured" ? <ResumeLines value={body} onChange={setBody} /> : <Field label="Résumé text" hint="Use # name, ## section, ### title | dates, - bullet and **bold**.">{(id) => <textarea id={id} className="mono" rows={14} value={body} onChange={(event) => setBody(event.target.value)} />}</Field>}
+      {(unnamed(parseLines(body)).length > 0 || ambiguous(parseLines(body)).length > 0) && <p className="warning" role="alert">Give every section and job a title, and reword text that starts with a heading or bullet mark before saving.</p>}
+      <div><Button tone="primary" type="submit" disabled={!!busy || !body.trim() || glyphs.blocked || unnamed(parseLines(body)).length > 0 || ambiguous(parseLines(body)).length > 0}>Save as version 1</Button></div>
     </form>
   );
 }
