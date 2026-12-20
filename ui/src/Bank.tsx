@@ -22,10 +22,13 @@ export function Bank({ questionId, go }: { questionId: string | undefined; go: (
   const [origin, setOrigin] = useState<"all" | "catalog" | "private">("all");
   const [dialog, setDialog] = useState<"add" | "edit" | "type" | null>(null);
   const dialogEpoch = useRef(0);
+  const dialogRoute = useRef(questionId);
   const route = useRef(questionId);
   route.current = questionId;
-  const changeDialog = (next: "add" | "edit" | "type" | null) => { dialogEpoch.current += 1; setTypeSaving(false); setDialog(next); };
+  const changeDialog = (next: "add" | "edit" | "type" | null) => { dialogEpoch.current += 1; dialogRoute.current = route.current; setTypeSaving(false); setDialog(next); };
   const renderedEpoch = dialogEpoch.current;
+  const activeDialog = dialogRoute.current === questionId ? dialog : null;
+  useEffect(() => { if (dialog && dialogRoute.current !== questionId) changeDialog(null); }, [questionId, dialog]);
   const [chosenType, setChosenType] = useState<QuestionType>("unclassified");
   const [typeError, setTypeError] = useState("");
   const [typeSaving, setTypeSaving] = useState(false);
@@ -35,6 +38,8 @@ export function Bank({ questionId, go }: { questionId: string | undefined; go: (
   const { busy, act } = useAction();
   const notify = useNotify();
   const all = questions.data ?? [];
+  const latest = useRef<QuestionSummary[]>(all);
+  if (questions.data) latest.current = questions.data;
   const companiesOf = (q: QuestionSummary) => [...q.usedIn.map((use) => use.company), ...q.companies.map((c) => c.name), ...q.heldBy.map((h) => h.company)];
   const choices = useMemo(() => ({
     roles: unique(all.flatMap((q) => q.roles).filter((name) => name !== ANY_ROLE)),
@@ -83,14 +88,15 @@ export function Bank({ questionId, go }: { questionId: string | undefined; go: (
     return !matches;
   };
   const finishSave = async (saved: QuestionDetail, epoch: number, from: string | undefined, kind: "add" | "type" | "edit") => {
-    if (dialogEpoch.current !== epoch || route.current !== from) return;
-    let refreshed: QuestionSummary[];
+    let current = saved as QuestionSummary;
     let refreshFailed = false;
-    try { refreshed = await api<QuestionSummary[]>("GET", "/api/questions"); }
-    catch { refreshed = [...all.filter((q) => q.id !== saved.id), saved]; refreshFailed = true; }
+    try { current = (await api<QuestionSummary[]>("GET", "/api/questions")).find((q) => q.id === saved.id) ?? saved; }
+    catch { refreshFailed = true; }
+    const previous = latest.current;
+    const existing = previous.findIndex((q) => q.id === current.id);
+    latest.current = existing < 0 ? [...previous, current] : previous.map((q) => q.id === current.id ? current : q);
+    questions.set(latest.current);
     if (dialogEpoch.current !== epoch || route.current !== from) return;
-    questions.set(refreshed);
-    const current = refreshed.find((q) => q.id === saved.id) ?? saved;
     const cleared = kind === "edit" ? false : showSaved(current);
     changeDialog(null);
     if (kind === "add") go(`/questions/${encodeURIComponent(saved.id)}`);
@@ -144,9 +150,9 @@ export function Bank({ questionId, go }: { questionId: string | undefined; go: (
           </ul></div>}
         </QuestionWork>
       </> : <Empty title="Question not found"><Button onClick={() => back(questionId)}>Back to questions</Button></Empty>}
-      {dialog === "add" && <Dialog title="Add a question" onClose={() => changeDialog(null)}><QuestionForm linkCompanies bankType={mixed || type === "unclassified" ? "" : type} stage={(stage || "") as Stage | ""} role={role || ANY_ROLE} onSaved={async (question) => { const saved = await api<QuestionDetail>("GET", `/api/questions/${encodeURIComponent(question.id)}`); await finishSave(saved, renderedEpoch, questionId, "add"); }} /></Dialog>}
-      {dialog === "edit" && selected && <EditQuestion id={selected.id} onClose={() => changeDialog(null)} onSaved={(question) => finishSave(question, renderedEpoch, questionId, "edit")} />}
-      {dialog === "type" && selected && <Dialog title="Change question type" onClose={() => changeDialog(null)}><div className="stack"><p>{selected.prompt}</p><Select label="Question type" value={chosenType} onChange={(value) => setChosenType(value as QuestionType)} options={types} disabled={typeSaving} /><p className="muted">The ID, interview stages, links and saved work stay the same.</p>{typeError && <p className="failed" role="alert">{typeError}</p>}<Button tone="primary" disabled={typeSaving} onClick={async () => { if (typeSaving) return; const epoch = dialogEpoch.current; const from = route.current; setTypeSaving(true); setTypeError(""); try { const saved = await api<QuestionDetail>("PUT", `/api/questions/${encodeURIComponent(selected.id)}/type`, { type: chosenType }); await finishSave(saved, epoch, from, "type"); } catch (error) { if (dialogEpoch.current === epoch && route.current === from) setTypeError((error as Error).message); } finally { if (dialogEpoch.current === epoch) setTypeSaving(false); } }}>Save type</Button></div></Dialog>}
+      {activeDialog === "add" && <Dialog title="Add a question" onClose={() => changeDialog(null)}><QuestionForm linkCompanies bankType={mixed || type === "unclassified" ? "" : type} stage={(stage || "") as Stage | ""} role={role || ANY_ROLE} onSaved={(question) => finishSave(question, renderedEpoch, questionId, "add")} /></Dialog>}
+      {activeDialog === "edit" && selected && <EditQuestion id={selected.id} onClose={() => changeDialog(null)} onSaved={(question) => finishSave(question, renderedEpoch, questionId, "edit")} />}
+      {activeDialog === "type" && selected && <Dialog title="Change question type" onClose={() => changeDialog(null)}><div className="stack"><p>{selected.prompt}</p><Select label="Question type" value={chosenType} onChange={(value) => setChosenType(value as QuestionType)} options={types} disabled={typeSaving} /><p className="muted">The ID, interview stages, links and saved work stay the same.</p>{typeError && <p className="failed" role="alert">{typeError}</p>}<Button tone="primary" disabled={typeSaving} onClick={async () => { if (typeSaving) return; const epoch = dialogEpoch.current; const from = route.current; setTypeSaving(true); setTypeError(""); try { const saved = await api<QuestionDetail>("PUT", `/api/questions/${encodeURIComponent(selected.id)}/type`, { type: chosenType }); await finishSave(saved, epoch, from, "type"); } catch (error) { if (dialogEpoch.current === epoch && route.current === from) setTypeError((error as Error).message); } finally { if (dialogEpoch.current === epoch) setTypeSaving(false); } }}>Save type</Button></div></Dialog>}
     </section>
   );
 }

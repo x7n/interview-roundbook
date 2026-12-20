@@ -176,8 +176,25 @@ test("a late type save cannot dismiss a newer edit form", async ({ page, t }) =>
   const done = page.waitForResponse((response) => response.request().method() === "PUT" && response.url().endsWith("/type"));
   release();
   await done;
-  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await expect(page.locator("p.eyebrow").filter({ hasText: "Type:" })).toHaveText("Type: Coding · Interview stage: Behavioral");
   await expect(edit.getByLabel("Question", { exact: true })).toHaveValue("Draft still being edited");
+  await edit.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByText("Type: Coding · Interview stage: Behavioral")).toBeVisible();
+});
+
+test("browser history cannot retarget an open type form", async ({ page, t }) => {
+  const app = await startApp(t);
+  const first = await app.api<QuestionDetail>("POST", "/api/questions", { prompt: "Describe an incident review", stages: ["behavioral"], type: "behavioral" });
+  const second = await app.api<QuestionDetail>("POST", "/api/questions", { prompt: "Describe a delivery review", stages: ["behavioral"], type: "behavioral" });
+  await page.goto(`${app.base}/#/questions/${encodeURIComponent(first.id)}`);
+  await page.goto(`${app.base}/#/questions/${encodeURIComponent(second.id)}`);
+  await page.getByRole("button", { name: "Edit type" }).click();
+  const dialog = page.getByRole("dialog", { name: "Change question type" });
+  await dialog.getByLabel("Question type", { exact: true }).selectOption("coding");
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Describe an incident review" })).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("Type: Behavioral · Interview stage: Behavioral")).toBeVisible();
 });
 
 test("a failed list refresh keeps the saved question open after Add and type changes", async ({ page, t }) => {

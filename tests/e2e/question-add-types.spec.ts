@@ -68,9 +68,28 @@ test("a late Add cannot dismiss a newer Add form", async ({ page, t }) => {
   await add.getByRole("button", { name: "Close" }).click();
   await page.getByRole("button", { name: "Add a question" }).click();
   await add.getByLabel("Question", { exact: true }).fill("Describe the second incident");
-  const done = page.waitForResponse((response) => response.request().method() === "GET" && /\/api\/questions\/own%3A/.test(response.url()));
+  const done = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/api/questions"));
   release();
   await done;
-  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await expect(page.locator(".bank-list a").filter({ hasText: "Describe the first incident" })).toHaveCount(1);
   await expect(add.getByLabel("Question", { exact: true })).toHaveValue("Describe the second incident");
+  await add.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("link", { name: /Describe the first incident/ })).toBeVisible();
+});
+
+test("a saved Add does not need a separate question read before opening", async ({ page, t }) => {
+  const app = await startApp(t);
+  await page.goto(`${app.base}/#/questions`);
+  await page.getByRole("button", { name: "Add a question" }).click();
+  const add = page.getByRole("dialog", { name: "Add a question" });
+  await add.getByLabel("Question", { exact: true }).fill("Describe a recovered delivery");
+  await add.getByLabel("Interview stage").selectOption("behavioral");
+  const detail = "**/api/questions/own*";
+  await page.route(detail, (route) => route.fulfill({ status: 503, json: { error: "Detail temporarily unavailable" } }));
+  await page.route("**/api/questions", async (route) => {
+    if (route.request().method() === "GET") await page.unroute(detail);
+    await route.continue();
+  });
+  await add.getByRole("button", { name: "Add question" }).click();
+  await expect(page.getByRole("heading", { name: "Describe a recovered delivery" })).toBeVisible();
 });
