@@ -7,7 +7,7 @@ const plus = (n: number) => new Date(Date.now() + n * 86_400_000).toLocaleDateSt
 
 test("independent phase dates survive editing and reload in chronological timeline order", async ({ page, t }) => {
   const app = await startApp(t);
-  await app.api("PUT", "/api/goal", { targets: [{ company: "Alder Labs", role: "Backend Engineer" }], offerBy: plus(90), startBy: plus(120), dates: { research: plus(20), apply: plus(20), practice: plus(40), interview: plus(60) } });
+  await app.api("PUT", "/api/goal", { targets: [{ company: "Alder Labs", role: "Backend Engineer" }], timing: "start", startBy: plus(120), dates: { research: plus(20), apply: plus(20), practice: plus(40), interview: plus(60) } });
   await page.goto(`${app.base}/#/goal`);
   const timeline = page.locator(".goal-timeline");
   await expect(timeline.locator("li")).toHaveCount(6);

@@ -7,7 +7,7 @@ const plus = (n: number) => new Date(Date.now() + n * 86_400_000).toLocaleDateSt
 
 test("one shared question counts once across two target roles at the same company", async ({ page, t }) => {
   const app = await startApp(t);
-  const { goal } = await app.api<{ goal: GoalDetail }>("PUT", "/api/goal", { offerBy: plus(90), startBy: plus(120), targets: [{ company: "Northwind", role: "Backend Engineer" }, { company: "Northwind", role: "Platform Engineer" }] });
+  const { goal } = await app.api<{ goal: GoalDetail }>("PUT", "/api/goal", { timing: "start", startBy: plus(120), targets: [{ company: "Northwind", role: "Backend Engineer" }, { company: "Northwind", role: "Platform Engineer" }] });
   const company = await app.api<CompanyDetail>("GET", `/api/companies/${goal.targets[0]!.companyId}`);
   for (const target of goal.targets) {
     const process = company.processes.find((p) => p.roleIds.includes(target.roleId))!;
@@ -23,7 +23,7 @@ test("one shared question counts once across two target roles at the same compan
 
 test("the target shows the job that progressed furthest, not the newest matching job", async ({ page, t }) => {
   const app = await startApp(t);
-  await app.api("PUT", "/api/goal", { offerBy: plus(90), startBy: plus(120), targets: [{ company: "Northwind", role: "Backend Engineer" }] });
+  await app.api("PUT", "/api/goal", { timing: "start", startBy: plus(120), targets: [{ company: "Northwind", role: "Backend Engineer" }] });
   const first = await position(app, { company: "Northwind", title: "Backend Engineer" });
   const version = await generalResume(app);
   await app.api("POST", `/api/positions/${first.id}/submissions`, { resumeVersionId: version, submittedOn: plus(0), note: "" });

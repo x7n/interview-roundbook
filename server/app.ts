@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
+import { GOAL_CLIENT, GOAL_CLIENT_HEADER } from "../shared/goal.ts";
 import { MarkdownRefused, markdownToResume } from "../shared/resume.ts";
 import type { Prompt, SearchQuery, Triage } from "../shared/types.ts";
 import { DEFAULT_PORT, LocalModel } from "./ai.ts";
@@ -94,15 +95,20 @@ export function createApp(workspace: AppWorkspace, client = new PublicClient(), 
 
   // The job goal
   const goalBody = (goal: unknown) => ({ goal });
-  router.on("GET /api/goal", () => goalBody(readGoal(workspace.db)));
-  router.on("PUT /api/goal", async ({ json }) => {
+  const onCurrentPage = (route: string, reload: string, handler: Parameters<typeof router.on>[1]) => router.on(route, (call) => {
+    if (call.req.headers[GOAL_CLIENT_HEADER] !== GOAL_CLIENT) throw new AppError(400, `This page is out of date. ${reload}`);
+    return handler(call);
+  });
+  const onGoal = (route: string, handler: Parameters<typeof router.on>[1]) => onCurrentPage(route, "Reload it to use Goal. Nothing was changed.", handler);
+  onGoal("GET /api/goal", () => goalBody(readGoal(workspace.db)));
+  onGoal("PUT /api/goal", async ({ json }) => {
     const body = object(await json());
     if (!Array.isArray(body.targets)) throw new AppError(400, "The request could not be read.");
     const dates = body.dates === undefined ? {} : object(body.dates);
     // A step left out keeps its saved date; null or an empty string resets it to the suggestion.
     const date = (key: string) => (dates[key] === undefined ? {} : { [key]: dates[key] === null || dates[key] === "" ? null : line(dates[key]) });
     return goalBody(saveGoal(workspace.db, {
-      offerBy: line(body.offerBy), startBy: line(body.startBy),
+      timing: line(body.timing), startBy: body.startBy === undefined || body.startBy === null ? "" : line(body.startBy),
       dates: { ...date("research"), ...date("apply"), ...date("practice"), ...date("interview") },
       targets: body.targets.map((entry) => {
         const t = object(entry);
@@ -111,21 +117,21 @@ export function createApp(workspace: AppWorkspace, client = new PublicClient(), 
       replace: body.replace === true,
     }));
   });
-  router.on("DELETE /api/goal", () => {
+  onGoal("DELETE /api/goal", () => {
     removeGoal(workspace.db);
     return goalBody(null);
   });
-  router.on("POST /api/goal/reached", () => goalBody(markReached(workspace.db)));
-  router.on("POST /api/goal/steps", async ({ json }) => {
+  onGoal("POST /api/goal/reached", () => goalBody(markReached(workspace.db)));
+  onGoal("POST /api/goal/steps", async ({ json }) => {
     const body = object(await json());
     return goalBody(addOwnStep(workspace.db, { text: line(body.text), step: line(body.step), ...(body.due !== undefined && body.due !== null && { due: line(body.due) }) }));
   });
-  router.on("PUT /api/goal/steps/:id", async ({ params, json }) => {
+  onGoal("PUT /api/goal/steps/:id", async ({ params, json }) => {
     const body = object(await json());
     if (typeof body.done !== "boolean") throw new AppError(400, "Say whether the step is done.");
     return goalBody(tickOwnStep(workspace.db, params.id!, body.done));
   });
-  router.on("DELETE /api/goal/steps/:id", ({ params }) => goalBody(removeOwnStep(workspace.db, params.id!)));
+  onGoal("DELETE /api/goal/steps/:id", ({ params }) => goalBody(removeOwnStep(workspace.db, params.id!)));
 
   // Board and positions
   router.on("GET /api/board", () => board(workspace.db));
@@ -381,7 +387,7 @@ export function createApp(workspace: AppWorkspace, client = new PublicClient(), 
   });
   router.on("PUT /api/sources/:id", async ({ params, json }) => setSourceEnabled(workspace.db, params.id!, (await json()).enabled === true));
   router.on("DELETE /api/sources/:id", ({ params }) => removeSource(workspace.db, params.id!));
-  router.on("GET /api/search/companies", () => companyList(workspace.db));
+  onCurrentPage("GET /api/search/companies", "Reload it to search your company list.", () => companyList(workspace.db));
   router.on("PUT /api/search/companies", async ({ json }) => saveCompanyList(workspace.db, (await json()).companies));
   router.on("POST /api/search/preview", async ({ json }) => {
     const body = await json();

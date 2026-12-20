@@ -11,7 +11,7 @@ test("manual creates and Goal reuse saved IDs and reject ambiguous legacy matche
   const app = await startApp(t);
   const original = await app.api<CompanyDetail>("POST", "/api/companies", { name: "Finch Works", culture: "Write decisions down." });
   await assert.rejects(app.api("POST", "/api/companies", { name: "  FINCH   works  " }), (error: { status: number }) => error.status === 409);
-  const goal = await app.api<{ goal: GoalDetail }>("PUT", "/api/goal", { offerBy: plus(70), startBy: plus(100), targets: [{ company: " finch  works ", role: "Backend Engineer" }] });
+  const goal = await app.api<{ goal: GoalDetail }>("PUT", "/api/goal", { timing: "start", startBy: plus(100), targets: [{ company: " finch  works ", role: "Backend Engineer" }] });
   assert.equal(goal.goal.targets[0]!.companyId, original.id);
   assert.equal((await app.api<CompanyDetail>("GET", `/api/companies/${original.id}`)).culture, "Write decisions down.");
   const other = await app.api<CompanyDetail>("POST", "/api/companies", { name: "Alder Labs" });
@@ -21,8 +21,8 @@ test("manual creates and Goal reuse saved IDs and reject ambiguous legacy matche
   await app.api("PATCH", `/api/companies/${original.id}`, { name: "Finch Works" });
   app.workspace.db.prepare("UPDATE companies SET name = ? WHERE id = ?").run(" Finch  Works ", other.id);
   const before = await app.api("GET", "/api/goal");
-  await assert.rejects(app.api("PUT", "/api/goal", { offerBy: plus(70), startBy: plus(100), targets: [{ company: "FINCH works", role: "Data Engineer" }] }), (error: { status: number }) => error.status === 409);
+  await assert.rejects(app.api("PUT", "/api/goal", { timing: "start", startBy: plus(100), targets: [{ company: "FINCH works", role: "Data Engineer" }] }), (error: { status: number }) => error.status === 409);
   assert.deepEqual(await app.api("GET", "/api/goal"), before);
-  const selected = await app.api<{ goal: GoalDetail }>("PUT", "/api/goal", { offerBy: plus(70), startBy: plus(100), targets: [{ companyId: other.id, company: " Finch  Works ", role: "Data Engineer" }] });
+  const selected = await app.api<{ goal: GoalDetail }>("PUT", "/api/goal", { timing: "start", startBy: plus(100), targets: [{ companyId: other.id, company: " Finch  Works ", role: "Data Engineer" }] });
   assert.equal(selected.goal.targets[0]!.companyId, other.id);
 });

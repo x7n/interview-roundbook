@@ -5,7 +5,8 @@ import type { CompanyDetail } from "../../shared/types.ts";
 import { position, saveManual, SCENE, startApp } from "../support.ts";
 import { expect, test } from "./browser.ts";
 
-const PLACES = ["Goal", "Applications", "Openings", "Companies", "Question bank", "Résumé", "Workspace"];
+// The captain's order: Openings comes right after Goal, at every width.
+const PLACES = ["Goal", "Openings", "Applications", "Companies", "Question bank", "Résumé", "Workspace"];
 const current = async (page: Page, name: string) => {
   await expect(menu(page).locator('[aria-current="page"]')).toHaveCount(1);
   await expect(menu(page).getByRole("link", { name, exact: true })).toHaveAttribute("aria-current", "page");
@@ -104,6 +105,12 @@ test("the menu keeps seven places and no company names with 100 companies, by ke
   await expect(page.getByRole("heading", { name: "Companies", level: 1 })).toBeVisible();
 
   await page.setViewportSize({ width: 390, height: 800 });
+  await expect(menu(page).getByRole("link")).toHaveText(["Roundbook", ...PLACES]);
+  await menu(page).getByRole("link", { name: "Goal", exact: true }).focus();
+  for (const place of PLACES.slice(1)) {
+    await page.keyboard.press("Tab");
+    await expect(menu(page).getByRole("link", { name: place, exact: true })).toBeFocused();
+  }
   await menu(page).getByRole("link", { name: "Openings" }).click();
   await expect(page).toHaveURL(/#\/openings$/);
   await current(page, "Openings");
@@ -695,7 +702,7 @@ test("Delete company and Remove role say when a position is a target of the save
   await app.api("POST", `/api/companies/${id}/roles`, { name: "Product Designer" });
   await app.api("PUT", `/api/companies/${id}/questions/${QUESTION}`);
   await app.api("PUT", `/api/companies/${id}/questions/${QUESTION}/note`, { body: "Ask about the retry budget" });
-  await app.api("PUT", "/api/goal", { offerBy: day(60), startBy: day(90), targets: [{ company: "Northwind", role: "Backend Engineer" }] });
+  await app.api("PUT", "/api/goal", { timing: "start", startBy: day(90), targets: [{ company: "Northwind", role: "Backend Engineer" }] });
 
   await page.goto(`${app.base}/#/companies/${id}`);
   // Each role's process panel starts closed and only an open panel shows its Remove role button.

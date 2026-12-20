@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
-import { DATED_GOAL_STEPS as DATED, dayNumber, suggestedDates, type DatedGoalStep as Dated } from "../shared/goal.ts";
+import { DATED_GOAL_STEPS as DATED, dayNumber, dueDate, suggestedDates, type DatedGoalStep as Dated } from "../shared/goal.ts";
 export { suggestedDates } from "../shared/goal.ts";
-import { GOAL_STEPS, type GoalDetail, type GoalOwnStep, type GoalStep, type GoalTarget } from "../shared/types.ts";
+import { GOAL_STEPS, type GoalDetail, type GoalOwnStep, type GoalStep, type GoalTarget, type GoalTiming } from "../shared/types.ts";
 import { addCompany, addRole, findRole, matchingCompanies } from "./companies.ts";
 import { all, get, newId, run, tx } from "./db.ts";
 import { AppError } from "./errors.ts";
@@ -10,7 +10,8 @@ import { checkDay } from "./positions.ts";
 const MIN_DAYS = 5;
 
 export interface GoalInput {
-  offerBy: string;
+  timing: string;
+  /** Read only when the timing is a start date; Anytime leaves every saved date as it is. */
   startBy: string;
   /** A step left out keeps its saved date; null resets it to the suggestion. */
   dates: Partial<Record<Dated, string | null>>;
@@ -22,8 +23,8 @@ export interface GoalInput {
 
 interface GoalRow {
   set_on: string;
-  offer_by: string;
-  start_by: string;
+  timing: GoalTiming;
+  start_by: string | null;
   research_by: string | null;
   apply_by: string | null;
   practice_by: string | null;
@@ -47,30 +48,35 @@ function openGoal(db: DatabaseSync): GoalRow {
 export function readGoal(db: DatabaseSync): GoalDetail | null {
   const row = goalRow(db);
   if (!row) return null;
-  const suggested = suggestedDates(row.set_on, row.offer_by);
+  const suggested = row.start_by === null ? null : suggestedDates(row.set_on, row.start_by);
   const dates = Object.fromEntries(
-    DATED.map((step) => [step, { date: row[`${step}_by`] ?? suggested[step], edited: row[`${step}_by`] !== null }]),
+    DATED.map((step) => [step, { date: row[`${step}_by`] ?? suggested?.[step] ?? null, edited: row[`${step}_by`] !== null }]),
   ) as GoalDetail["dates"];
-  dates.offer = { date: row.offer_by, edited: true };
-  dates.start = { date: row.start_by, edited: true };
+  dates.offer = { date: null, edited: false };
+  dates.start = { date: row.start_by, edited: row.start_by !== null };
   const targets = all<GoalTarget>(
     db,
     `SELECT t.role_id AS roleId, c.id AS companyId, c.name AS company, r.name AS role
      FROM goal_targets t JOIN company_roles r ON r.id = t.role_id JOIN companies c ON c.id = r.company_id ORDER BY t.ord`,
   );
   const ownSteps = all<GoalOwnStep>(db, "SELECT id, text, step, due, done_on AS doneOn FROM goal_steps ORDER BY ord");
-  return { setOn: row.set_on, offerBy: row.offer_by, startBy: row.start_by, reachedOn: row.reached_on, dates, targets, ownSteps };
+  return { setOn: row.set_on, timing: row.timing, startBy: row.start_by, reachedOn: row.reached_on, dates, targets, ownSteps };
 }
 
-function checkInput(input: GoalInput, setOn: string, saved: (string | null)[]): void {
-  if (input.targets.length === 0) throw new AppError(400, "Choose at least one company and position to aim for.");
-  const offer = checkDay(input.offerBy);
+/** The columns to write for the chosen timing. Anytime writes no date, so a new goal has none and a saved one keeps its own. */
+function datesToSave(input: GoalInput, setOn: string, open: GoalRow | undefined): Record<string, string | null> {
+  if (input.timing === "anytime") return { timing: input.timing };
+  if (input.timing !== "start") throw new AppError(400, "Choose Anytime or By a start date.");
+  if (!input.startBy) throw new AppError(400, "Choose a start date, or pick Anytime.");
   const start = checkDay(input.startBy);
-  if (dayNumber(offer) - dayNumber(setOn) < MIN_DAYS) throw new AppError(400, `Set the offer date at least ${MIN_DAYS} days after the day the goal was set, so each step has a day.`);
-  if (dayNumber(start) < dayNumber(offer)) throw new AppError(400, "Start by must be on or after the offer date.");
-  for (const date of saved) if (date !== null) checkDay(date);
+  if (dayNumber(start) - dayNumber(setOn) < MIN_DAYS) throw new AppError(400, `Set the start date at least ${MIN_DAYS} days after the day the goal was set.`);
+  const columns: Record<string, string | null> = { timing: input.timing, start_by: start };
+  for (const step of DATED) {
+    const date = input.dates[step] !== undefined ? input.dates[step]! : (open?.[`${step}_by`] ?? null);
+    columns[`${step}_by`] = date === null ? null : checkDay(date);
+  }
+  return columns;
 }
-
 function findCompany(db: DatabaseSync, name: string): string {
   const matches = matchingCompanies(db, name);
   if (matches.length > 1) throw new AppError(409, `More than one saved company matches ${name}. Choose a company explicitly; nothing was changed.`);
@@ -95,8 +101,9 @@ export function saveGoal(db: DatabaseSync, input: GoalInput): GoalDetail {
       throw new AppError(409, "A goal is already open, perhaps started in another window. Reload to see it; nothing was changed.");
     }
     const setOn = open?.set_on ?? today();
-    const dates = DATED.map((step) => (input.dates[step] !== undefined ? input.dates[step]! : (open?.[`${step}_by`] ?? null)));
-    checkInput(input, setOn, dates);
+    if (input.targets.length === 0) throw new AppError(400, "Choose at least one company and position to aim for.");
+    const columns = datesToSave(input, setOn, open);
+    const names = Object.keys(columns);
     if (existing && !open) run(db, "DELETE FROM goal");
 
     const wanted = new Set<string>();
@@ -117,9 +124,9 @@ export function saveGoal(db: DatabaseSync, input: GoalInput): GoalDetail {
     }
 
     if (open) {
-      run(db, "UPDATE goal SET offer_by = ?, start_by = ?, research_by = ?, apply_by = ?, practice_by = ?, interview_by = ? WHERE id = 1", input.offerBy, input.startBy, ...dates);
+      run(db, `UPDATE goal SET ${names.map((name) => `${name} = ?`).join(", ")} WHERE id = 1`, ...Object.values(columns));
     } else {
-      run(db, "INSERT INTO goal (id, set_on, offer_by, start_by, research_by, apply_by, practice_by, interview_by) VALUES (1, ?, ?, ?, ?, ?, ?, ?)", setOn, input.offerBy, input.startBy, ...dates);
+      run(db, `INSERT INTO goal (id, set_on, ${names.join(", ")}) VALUES (1, ?, ${names.map(() => "?").join(", ")})`, setOn, ...Object.values(columns));
     }
     for (const { role_id } of all<{ role_id: string }>(db, "SELECT role_id FROM goal_targets")) {
       if (!wanted.delete(role_id)) run(db, "DELETE FROM goal_targets WHERE role_id = ?", role_id);
@@ -151,7 +158,7 @@ export function addOwnStep(db: DatabaseSync, input: { text: string; step: string
     if (!input.text) throw new AppError(400, "Write what the step is.");
     if (!(GOAL_STEPS as readonly string[]).includes(input.step)) throw new AppError(400, "Choose the step it belongs to.");
     const step = input.step as GoalStep;
-    const due = input.due ? checkDay(input.due) : readGoal(db)!.dates[step].date;
+    const due = input.due ? checkDay(input.due) : dueDate(readGoal(db)!, step);
     const ord = get<{ n: number }>(db, "SELECT coalesce(max(ord), -1) + 1 AS n FROM goal_steps")!.n;
     run(db, "INSERT INTO goal_steps (id, ord, text, step, due) VALUES (?, ?, ?, ?, ?)", newId(), ord, input.text, step, due);
     return readGoal(db)!;

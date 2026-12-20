@@ -24,7 +24,7 @@ for (const timezoneId of ["America/Los_Angeles", "Pacific/Auckland"]) {
       await page.clock.setFixedTime(beforeMidnight);
 
       const app = await startApp(t);
-      await app.api("PUT", "/api/goal", { offerBy: "2027-01-09", startBy: "2027-02-08", dates: { research: "2026-10-29" }, targets: [{ company: "Northwind", role: "Backend Engineer" }] });
+      await app.api("PUT", "/api/goal", { timing: "start", startBy: "2027-02-08", dates: { research: "2026-10-29" }, targets: [{ company: "Northwind", role: "Backend Engineer" }] });
       await page.goto(`${app.base}/#/goal`);
       const research = page.locator(".goal-timeline").getByRole("button", { name: /Research/ });
       await expect(research).toContainText("2 days late");
@@ -55,9 +55,10 @@ for (const timezoneId of ["America/Los_Angeles", "Pacific/Auckland"]) {
       await page.clock.setFixedTime(afterMidnight);
       await page.reload();
       await page.getByRole("button", { name: "Set a new goal" }).click();
-      await expect(page.getByLabel("Offer by")).toHaveValue("2027-01-30");
+      await expect(page.getByRole("button", { name: "Anytime", exact: true })).toHaveAttribute("aria-pressed", "true");
+      await page.getByRole("button", { name: "By a start date" }).click();
       await expect(page.getByLabel("Start by")).toHaveValue("2027-03-01");
-      await expect(page.getByLabel("Research", { exact: true })).toHaveValue("2026-11-19");
+      await expect(page.getByLabel("Research", { exact: true })).toHaveValue("2026-11-21");
       await page.getByRole("button", { name: "Save goal" }).click();
       await expect(page.getByRole("heading", { name: "Target companies" })).toBeVisible();
       const fresh = (await app.api<{ goal: GoalDetail }>("GET", "/api/goal")).goal;
