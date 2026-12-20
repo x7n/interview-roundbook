@@ -8,11 +8,12 @@ export function ResumeJobFields({ job, onChange }: { job: JobFields; onChange: (
     if (!box.current) return;
     box.current.style.height = "auto";
     box.current.style.height = `${box.current.scrollHeight}px`;
-    if (caret.current !== null) {
-      box.current.setSelectionRange(caret.current, caret.current);
-      caret.current = null;
-    }
   }, [job.achievements]);
+  useLayoutEffect(() => {
+    if (caret.current === null) return;
+    box.current?.setSelectionRange(caret.current, caret.current);
+    caret.current = null;
+  });
   const update = (change: Partial<JobFields>) => onChange({ ...job, ...change });
   const key = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
@@ -39,12 +40,17 @@ export function ResumeJobFields({ job, onChange }: { job: JobFields; onChange: (
     const input = event.currentTarget;
     const start = input.selectionStart;
     const text = normalizePastedAchievements(event.clipboardData.getData("text"));
-    caret.current = start + text.length;
-    update({ achievements: input.value.slice(0, start) + text + input.value.slice(input.selectionEnd) });
+    const lineStart = input.value.slice(0, start).lastIndexOf("\n") + 1;
+    const from = text.startsWith("• ") && /^\s*[•*\-]\s*$/.test(input.value.slice(lineStart, start)) ? lineStart : start;
+    caret.current = from + text.length;
+    update({ achievements: input.value.slice(0, from) + text + input.value.slice(input.selectionEnd) });
   };
-  const achievements = (value: string) => {
-    const normalized = value.split("\n").map((line) => line.replace(/^\s*[-*•]\s+/, "• ")).join("\n");
-    update({ achievements: job.achievements === "" && normalized && !/^\s*• /.test(normalized) ? `• ${normalized}` : normalized });
+  const achievements = (value: string, at: number) => {
+    const kept = new Set(job.achievements.split("\n"));
+    const normalized = value.split("\n").map((line) => kept.has(line) ? line : line.replace(/^\s*(?:[-*•]\s+)+/, "• ").replace(/^\s*[-•]$/, "• ")).join("\n");
+    const next = /^\s*[•*\-]?\s*$/.test(job.achievements) && normalized && !normalized.startsWith("• ") ? `• ${normalized}` : normalized;
+    if (next !== value) caret.current = next.length - (value.length - at);
+    update({ achievements: next });
   };
   return <div className="resume-job-fields">
     <label>Role<input value={job.role} onChange={(event) => update({ role: event.target.value })} /></label>
@@ -53,6 +59,6 @@ export function ResumeJobFields({ job, onChange }: { job: JobFields; onChange: (
     <label>Start<input value={job.start} onChange={(event) => update({ start: event.target.value })} /></label>
     <label>End<input value={job.end === "Present" ? "" : job.end} disabled={job.end === "Present"} onChange={(event) => update({ end: event.target.value })} /></label>
     <label><input type="checkbox" checked={job.end === "Present"} onChange={(event) => update({ end: event.target.checked ? "Present" : "" })} /> I work here now</label>
-    <label className="resume-achievements">Achievements and responsibilities<textarea ref={box} rows={7} value={job.achievements} onFocus={(event) => { if (/^•\s*$/.test(event.currentTarget.value)) event.currentTarget.setSelectionRange(event.currentTarget.value.length, event.currentTarget.value.length); }} onChange={(event) => achievements(event.target.value)} onKeyDown={key} onPaste={paste} /></label>
+    <label className="resume-achievements">Achievements and responsibilities<textarea ref={box} rows={7} value={job.achievements} onFocus={(event) => { if (event.currentTarget.selectionStart === event.currentTarget.selectionEnd && /^•\s*$/.test(event.currentTarget.value)) event.currentTarget.setSelectionRange(event.currentTarget.value.length, event.currentTarget.value.length); }} onChange={(event) => achievements(event.target.value, event.target.selectionStart)} onKeyDown={key} onPaste={paste} /></label>
   </div>;
 }

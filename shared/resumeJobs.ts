@@ -52,7 +52,7 @@ export function writeJob(lines: Line[], index: number, fields: JobFields): Line[
   const body: Line[] = fields.achievements === "" ? [] : fields.achievements.split("\n").map((row) => {
     const found = old.findIndex((line, at) => at >= from && display(line) === row);
     if (found >= 0) { from = found + 1; return old[found]!; }
-    const bullet = /^\s*[•*\-](?:\s+(.*)|\s*)$/.exec(row);
+    const bullet = /^\s*(?:[•*\-]\s+(.*)|[•\-])$/.exec(row);
     if (bullet) return { kind: "bullet", text: bullet[1] ?? "", aside: "" };
     return row === "" ? { kind: "blank", text: "", aside: "", raw: "" } : { kind: "text", text: row, aside: "" };
   });

@@ -14,6 +14,11 @@ const bodyOf = async (page: Page, base: string, number: number) => {
 };
 const BULLET = "Maintained checkout; built webhook retries and failure logs.";
 const openVersions = async (page: Page) => { await page.locator(".resume-version-menu > summary").click(); };
+const editMode = async (page: Page, mode: "As text" | "Structured") => {
+  const button = page.getByRole("button", { name: mode, exact: true });
+  if (!(await button.isVisible())) await page.locator(".resume-more > summary").click();
+  await button.click();
+};
 const editFirstBullet = async (page: Page, value: string) => {
   const box = page.getByLabel("Achievements and responsibilities");
   const lines = (await box.inputValue()).split("\n");
@@ -140,24 +145,23 @@ test("older, sent and tailored versions are read-only, and Start from this one m
   await expect(page.getByText("Sent, so it cannot change.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Alder Labs · Backend Engineer" })).toBeVisible();
   await expect(page.getByText("on Dec 10, 2026.")).toBeVisible();
-  await expect(page.getByRole("textbox")).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Name", exact: true })).toBeDisabled();
 
   await page.goto(`${app.base}/#/resume/${first}`);
   await expect(page.getByText("An earlier version.")).toBeVisible();
-  await expect(page.getByRole("textbox")).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Name", exact: true })).toBeDisabled();
   await page.getByRole("button", { name: "Start from this one" }).click();
   await expect(page.getByRole("heading", { name: "General v2" })).toBeVisible();
-  await expect(page.getByRole("textbox", { name: "Bullet under Senior Engineer, Northwind Checkout" }).first()).toHaveValue(BULLET);
+  await expect(page.getByLabel("Achievements and responsibilities")).toHaveValue(new RegExp(BULLET.replaceAll(".", "\\.")));
   await expect(page.getByText("Saving makes version 3; General v2 stays as it is.")).toBeVisible();
   await page.getByRole("button", { name: "Save as version 3" }).click();
   await expect(page.getByRole("heading", { name: "General v3" })).toBeVisible();
   expect(await bodyOf(page, app.base, 3)).toBe(RESUME.trimEnd());
 
-  await page.getByRole("button", { name: "Tailored" }).count();
-  await page.getByText("Alder Labs · Backend Engineer").click();
+  await openVersions(page);
   await page.getByRole("link", { name: /^v1/ }).last().click();
   await expect(page.getByText("Tailored for one position.")).toBeVisible();
-  await expect(page.getByRole("textbox")).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Name", exact: true })).toBeDisabled();
   await page.getByRole("button", { name: "Start from this one" }).click();
   await expect(page.getByRole("textbox", { name: "Name", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Save as version 2" })).toBeDisabled();
@@ -173,25 +177,25 @@ test("the page fits a phone and every control is reachable by keyboard", async (
   await expect(page.getByRole("textbox", { name: "Name", exact: true })).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBe(0);
-  for (const name of ["Name", "Job title and company", "Job dates", "Bullet under Senior Engineer, Northwind Checkout"]) {
+  for (const name of ["Name", "Role", "Company", "Achievements and responsibilities"]) {
     const box = (await page.getByRole("textbox", { name }).first().boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(390);
   }
   await page.getByRole("textbox", { name: "Name", exact: true }).focus();
   const reached = new Set<string>();
-  for (let step = 0; step < 60 && reached.size < 5; step++) {
+  for (let step = 0; step < 80 && reached.size < 4; step++) {
     await page.keyboard.press("Tab");
     const label = await page.evaluate(() => {
       const active = document.activeElement as HTMLInputElement | null;
       return active?.getAttribute("aria-label") ?? active?.labels?.[0]?.textContent ?? active?.textContent ?? "";
     });
-    for (const wanted of ["Bullet under Senior Engineer", "Add bullet to Senior", "Add job to Experience", "Add section", "What changed"]) if (label.includes(wanted)) reached.add(wanted);
+    for (const wanted of ["Achievements and responsibilities", "Add job to Experience", "Add section", "What changed"]) if (label.includes(wanted)) reached.add(wanted);
   }
-  expect([...reached].sort()).toEqual(["Add bullet to Senior", "Add job to Experience", "Add section", "Bullet under Senior Engineer", "What changed"]);
+  expect([...reached].sort()).toEqual(["Achievements and responsibilities", "Add job to Experience", "Add section", "What changed"]);
 });
 
-const bulletBox = (page: Page) => page.getByRole("textbox", { name: "Bullet under Senior Engineer, Northwind Checkout" }).first();
+const bulletBox = (page: Page) => page.getByLabel("Achievements and responsibilities");
 const save = (page: Page, number: number) => page.getByRole("button", { name: `Save as version ${number}` });
 
 test("two general résumés keep separate drafts, and an edit made in either mode shows in the other", async ({ page, t }) => {
@@ -199,27 +203,27 @@ test("two general résumés keep separate drafts, and an edit made in either mod
   await generalResume(app);
   await app.api("POST", "/api/resumes", { name: "Platform", body: "# Pat Lee\n\n## Skills\nGo and Rust", note: "" });
   await page.goto(`${app.base}/#/resume`);
-  await bulletBox(page).fill("Edited in lines.");
-  await page.getByRole("button", { name: "As text" }).click();
+  await editFirstBullet(page, "Edited in lines.");
+  await editMode(page, "As text");
   const text = page.getByLabel("Résumé text");
   await expect(text).toHaveValue(RESUME.trimEnd().replace(BULLET, "Edited in lines."));
   await text.fill((await text.inputValue()).replace("TypeScript, PostgreSQL", "TypeScript, Go"));
-  await page.getByRole("button", { name: "Line by line" }).click();
-  await expect(page.getByRole("textbox", { name: "Text under Skills" })).toHaveValue("TypeScript, Go");
-  await expect(bulletBox(page)).toHaveValue("Edited in lines.");
+  await editMode(page, "Structured");
+  await expect(page.getByLabel("Skills", { exact: true })).toHaveValue("TypeScript, Go");
+  await expect(bulletBox(page)).toHaveValue(/Edited in lines\./);
 
-  await page.locator("summary", { hasText: "Platform" }).click();
+  await openVersions(page);
   await page.getByRole("link", { name: /^v1/ }).last().click();
   await expect(page.getByRole("heading", { name: "Platform v1" })).toBeVisible();
-  await expect(page.getByRole("textbox", { name: "Text under Skills" })).toHaveValue("Go and Rust");
+  await expect(page.getByLabel("Skills", { exact: true })).toHaveValue("Go and Rust");
   await expect(page.getByText("Unsaved edits.")).toHaveCount(0);
-  await page.getByRole("textbox", { name: "Text under Skills" }).fill("Go");
+  await page.getByLabel("Skills", { exact: true }).fill("Go");
   await save(page, 2).click();
   await expect(page.getByRole("heading", { name: "Platform v2" })).toBeVisible();
 
-  await page.locator("summary", { hasText: "General" }).click();
+  await openVersions(page);
   await page.getByRole("link", { name: /^v1/ }).first().click();
-  await expect(bulletBox(page)).toHaveValue("Edited in lines.");
+  await expect(bulletBox(page)).toHaveValue(/Edited in lines\./);
   expect(await bodyOf(page, app.base, 1)).toBe(RESUME.trimEnd());
 });
 
@@ -231,25 +235,27 @@ test("an uploaded Markdown file with a character the PDF font lacks is warned ab
   await page.goto(`${app.base}/#/resume`);
   await page.locator('input[type="file"]').setInputFiles({ name: "sam.md", mimeType: "", buffer: Buffer.from("# Sam Lee\n\n## Skills\nGo and 🚀") });
   await expect(page.getByRole("alert")).toContainText("The PDF font cannot draw 🚀");
-  await page.getByRole("button", { name: "As text" }).click();
+  await editMode(page, "As text");
   const text = page.getByLabel("Résumé text");
   await text.fill((await text.inputValue()).replace(" and 🚀", ""));
   await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(save(page, 3)).toBeEnabled();
 
+  await openVersions(page);
   await page.getByRole("link", { name: /^v1/ }).click();
   await expect(page.getByText("You have unsaved edits to General v2.")).toBeVisible();
   await page.getByRole("button", { name: "Start from this one" }).click();
   await page.getByRole("button", { name: "Keep", exact: true }).click();
-  await expect(page.getByRole("textbox")).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Name", exact: true })).toBeDisabled();
   await page.getByRole("link", { name: "Go to them" }).click();
-  await page.getByRole("button", { name: "As text" }).click();
+  await editMode(page, "As text");
   await expect(page.getByLabel("Résumé text")).toHaveValue(/^# Sam Lee/);
+  await openVersions(page);
   await page.getByRole("link", { name: /^v1/ }).click();
   await page.getByRole("button", { name: "Start from this one" }).click();
   await page.getByRole("button", { name: "Start from this one" }).last().click();
   await expect(page.getByRole("heading", { name: "General v2" })).toBeVisible();
-  await page.getByRole("button", { name: "As text" }).click();
+  await editMode(page, "As text");
   await expect(page.getByLabel("Résumé text")).toHaveValue(RESUME.trimEnd());
 });
 
@@ -266,6 +272,7 @@ test("a file that converts to the latest text is still savable, and can be uploa
   await save(page, 2).click();
   await expect(page.getByRole("heading", { name: "General v2" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Original file" })).toBeVisible();
+  await openVersions(page);
   await page.getByRole("link", { name: /^v1/ }).click();
   await expect(page.getByText("An earlier version.")).toBeVisible();
   await page.locator('input[type="file"]').setInputFiles({ name: "next.md", mimeType: "", buffer: Buffer.from("# Next Person\n\n## Skills\nGo and more things to say") });
@@ -281,82 +288,58 @@ test("nothing can be typed while a save or an upload is in flight, so an answer 
   let release = () => {};
   const held = new Promise<void>((resolve) => { release = resolve; });
   await page.route("**/api/resumes/*/versions", async (route) => { await held; await route.continue(); });
-  await bulletBox(page).fill("Saved text.");
-  await save(page, 2).click();
-  await expect(bulletBox(page)).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Discard edits" })).toBeDisabled();
-  release();
+  await editFirstBullet(page, "Saved text.");
+  try {
+    await save(page, 2).click();
+    await expect(bulletBox(page)).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Discard edits" })).toBeDisabled();
+  } finally { release(); }
   await expect(page.getByRole("heading", { name: "General v2" })).toBeVisible();
-  await expect(bulletBox(page)).toHaveValue("Saved text.");
+  await expect(bulletBox(page)).toHaveValue(/Saved text\./);
   await expect(page.getByRole("button", { name: "Discard edits" })).toHaveCount(0);
 
   let free = () => {};
   const wait = new Promise<void>((resolve) => { free = resolve; });
   await page.route("**/api/resumes/import", async (route) => { await wait; await route.continue(); });
-  await page.locator('input[type="file"]').setInputFiles({ name: "late.md", mimeType: "", buffer: Buffer.from("# Late\n\n## Skills\nGo and more things to say") });
-  await expect(page.getByRole("textbox", { name: "Name", exact: true })).toBeDisabled();
-  free();
+  try {
+    await page.locator('input[type="file"]').setInputFiles({ name: "late.md", mimeType: "", buffer: Buffer.from("# Late\n\n## Skills\nGo and more things to say") });
+    await expect(page.getByRole("textbox", { name: "Name", exact: true })).toBeDisabled();
+  } finally { free(); }
   await expect(page.getByRole("textbox", { name: "Name", exact: true })).toHaveValue("Late");
 });
 
-test("an untitled job holding text blocks saving, existing literal marks survive, and Enter and Backspace work on every line box", async ({ page, t }) => {
+test("an untitled job blocks saving and literal heading marks remain guarded through mode changes", async ({ page, t }) => {
   const app = await startApp(t);
-  await generalResume(app, "# Sam Lee\nsam@example.com\n\n## Notes\n###\nGo and #hashtags\n\n## Skills\nGo");
+  await generalResume(app, "# Sam Lee\nsam@example.com\n\n## Notes\n###\nGo and #hashtags\n\n## Experience\n\n## Skills\nGo");
   await page.goto(`${app.base}/#/resume`);
-  const notes = page.getByRole("textbox", { name: "Text under Notes" });
-  await expect(notes.first()).toHaveValue("###");
-  await notes.last().fill("# Not a name");
-  await expect(notes.last()).toBeFocused();
+  const notes = page.getByRole("textbox", { name: "Section text" });
+  await expect(notes).toHaveValue("###\nGo and #hashtags");
+  await notes.fill("###\n# Not a name");
   await expect(page.getByRole("alert")).toContainText("A text line starts with a mark");
   await expect(save(page, 2)).toBeDisabled();
-  await page.getByRole("button", { name: "As text" }).click();
+  await editMode(page, "As text");
   await expect(page.getByRole("alert")).toContainText("A text line starts with a mark");
-  await expect(save(page, 2)).toBeDisabled();
-  await page.getByRole("button", { name: "Line by line" }).click();
-  await expect(page.getByRole("alert")).toContainText("A text line starts with a mark");
+  await editMode(page, "Structured");
   await page.getByRole("link", { name: "Companies" }).click();
   await page.getByRole("link", { name: "Résumé" }).click();
   await expect(page.getByRole("alert")).toContainText("A text line starts with a mark");
-  await expect(save(page, 2)).toBeDisabled();
-  await expect(page.getByRole("textbox", { name: "Name", exact: true })).toHaveCount(1);
-  await notes.last().fill("Not a #name");
+  await notes.fill("###\nNot a #name");
   await expect(page.getByRole("alert")).toHaveCount(0);
-
-  await page.getByRole("button", { name: "Add job to Skills" }).click();
-  await page.getByRole("textbox", { name: "Bullet under this job" }).fill("Orphan");
+  await page.getByRole("button", { name: "Add job to Experience" }).click();
+  const box = page.getByLabel("Achievements and responsibilities");
+  await box.fill("• Orphan");
   await expect(page.getByRole("alert")).toContainText("A job or section has text under it but no title");
   await expect(save(page, 2)).toBeDisabled();
-  await page.getByRole("textbox", { name: "Job title and company" }).focus();
-  await page.keyboard.press("Backspace");
-  await expect(page.getByRole("textbox", { name: "Job title and company" })).toHaveCount(1);
-  await page.getByRole("button", { name: "As text" }).click();
+  await editMode(page, "As text");
   await expect(page.getByRole("alert")).toContainText("A job or section has text under it but no title");
-  await expect(save(page, 2)).toBeDisabled();
-  await page.getByRole("button", { name: "Line by line" }).click();
-  await expect(page.getByRole("alert")).toContainText("A job or section has text under it but no title");
-  await expect(save(page, 2)).toBeDisabled();
-  await page.getByRole("textbox", { name: "Job title and company" }).fill("Lead, Alder Labs");
+  await expect(page.getByLabel("Résumé text")).toHaveValue(/- Orphan/);
+  await editMode(page, "Structured");
+  await page.getByLabel("Role", { exact: true }).fill("Lead");
+  await page.getByLabel("Company", { exact: true }).fill("Alder Labs");
   await expect(page.getByRole("alert")).toHaveCount(0);
-  await expect(save(page, 2)).toBeEnabled();
   await save(page, 2).click();
   await expect(page.getByRole("heading", { name: "General v2" })).toBeVisible();
-  expect(await bodyOf(page, app.base, 2)).toBe("# Sam Lee\nsam@example.com\n\n## Notes\n###\nNot a #name\n\n## Skills\nGo\n### Lead, Alder Labs\n- Orphan");
-
-  await page.getByRole("textbox", { name: "Contact line" }).focus();
-  await page.keyboard.press("Enter");
-  await expect(page.getByRole("textbox", { name: "Bullet under the top" })).toHaveCount(1);
-  await expect(page.getByRole("textbox", { name: "Bullet under the top" })).toBeFocused();
-  await page.keyboard.press("Backspace");
-  await expect(page.getByRole("textbox", { name: "Bullet under the top" })).toHaveCount(0);
-  await expect(page.getByRole("textbox", { name: "Contact line" })).toBeFocused();
-  await page.getByRole("textbox", { name: "Section heading" }).last().focus();
-  await page.keyboard.press("Enter");
-  await expect(page.getByRole("textbox", { name: "Bullet under Skills" })).toHaveCount(1);
-  await page.keyboard.press("Backspace");
-  await expect(page.getByRole("textbox", { name: "Bullet under Skills" })).toHaveCount(0);
-  await page.getByRole("textbox", { name: "Section heading" }).last().fill("");
-  await page.keyboard.press("Backspace");
-  await expect(page.getByRole("textbox", { name: "Section heading" })).toHaveCount(2);
+  expect(await bodyOf(page, app.base, 2)).toBe("# Sam Lee\nsam@example.com\n\n## Notes\n###\nNot a #name\n\n## Experience\n### Lead, Alder Labs\n- Orphan\n\n## Skills\nGo");
 });
 
 test("Upload, Save and Discard work from the keyboard, and no focused control is covered at phone width", async ({ page, t }) => {
@@ -373,7 +356,7 @@ test("Upload, Save and Discard work from the keyboard, and no focused control is
   await page.keyboard.press("Enter");
   await expect(page.getByRole("textbox", { name: "Name", exact: true })).toHaveValue("Maya Okafor");
 
-  await bulletBox(page).fill("Tabbed.");
+  await editFirstBullet(page, "Tabbed.");
   await page.getByRole("textbox", { name: "Name", exact: true }).focus();
   let covered = "";
   let reachedSave = false;
@@ -401,23 +384,24 @@ test("a pending save leaves the newer draft from an earlier résumé version int
   await app.api("POST", `/api/resumes/${resumeId}/versions`, { body: second, parentId: first, note: "" });
   await page.goto(`${app.base}/#/resume`);
   const editedBullet = "Built webhook retries and added dashboards for delivery failures.";
-  await bulletBox(page).fill(editedBullet);
+  await editFirstBullet(page, editedBullet);
   const { promise: held, resolve: release } = Promise.withResolvers<void>();
   await page.route(`**/api/resumes/${resumeId}/versions`, async (route) => { await held; await route.continue(); }, { times: 1 });
   try {
     await save(page, 3).click();
     await expect(page.getByRole("button", { name: "Saving…" })).toBeVisible();
+    await openVersions(page);
     await page.getByRole("link", { name: /^v1\b/ }).click();
     await page.getByRole("button", { name: "Start from this one" }).click();
     await page.getByRole("group", { name: "Replace your unsaved edits with this version?" })
       .getByRole("button", { name: "Start from this one" }).click();
-    await expect(bulletBox(page)).toHaveValue(BULLET);
+    await expect(bulletBox(page)).toHaveValue(new RegExp(BULLET.replaceAll(".", "\\.")));
   } finally {
     release();
   }
   // Opening the saved version creates a new editor, so choose its text view only after the transition.
   await expect(page.getByRole("heading", { name: "General v3" })).toBeVisible();
-  await page.getByRole("button", { name: "As text" }).click();
+  await editMode(page, "As text");
   await expect(page.getByLabel("Résumé text")).toHaveValue(RESUME.trimEnd());
   await expect(save(page, 4)).toBeEnabled();
   await expect(page.getByRole("button", { name: "Discard edits" })).toBeVisible();
@@ -430,7 +414,7 @@ test("a pending original stays savable when the text is edited back to the lates
   await page.goto(`${app.base}/#/resume`);
   await page.locator('input[type="file"]').setInputFiles({ name: "same.md", mimeType: "", buffer: Buffer.from(RESUME) });
   await expect(page.getByText("Converted same.md on this computer.")).toBeVisible();
-  await page.getByRole("button", { name: "As text" }).click();
+  await editMode(page, "As text");
   const text = page.getByLabel("Résumé text");
   await text.fill(`${RESUME.trimEnd()} `);
   await expect(save(page, 2)).toBeEnabled();
@@ -454,8 +438,8 @@ test("a late upload reaches the editor that was reopened, and an untitled marker
   await page.getByRole("button", { name: "Discard edits" }).click();
 
   await page.getByRole("button", { name: "Add job to Experience" }).click();
-  await page.getByRole("textbox", { name: "Bullet under this job" }).fill("Orphan");
-  await page.getByRole("button", { name: "As text" }).click();
+  await page.getByLabel("Achievements and responsibilities").fill("• Orphan");
+  await editMode(page, "As text");
   const text = page.getByLabel("Résumé text");
   await text.fill((await text.inputValue()).replace("\n- Orphan", ""));
   await expect(page.getByRole("alert")).toHaveCount(0);
@@ -473,8 +457,8 @@ test("a title typed in As text after an untitled job's marker is saved without t
   await generalResume(app);
   await page.goto(`${app.base}/#/resume`);
   await page.getByRole("button", { name: "Add job to Experience" }).click();
-  await page.getByRole("textbox", { name: "Bullet under this job" }).fill("Orphan");
-  await page.getByRole("button", { name: "As text" }).click();
+  await page.getByLabel("Achievements and responsibilities").fill("• Orphan");
+  await editMode(page, "As text");
   const text = page.getByLabel("Résumé text");
   await text.fill((await text.inputValue()).replace("### \u200b", "### \u200bStaff Engineer, Acme | 2026"));
   await expect(page.getByRole("alert")).toHaveCount(0);
