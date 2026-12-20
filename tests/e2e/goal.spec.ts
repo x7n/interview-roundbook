@@ -49,6 +49,8 @@ test("setup saves two companies and positions and source changes reach Goal", as
   const made = jobs.notApplied.find((job) => job.company === "Northwind" && job.kind === "position")!;
   expect(made).toBeTruthy();
   await page.goto(`${app.base}/#/resume`);
+  await page.getByText("More", { exact: true }).click();
+  await page.getByRole("button", { name: "As text" }).click();
   await page.getByLabel("Résumé text").fill(RESUME);
   await page.getByRole("button", { name: "Save as version 1" }).click();
   await expect(page.getByRole("heading", { name: "General v1" })).toBeVisible();

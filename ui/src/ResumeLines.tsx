@@ -12,11 +12,6 @@ import { Button, ConfirmButton } from "./ui.tsx";
 type Field = "main" | "aside";
 interface Place { line: number; field: Field; end?: boolean }
 
-/**
- * A résumé shown as one box per line, each edited where it stands. Enter adds a line, and Backspace in an empty one
- * removes it. The lines live here, so a line the person has not filled in yet keeps its place and kind; only the
- * text they have written goes to `onChange`.
- */
 export function ResumeLines({ value, onChange, readOnly = false }: { value: string; onChange: (next: string) => void; readOnly?: boolean }) {
   const [lines, setLines] = useState(() => parseLines(value));
   const [openJob, setOpenJob] = useState<number | null>(() => parseLines(value).findIndex((line) => line.kind === "entry"));

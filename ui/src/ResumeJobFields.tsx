@@ -41,7 +41,8 @@ export function ResumeJobFields({ job, onChange }: { job: JobFields; onChange: (
     const start = input.selectionStart;
     const text = normalizePastedAchievements(event.clipboardData.getData("text"));
     const lineStart = input.value.slice(0, start).lastIndexOf("\n") + 1;
-    const from = text.startsWith("• ") && /^\s*[•*\-]\s*$/.test(input.value.slice(lineStart, start)) ? lineStart : start;
+    const markerOnly = /^\s*[•*\-]\s*$/.test(input.value.slice(lineStart, start)) && (start === input.value.length || input.value[start] === "\n");
+    const from = text && markerOnly ? lineStart : start;
     caret.current = from + text.length;
     update({ achievements: input.value.slice(0, from) + text + input.value.slice(input.selectionEnd) });
   };

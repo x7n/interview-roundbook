@@ -14,6 +14,8 @@ test("one opening goes from a general résumé to a practiced round", async ({ p
   await page.goto(app.base);
 
   await page.getByRole("link", { name: "Upload a résumé" }).click();
+  await page.getByText("More", { exact: true }).click();
+  await page.getByRole("button", { name: "As text" }).click();
   await page.getByLabel("Résumé text").fill(RESUME);
   await page.getByRole("button", { name: "Save as version 1" }).click();
   await expect(page.getByRole("heading", { name: "General v1" })).toBeVisible();
