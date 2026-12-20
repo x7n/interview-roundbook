@@ -43,6 +43,7 @@ function listing(catalog: Catalog): string {
     "",
     "To add a question, edit a file in `source/` and run `npm run catalog`. Use original wording or text whose",
     "license permits redistribution, and link to a public source for any company-specific stage.",
+    "A question may specify type as behavioral, system-design, coding, ai-coding or unclassified; type is separate from interview stage.",
   ];
   for (const [stage, name] of Object.entries(STAGES)) {
     const questions = catalog.questions.filter((q) => q.stages[0] === stage);

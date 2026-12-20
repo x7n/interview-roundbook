@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
-import { STAGES, type QuestionDetail, type Stage } from "../../shared/types.ts";
+import { QUESTION_TYPES, STAGES, type QuestionDetail, type Stage } from "../../shared/types.ts";
 import { api, useApi, useAutosave } from "./api.ts";
 import { DesignSteps, SavedDesign } from "./DesignSteps.tsx";
 import { Button, day, Failed, Saved } from "./ui.tsx";
@@ -56,28 +56,30 @@ export function AutosavedText({ label, hint, path, initial, placeholder, rows, o
 }
 
 /** One question with its answer and diagram. Both belong to the question, so every round that uses it shows the same work. */
-export function QuestionWork({ id, actions, children, onChanged, culture }: {
-  id: string; actions?: ReactNode; children?: ReactNode; onChanged?: () => void;
+export function QuestionWork({ id, actions, children, onChanged, culture, focusTitle }: {
+  id: string; actions?: ReactNode; children?: ReactNode; onChanged?: () => void; focusTitle?: boolean;
   /** The company's culture text, shown above the answer when the question is a behavioral one. */
   culture?: { company: string; text: string };
 }) {
   const question = useApi<QuestionDetail>(`/api/questions/${id}`);
   const [drawing, setDrawing] = useState(false);
+  const title = useRef<HTMLHeadingElement>(null);
   const q = question.data;
+  useEffect(() => { if (focusTitle && q) title.current?.focus({ preventScroll: true }); }, [focusTitle, q?.id]);
   if (question.error) return <Failed message={question.error} />;
   if (!q) return null;
-  const designs = q.stages.includes("system-design");
-  const answers = !designs || q.stages.includes("behavioral");
+  const designs = q.type === "system-design" || (q.type === "unclassified" && q.stages.includes("system-design"));
+  const answers = !designs || (q.type === "unclassified" && q.stages.includes("behavioral"));
   const draws = !designs && (drawing || q.drawings.architecture || q.stages.some((stage) => DRAWN_STAGES.includes(stage)));
-  // Step work written before the question's stage was changed.
+  // Keep design work readable when this question no longer uses the design editor.
   const left = !designs && (q.drawings.flow || Object.values(q.design).some(Boolean));
   const practiced = q.practiced.slice(0, 5);
   return (
     <article className="work">
       <header>
-        <p className="eyebrow">{q.stages.map((stage) => STAGES[stage]).join(" · ")}{q.topics.length > 0 && ` · ${q.topics.join(", ")}`}</p>
+        <p className="eyebrow">{QUESTION_TYPES[q.type]} · {q.stages.map((stage) => STAGES[stage]).join(" · ")}{q.topics.length > 0 && ` · ${q.topics.join(", ")}`}</p>
         <div className="row between top-aligned">
-          <h2>{q.prompt}</h2>
+          <h2 ref={title} tabIndex={focusTitle ? -1 : undefined}>{q.prompt}</h2>
           {actions}
         </div>
         <p className="muted small">
@@ -86,7 +88,8 @@ export function QuestionWork({ id, actions, children, onChanged, culture }: {
           )}
         </p>
       </header>
-      {culture && culture.text && q.stages.includes("behavioral") && (
+      {q.type === "unclassified" && <p className="muted">{q.origin === "catalog" ? "This catalog question has no clear type yet." : "Choose a type when you know it; its stage and saved work will stay the same."}</p>}
+      {culture && culture.text && (q.type === "behavioral" || (q.type === "unclassified" && q.stages.includes("behavioral"))) && (
         <aside className="culture-note" aria-label={`${culture.company} culture`}>
           <b>{culture.company} culture and core values</b>
           <p>{culture.text}</p>
@@ -94,7 +97,7 @@ export function QuestionWork({ id, actions, children, onChanged, culture }: {
       )}
       {answers && (
         <AutosavedText
-          label="Your answer" path={`/api/questions/${id}/answer`} initial={q.answer} rows={draws ? 8 : 11} onSaved={onChanged}
+          label={q.type === "coding" ? "Solution notes" : q.type === "ai-coding" ? "Review notes" : "Your answer"} path={`/api/questions/${id}/answer`} initial={q.answer} rows={draws ? 8 : 11} onSaved={onChanged}
           hint={q.usedIn.length > 1 ? `Shared by the ${q.usedIn.length} rounds that use this question.` : undefined}
           placeholder="Situation, what you did, the result. Or the outline you would say out loud."
         />

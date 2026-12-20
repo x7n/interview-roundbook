@@ -360,16 +360,17 @@ test("issue 42: the saved architecture remains editable at wide and narrow width
   expect((await saved(app)).design["high-level"]).toBe("Keep retries in a durable queue.\nRetain failures.");
 });
 
-test("changing a question's stage changes its editors without reopening it", async ({ page, t }) => {
+test("changing a question's type changes its editors without changing its stage", async ({ page, t }) => {
   const app = await startApp(t);
   const own = await app.api<QuestionDetail>("POST", "/api/questions", { prompt: "A limiter question", stages: ["behavioral"] });
   await page.goto(`${app.base}/#/questions/${encodeURIComponent(own.id)}`);
   await expect(page.getByLabel("Your answer")).toBeVisible();
-  const change = async (stage: string) => {
-    await page.getByRole("button", { name: "Edit", exact: true }).click();
+  const change = async (type: string) => {
+    await page.getByRole("button", { name: "Edit type" }).click();
     const dialog = page.getByRole("dialog");
-    await dialog.getByLabel("Interview stage").selectOption(stage);
-    await dialog.getByRole("button", { name: "Save question" }).click();
+    await dialog.getByLabel("Question type", { exact: true }).selectOption(type);
+    await dialog.getByRole("button", { name: "Save type" }).click();
+    expect((await app.api<QuestionDetail>("GET", `/api/questions/${encodeURIComponent(own.id)}`)).stages).toEqual(["behavioral"]);
   };
   const steps = page.getByRole("navigation", { name: "Design steps" });
   await change("system-design");

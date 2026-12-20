@@ -45,9 +45,12 @@ test("design notes and a drawn diagram are there after a reload and at another c
 test("text typed just before leaving the page is kept", async ({ page, t }) => {
   const app = await startApp(t);
   await page.goto(`${app.base}/#/questions`);
+  const question = page.getByRole("link", { name: /Describe a disagreement with a colleague/ });
+  await question.click();
   await page.getByLabel("Your answer").fill("A disagreement about caching.");
   await page.getByRole("link", { name: "Workspace" }).click();
   await page.getByRole("link", { name: "Question bank" }).click();
+  await question.click();
   await expect(page.getByLabel("Your answer")).toHaveValue("A disagreement about caching.");
 });
 

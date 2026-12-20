@@ -37,7 +37,7 @@ import {
   saveAsCompanyProcess, saveNote, setPracticed, setResult, setStage, undoMove, unlinkQuestion, updatePosition, updateRound,
 } from "./positions.ts";
 import {
-  addQuestion, listQuestions, questionDetail, readDiagram, removeQuestion, saveAnswer, saveDesignPart, saveDiagram, updateQuestion, type QuestionInput,
+  addQuestion, listQuestions, questionDetail, readDiagram, reclassifyQuestion, removeQuestion, saveAnswer, saveDesignPart, saveDiagram, updateQuestion, type QuestionInput,
 } from "./questions.ts";
 import {
   addVersion, createResume, isMarkdownName, listResumes, readFile, readMarkdown, recordSubmission, renameResume, saveTailored, storeMarkdown, storePdf,
@@ -348,13 +348,17 @@ export function createApp(workspace: AppWorkspace, client = new PublicClient(), 
   // Questions
   const questionInput = async (json: () => Promise<Record<string, unknown>>): Promise<QuestionInput> => {
     const body = await json();
-    return { prompt: str(body.prompt, 4_000), roles: strings(body.roles ?? []), topics: strings(body.topics ?? []), stages: strings(body.stages ?? []) };
+    return { prompt: str(body.prompt, 4_000), roles: strings(body.roles ?? []), topics: strings(body.topics ?? []), stages: strings(body.stages ?? []), ...(body.type === undefined ? {} : { type: str(body.type) }) };
   };
   router.on("GET /api/questions", () => listQuestions(workspace.db));
   router.on("POST /api/questions", async ({ json }) => questionDetail(workspace.db, addQuestion(workspace.db, await questionInput(json))));
   router.on("GET /api/questions/:id", ({ params }) => questionDetail(workspace.db, params.id!));
   router.on("PUT /api/questions/:id", async ({ params, json }) => {
     updateQuestion(workspace.db, params.id!, await questionInput(json));
+    return questionDetail(workspace.db, params.id!);
+  });
+  router.on("PUT /api/questions/:id/type", async ({ params, json }) => {
+    reclassifyQuestion(workspace.db, params.id!, str((await json()).type));
     return questionDetail(workspace.db, params.id!);
   });
   router.on("DELETE /api/questions/:id", ({ params }) => removeQuestion(workspace.db, params.id!));

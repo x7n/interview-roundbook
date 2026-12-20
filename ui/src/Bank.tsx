@@ -1,5 +1,6 @@
-import { useMemo, useState } from "react";
-import { ANY_ROLE, STAGES, type QuestionDetail, type QuestionSummary, type Stage } from "../../shared/types.ts";
+import { useEffect, useMemo, useRef, useState } from "react";
+import "./bank-types.css";
+import { ANY_ROLE, QUESTION_TYPES, STAGES, type QuestionDetail, type QuestionSummary, type QuestionType, type Stage } from "../../shared/types.ts";
 import { api, useApi } from "./api.ts";
 import { CompanyPicker, resolvePicked, type Picked } from "./CompanyPicker.tsx";
 import { QuestionForm } from "./QuestionForm.tsx";
@@ -8,15 +9,21 @@ import { Button, ConfirmButton, Dialog, Empty, Failed, Field, Segmented, Select,
 
 const ALL = "";
 const unique = (values: string[]) => [...new Set(values)].sort((a, b) => a.localeCompare(b));
+const types = Object.entries(QUESTION_TYPES) as [QuestionType, string][];
 
 export function Bank({ questionId, go }: { questionId: string | undefined; go: (path: string) => void }) {
   const questions = useApi<QuestionSummary[]>("/api/questions");
   const [text, setText] = useState("");
+  const [type, setType] = useState<QuestionType>("behavioral");
+  const [scope, setScope] = useState<"all" | "current">("all");
   const [role, setRole] = useState(ALL);
   const [company, setCompany] = useState(ALL);
   const [stage, setStage] = useState(ALL);
   const [origin, setOrigin] = useState<"all" | "catalog" | "private">("all");
-  const [dialog, setDialog] = useState<"add" | "edit" | null>(null);
+  const [dialog, setDialog] = useState<"add" | "edit" | "type" | null>(null);
+  const [chosenType, setChosenType] = useState<QuestionType>("unclassified");
+  const returnPosition = useRef<{ top: number; id: string } | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const { busy, act } = useAction();
   const notify = useNotify();
   const all = questions.data ?? [];
@@ -26,22 +33,38 @@ export function Bank({ questionId, go }: { questionId: string | undefined; go: (
     companies: unique(all.flatMap(companiesOf)),
   }), [all]);
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
-  const shown = all.filter((q) =>
+  const matching = all.filter((q) =>
     (origin === "all" || q.origin === origin) &&
     (!role || q.roles.includes(role) || q.roles.includes(ANY_ROLE)) &&
     (!company || companiesOf(q).includes(company)) &&
     (!stage || q.stages.includes(stage as Stage)) &&
     words.every((word) => `${q.prompt} ${q.topics.join(" ")}`.toLowerCase().includes(word)));
-  const selected = all.find((q) => q.id === questionId) ?? shown[0];
+  const mixed = words.length > 0 && scope === "all";
+  const shown = mixed ? matching : matching.filter((q) => q.type === type);
+  const selected = all.find((q) => q.id === questionId);
+  const index = shown.findIndex((q) => q.id === questionId);
+  useEffect(() => {
+    if (questionId || !returnPosition.current || !questions.data) return;
+    const position = returnPosition.current;
+    requestAnimationFrame(() => {
+      window.scrollTo(0, position.top);
+      listRef.current?.querySelector<HTMLAnchorElement>(`[data-question-id="${CSS.escape(position.id)}"]`)?.focus({ preventScroll: true });
+    });
+    returnPosition.current = null;
+  }, [questionId, questions.data]);
+  const open = (id: string) => {
+    returnPosition.current = { top: window.scrollY, id };
+    go(`/questions/${encodeURIComponent(id)}`);
+    window.scrollTo(0, 0);
+  };
+  const move = (id: string) => { go(`/questions/${encodeURIComponent(id)}`); window.scrollTo(0, 0); };
+  const clearFilters = () => { setText(""); setScope("all"); setRole(ALL); setCompany(ALL); setStage(ALL); setOrigin("all"); };
   if (questions.error) return <Failed message={questions.error} />;
   if (!questions.data) return null;
   return (
     <section className="page">
       <header className="page-head">
-        <div>
-          <h1>Question bank</h1>
-          <p>Catalog questions are public and shared. Your answers, diagrams and own questions stay on this computer.</p>
-        </div>
+        <div><h1>Question bank</h1><p>Catalog questions are public and shared. Your answers, diagrams and own questions stay on this computer.</p></div>
         <div className="row">
           <Button tone="primary" onClick={() => setDialog("add")}>Add a question</Button>
           <Button disabled={!!busy} onClick={() => act("refresh", async () => {
@@ -51,66 +74,40 @@ export function Bank({ questionId, go }: { questionId: string | undefined; go: (
           })}>{busy === "refresh" ? "Checking…" : "Check for new questions"}</Button>
         </div>
       </header>
-      <div className="filters">
-        <Field label="Search" className="grow">{(id) => <input id={id} type="search" value={text} onChange={(event) => setText(event.target.value)} />}</Field>
-        <Select label="Company" value={company} onChange={setCompany} options={[[ALL, "All companies"], ...choices.companies]} />
-        <Select label="Role" value={role} onChange={setRole} options={[[ALL, "All roles"], ...choices.roles]} />
-        <Select label="Interview stage" value={stage} onChange={setStage} options={[[ALL, "Any stage"], ...Object.entries(STAGES)] as [string, string][]} />
-        <Segmented label="Origin" value={origin} onChange={setOrigin} options={[["all", "All"], ["catalog", "Catalog"], ["private", "Yours"]]} />
-      </div>
-      <div className="practice">
-        <div className="question-list">
-          <p className="muted" role="status">{shown.length} {shown.length === 1 ? "question" : "questions"}</p>
-          <ul>
-            {shown.map((q) => (
-              <li key={q.id}>
-                <a href={`#/questions/${encodeURIComponent(q.id)}`} aria-current={q === selected ? "true" : undefined}>
-                  <span>{q.prompt}</span>
-                  <small>{[q.stages.map((s) => STAGES[s]).join(", "), q.origin === "private" && "Yours", q.hasAnswer && "Answer", q.hasDiagram && "Diagram", q.retired && "Retired"].filter(Boolean).join(" · ")}</small>
-                </a>
-              </li>
-            ))}
-          </ul>
+      {!questionId ? <>
+        <div className="bank-tabs" role="group" aria-label="Question types">{types.map(([key, label]) => <button type="button" key={key} aria-pressed={type === key} onClick={() => { setType(key); if (words.length) setScope("current"); }}>{label} <span>{matching.filter((q) => q.type === key).length}</span></button>)}</div>
+        <div className="bank-picker"><Select label="Question type" value={type} onChange={(value) => { setType(value as QuestionType); if (words.length) setScope("current"); }} options={types.map(([key, label]) => [key, `${label} (${matching.filter((q) => q.type === key).length})`])} /></div>
+        <div className="filters">
+          <Field label="Search" className="grow">{(id) => <input id={id} type="search" value={text} onChange={(event) => { setText(event.target.value); if (!event.target.value.trim()) setScope("all"); }} />}</Field>
+          <Select label="Company" value={company} onChange={setCompany} options={[[ALL, "All companies"], ...choices.companies]} />
+          <Select label="Role" value={role} onChange={setRole} options={[[ALL, "All roles"], ...choices.roles]} />
+          <Select label="Interview stage" value={stage} onChange={setStage} options={[[ALL, "Any stage"], ...Object.entries(STAGES)] as [string, string][]} />
+          <Segmented label="Origin" value={origin} onChange={setOrigin} options={[["all", "All"], ["catalog", "Catalog"], ["private", "Yours"]]} />
         </div>
-        {selected ? (
-          <QuestionWork
-            // An edit or a catalog update can change which editors the question has, so it then loads afresh.
-            key={JSON.stringify([selected.id, selected.prompt, selected.stages, selected.topics, selected.retired])} id={selected.id} onChanged={() => void questions.reload()}
-            actions={selected.origin === "private" && (
-              <div className="row">
-                <Button small onClick={() => setDialog("edit")}>Edit</Button>
-                <ConfirmButton ask="This deletes the question with its answer, design steps, diagrams and practice history, and takes it out of every company and job, with their notes and practiced marks for it." onConfirm={() => act("delete", async () => { await api("DELETE", `/api/questions/${encodeURIComponent(selected.id)}`); await questions.reload(); go("/questions"); })}>Delete</ConfirmButton>
-              </div>
-            )}
-          >
-            <QuestionCompanies key={selected.id} question={selected} reload={() => questions.reload()} />
-            <QuestionPrep key={`prep-${selected.id}`} question={selected} reload={() => questions.reload()} />
-            {(selected.usedIn.length > 0 || selected.heldBy.length > 0 || selected.companies.length > 0) && (
-              <div>
-                <h3>Where it comes up</h3>
-                <ul className="plain">
-                  {selected.usedIn.map((use) => <li key={use.roundId}><a href={`#/position/${use.positionId}/practice/${use.roundId}/${encodeURIComponent(selected.id)}`}>{use.company} · {use.round}</a> <span className="muted">{use.title}</span></li>)}
-                  {selected.heldBy.map((h) => (
-                    <li key={h.companyId}>
-                      <a href={`#/companies/${h.companyId}`}>{h.company}</a>{" "}
-                      <span className="muted">{h.rounds.length ? h.rounds.map((r) => `${r.round} (${r.roles})`).join("; ") : "company questions, not in a round yet"}</span>
-                    </li>
-                  ))}
-                  {selected.companies.map((c) => <li key={c.name + c.stage}>{c.name} · {STAGES[c.stage]} · <a href={c.sourceUrl} target="_blank" rel="noreferrer">public source</a></li>)}
-                </ul>
-              </div>
-            )}
-          </QuestionWork>
-        ) : (
-          <Empty title="No questions match"><Button onClick={() => { setText(""); setRole(ALL); setCompany(ALL); setStage(ALL); setOrigin("all"); }}>Clear filters</Button></Empty>
-        )}
-      </div>
-      {dialog === "add" && (
-        <Dialog title="Add a question" onClose={() => setDialog(null)}>
-          <QuestionForm linkCompanies stage={(stage || "behavioral") as Stage} role={role || ANY_ROLE} onSaved={async (question) => { await questions.reload(); setDialog(null); go(`/questions/${encodeURIComponent(question.id)}`); }} />
-        </Dialog>
-      )}
+        {words.length > 0 && <div className="row"><span className="muted">Searching {mixed ? "all types" : QUESTION_TYPES[type]}.</span><Button small onClick={() => setScope(mixed ? "current" : "all")}>{mixed ? `Search ${QUESTION_TYPES[type]}` : "Search all types"}</Button></div>}
+        <div className="bank-list" ref={listRef}>
+          <p className="muted" role="status">{shown.length} {shown.length === 1 ? "question" : "questions"}</p>
+          {shown.length ? <ul>{shown.map((q) => <li key={q.id}><a href={`#/questions/${encodeURIComponent(q.id)}`} data-question-id={q.id} onClick={(event) => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && event.button === 0) { event.preventDefault(); open(q.id); } }}><span>{q.prompt}</span><small>{mixed && <span className="bank-type-badge">{QUESTION_TYPES[q.type]}</span>}{[q.stages.map((s) => STAGES[s]).join(", "), q.origin === "private" && "Yours", q.hasAnswer && "Answer", q.hasDiagram && "Diagram", q.retired && "Retired"].filter(Boolean).join(" · ")}</small></a></li>)}</ul> : <Empty title="No questions match"><Button onClick={clearFilters}>Clear search and filters</Button></Empty>}
+        </div>
+      </> : selected ? <>
+        <nav className="row between" aria-label="Question navigation">
+          <Button onClick={() => { if (returnPosition.current) returnPosition.current.id = selected.id; go("/questions"); }}>Back to questions</Button>
+          {index >= 0 && <div className="row"><Button disabled={index === 0} onClick={() => move(shown[index - 1]!.id)}>Previous</Button><span>{index + 1} of {shown.length}</span><Button disabled={index === shown.length - 1} onClick={() => move(shown[index + 1]!.id)}>Next</Button></div>}
+        </nav>
+        <QuestionWork key={JSON.stringify([selected.id, selected.prompt, selected.stages, selected.type, selected.topics, selected.retired])} id={selected.id} focusTitle onChanged={() => void questions.reload()}
+          actions={selected.origin === "private" && <div className="row"><Button small onClick={() => { setChosenType(selected.type); setDialog("type"); }}>{selected.type === "unclassified" ? "Choose type" : "Edit type"}</Button><Button small onClick={() => setDialog("edit")}>Edit question</Button><ConfirmButton ask="This deletes the question with its answer, design steps, diagrams and practice history, and takes it out of every company and job, with their notes and practiced marks for it." onConfirm={() => act("delete", async () => { await api("DELETE", `/api/questions/${encodeURIComponent(selected.id)}`); await questions.reload(); go("/questions"); })}>Delete</ConfirmButton></div>}>
+          <QuestionCompanies key={selected.id} question={selected} reload={() => questions.reload()} />
+          <QuestionPrep key={`prep-${selected.id}`} question={selected} reload={() => questions.reload()} />
+          {(selected.usedIn.length > 0 || selected.heldBy.length > 0 || selected.companies.length > 0) && <div><h3>Where it comes up</h3><ul className="plain">
+            {selected.usedIn.map((use) => <li key={use.roundId}><a href={`#/position/${use.positionId}/practice/${use.roundId}/${encodeURIComponent(selected.id)}`}>{use.company} · {use.round}</a> <span className="muted">{use.title}</span></li>)}
+            {selected.heldBy.map((h) => <li key={h.companyId}><a href={`#/companies/${h.companyId}`}>{h.company}</a> <span className="muted">{h.rounds.length ? h.rounds.map((r) => `${r.round} (${r.roles})`).join("; ") : "company questions, not in a round yet"}</span></li>)}
+            {selected.companies.map((c) => <li key={c.name + c.stage}>{c.name} · {STAGES[c.stage]} · <a href={c.sourceUrl} target="_blank" rel="noreferrer">public source</a></li>)}
+          </ul></div>}
+        </QuestionWork>
+      </> : <Empty title="Question not found"><Button onClick={() => go("/questions")}>Back to questions</Button></Empty>}
+      {dialog === "add" && <Dialog title="Add a question" onClose={() => setDialog(null)}><QuestionForm linkCompanies bankType={mixed || type === "unclassified" ? "" : type} stage={(stage || "") as Stage | ""} role={role || ANY_ROLE} onSaved={async (question) => { await questions.reload(); setDialog(null); setType(question.type); clearFilters(); go(`/questions/${encodeURIComponent(question.id)}`); notify(`Added to ${QUESTION_TYPES[question.type]}. Filters cleared to show the question.`); }} /></Dialog>}
       {dialog === "edit" && selected && <EditQuestion id={selected.id} onClose={() => setDialog(null)} onSaved={async () => { await questions.reload(); setDialog(null); notify("Question saved."); }} />}
+      {dialog === "type" && selected && <Dialog title="Change question type" onClose={() => setDialog(null)}><div className="stack"><p>{selected.prompt}</p><Select label="Question type" value={chosenType} onChange={(value) => setChosenType(value as QuestionType)} options={types} /><p className="muted">The ID, interview stages, links and saved work stay the same.</p><Button tone="primary" disabled={!!busy} onClick={() => act("type", async () => { await api("PUT", `/api/questions/${encodeURIComponent(selected.id)}/type`, { type: chosenType }); await questions.reload(); setType(chosenType); clearFilters(); setDialog(null); notify(`Moved to ${QUESTION_TYPES[chosenType]}. Filters cleared to show the question.`); })}>Save type</Button></div></Dialog>}
     </section>
   );
 }

@@ -44,6 +44,7 @@ test("a company added after the picker loads is reused without a duplicate", asy
   await page.getByRole("button", { name: "Add a question" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Question", { exact: true }).fill("How would you investigate a slow checkout service?");
+  await dialog.getByLabel("Interview stage").selectOption("behavioral");
   const picker = dialog.getByLabel("Find a company");
   await picker.fill("Alder Labs");
   await picker.press("Enter");

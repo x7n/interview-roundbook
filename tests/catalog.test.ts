@@ -28,7 +28,7 @@ test("the shipped release has no field beyond the public list", () => {
   walk(JSON.parse(readFileSync(BUNDLED_CATALOG, "utf8")), "");
   const allowed = [
     "format", "version", "questions",
-    ...["id", "prompt", "roles", "topics", "stages", "source", "license", "companies"].map((key) => `questions.[]${key}`),
+    ...["id", "prompt", "roles", "topics", "stages", "type", "source", "license", "companies"].map((key) => `questions.[]${key}`),
     ...["kind", "name", "url"].map((key) => `questions.[]source.${key}`),
     ...["name", "stage", "sourceUrl"].map((key) => `questions.[]companies.[]${key}`),
   ];
@@ -47,6 +47,7 @@ test("a private field is rejected at every depth of a release", () => {
   const company = { name: "Alder Labs", stage: "screen", sourceUrl: "https://example.com/process" };
   assert.throws(() => parseCatalog(withQuestion({ companies: [{ ...company, appliedOn: "2026-12-01" }] })), /"appliedOn" is not a public field/);
   assert.equal(parseCatalog(withQuestion({ companies: [company] })).questions[0]!.companies[0]!.name, "Alder Labs");
+  assert.equal(parseCatalog(withQuestion({ type: "coding" })).questions[0]!.type, "coding");
 });
 
 test("licensed text and company stages need a public source address", () => {

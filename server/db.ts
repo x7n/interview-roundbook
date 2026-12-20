@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { addDays, daysBetween } from "../shared/goal.ts";
+import { legacyQuestionType } from "../shared/types.ts";
 
 // "RBOK": marks a file as a Roundbook workspace, so a restore can refuse any other database.
 export const APPLICATION_ID = 0x52424f4b;
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 // One open goal at most. A step date left null is a suggestion that follows start_by; a saved one stays put.
 // Anytime keeps any saved dates. offer_by is what a goal saved before version 7 held: kept for the upgrade and
@@ -96,6 +97,7 @@ CREATE TABLE companies (
 CREATE TABLE questions (
   id TEXT PRIMARY KEY,
   origin TEXT NOT NULL CHECK (origin IN ('catalog', 'private')),
+  type TEXT NOT NULL DEFAULT 'unclassified' CHECK (type IN ('behavioral', 'system-design', 'coding', 'ai-coding', 'unclassified')),
   prompt TEXT NOT NULL,
   roles TEXT NOT NULL,
   topics TEXT NOT NULL,
@@ -360,7 +362,15 @@ export function openDatabase(db: DatabaseSync): void {
 }
 
 /** Each entry upgrades a workspace saved at that version to the next one. */
-const UPGRADES: Record<number, (db: DatabaseSync) => void> = { 1: upgradeFrom1, 2: upgradeFrom2, 3: upgradeFrom3, 4: upgradeFrom4, 5: upgradeFrom5, 6: upgradeFrom6 };
+const UPGRADES: Record<number, (db: DatabaseSync) => void> = { 1: upgradeFrom1, 2: upgradeFrom2, 3: upgradeFrom3, 4: upgradeFrom4, 5: upgradeFrom5, 6: upgradeFrom6, 7: upgradeFrom7 };
+
+function upgradeFrom7(db: DatabaseSync): void {
+  db.exec("ALTER TABLE questions ADD COLUMN type TEXT NOT NULL DEFAULT 'unclassified' CHECK (type IN ('behavioral', 'system-design', 'coding', 'ai-coding', 'unclassified'))");
+  for (const row of all<{ id: string; stages: string }>(db, "SELECT id, stages FROM questions")) {
+    run(db, "UPDATE questions SET type = ? WHERE id = ?", legacyQuestionType(JSON.parse(row.stages)), row.id);
+  }
+  db.exec("PRAGMA user_version = 8");
+}
 
 function upgradeFrom5(db: DatabaseSync): void {
   db.exec(RESEARCH_TABLES);

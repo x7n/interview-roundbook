@@ -167,8 +167,8 @@ const PART_NAMES: Record<DesignPart, string> = {
 };
 
 /**
- * What was written in the steps of a question that has since moved to another stage, to read and copy from. The
- * architecture drawing is not here: it is the question's diagram, which the stage's own editor shows.
+ * What was written in the steps of a question that no longer uses the design editor, to read and copy from. The
+ * architecture drawing is not here: it is the question's diagram, shown by the other editor.
  */
 export function SavedDesign({ question, onChanged }: { question: QuestionDetail; onChanged: (() => void) | undefined }) {
   // The editor cannot measure itself inside a closed disclosure, so it loads on opening.

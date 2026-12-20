@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { ANY_ROLE, DESIGN_LISTS, DESIGN_PARTS, type DesignPart, type QuestionDetail, type QuestionSummary, type Stage } from "../shared/types.ts";
+import { ANY_ROLE, DESIGN_LISTS, DESIGN_PARTS, QUESTION_TYPES, legacyQuestionType, type DesignPart, type QuestionDetail, type QuestionSummary, type QuestionType, type Stage } from "../shared/types.ts";
 import { all, get, HAS_ANSWER, HAS_DIAGRAM, newId, now, run } from "./db.ts";
 import { AppError, notFound } from "./errors.ts";
 import { checkStage } from "./rounds.ts";
@@ -7,6 +7,7 @@ import { checkStage } from "./rounds.ts";
 interface QuestionRow {
   id: string;
   origin: "catalog" | "private";
+  type: QuestionType;
   prompt: string;
   roles: string;
   topics: string;
@@ -57,7 +58,7 @@ function withRounds(held: Held[], placed: Placed[]): Held[] {
 
 function summary(row: QuestionRow, uses: Use[], held: Held[]): QuestionSummary {
   return {
-    id: row.id, origin: row.origin, prompt: row.prompt,
+    id: row.id, origin: row.origin, type: row.type, prompt: row.prompt,
     roles: JSON.parse(row.roles), topics: JSON.parse(row.topics), stages: JSON.parse(row.stages), companies: JSON.parse(row.companies),
     source: row.source ? JSON.parse(row.source) : null, license: row.license, retired: row.retired === 1,
     hasAnswer: row.has_answer === 1, hasDiagram: row.has_diagram === 1,
@@ -98,6 +99,7 @@ export interface QuestionInput {
   roles: string[];
   topics: string[];
   stages: string[];
+  type?: string;
 }
 
 function checked(input: QuestionInput): { prompt: string; roles: string; topics: string; stages: string } {
@@ -118,8 +120,8 @@ export function addQuestion(db: DatabaseSync, input: QuestionInput): string {
   // The colon keeps a private ID out of the catalog's ID alphabet, so a later release can never claim it.
   const id = `own:${newId()}`;
   run(
-    db, "INSERT INTO questions (id, origin, prompt, roles, topics, stages, created_at) VALUES (?, 'private', ?, ?, ?, ?, ?)",
-    id, q.prompt, q.roles, q.topics, q.stages, now(),
+    db, "INSERT INTO questions (id, origin, type, prompt, roles, topics, stages, created_at) VALUES (?, 'private', ?, ?, ?, ?, ?, ?)",
+    id, input.type === undefined ? legacyQuestionType(input.stages) : checkQuestionType(input.type), q.prompt, q.roles, q.topics, q.stages, now(),
   );
   return id;
 }
@@ -134,6 +136,16 @@ export function updateQuestion(db: DatabaseSync, id: string, input: QuestionInpu
   requirePrivate(db, id);
   const q = checked(input);
   run(db, "UPDATE questions SET prompt = ?, roles = ?, topics = ?, stages = ? WHERE id = ?", q.prompt, q.roles, q.topics, q.stages, id);
+}
+
+function checkQuestionType(type: string): QuestionType {
+  if (!Object.hasOwn(QUESTION_TYPES, type)) throw new AppError(400, "Choose a question type.");
+  return type as QuestionType;
+}
+
+export function reclassifyQuestion(db: DatabaseSync, id: string, type: string): void {
+  requirePrivate(db, id);
+  run(db, "UPDATE questions SET type = ? WHERE id = ?", checkQuestionType(type), id);
 }
 
 export function removeQuestion(db: DatabaseSync, id: string): void {

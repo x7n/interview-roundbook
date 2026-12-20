@@ -11,6 +11,21 @@ export const STAGES = {
 } as const;
 export type Stage = keyof typeof STAGES;
 
+export const QUESTION_TYPES = {
+  behavioral: "Behavioral",
+  "system-design": "System Design",
+  coding: "Coding",
+  "ai-coding": "AI Coding",
+  unclassified: "Unclassified",
+} as const;
+export type QuestionType = keyof typeof QUESTION_TYPES;
+
+// A broad or conflicting interview stage does not identify the kind of question.
+export function legacyQuestionType(stages: readonly string[]): QuestionType {
+  if (stages.length === 1 && (stages[0] === "behavioral" || stages[0] === "system-design" || stages[0] === "coding")) return stages[0];
+  return "unclassified";
+}
+
 export const ANY_ROLE = "Any role";
 
 export const STATUSES = [
@@ -30,6 +45,7 @@ export interface CatalogQuestion {
   roles: string[];
   topics: string[];
   stages: Stage[];
+  type?: QuestionType;
   source: { kind: "original" | "licensed"; name: string; url?: string };
   license: string;
   companies: { name: string; stage: Stage; sourceUrl: string }[];
@@ -47,6 +63,7 @@ export type RoundOrigin = "employer" | "suggested" | "own";
 export interface QuestionSummary {
   id: string;
   origin: "catalog" | "private";
+  type: QuestionType;
   prompt: string;
   roles: string[];
   topics: string[];

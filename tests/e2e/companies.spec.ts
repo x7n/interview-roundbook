@@ -62,6 +62,7 @@ test("from an empty workspace a company is prepared with no job, and a question 
   await page.getByRole("button", { name: "Add a question" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Question", { exact: true }).fill("How do you size a migration?");
+  await dialog.getByLabel("Interview stage").selectOption("behavioral");
   await dialog.getByLabel("Find a company").fill("alder");
   await dialog.getByRole("option", { name: "Alder Labs Saved" }).click();
   await dialog.getByLabel("Find a company").fill("Finch Works");
@@ -341,6 +342,7 @@ test("companies whose names differ only by a non-ASCII capital stay separate and
   await page.getByRole("button", { name: "Add a question" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Question", { exact: true }).fill("How do you plan a quarter?");
+  await dialog.getByLabel("Interview stage").selectOption("behavioral");
   // Typing a whole name picks the company the server would match, not its look-alike.
   await dialog.getByLabel("Find a company").fill("élan");
   await dialog.getByLabel("Find a company").press("Enter");
@@ -603,6 +605,7 @@ test("while a question or a link is being saved, its fields and the company pick
   await page.getByRole("button", { name: "Add a question" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Question", { exact: true }).fill("Describe a rollback you ran.");
+  await dialog.getByLabel("Interview stage").selectOption("behavioral");
   await dialog.getByLabel("Find a company").fill("alder");
   await dialog.getByRole("option", { name: "Alder Labs Saved" }).click();
   await dialog.getByRole("button", { name: "Add question" }).click();
@@ -659,6 +662,7 @@ test("a company with no job keeps its question findable in the bank, its answer 
   let from = loaded.length;
   await page.goto(`${app.base}/#/questions`);
   await page.getByLabel("Company", { exact: true }).selectOption({ label: "Northwind" });
+  await page.getByRole("button", { name: /System Design/ }).click();
   const row = page.getByRole("link", { name: /Design a rate limiter\./ });
   await expect(row).toBeVisible();
   await row.click();

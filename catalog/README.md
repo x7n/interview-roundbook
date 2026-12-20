@@ -9,6 +9,7 @@ Questions marked CC0-1.0 are original to this project and free to reuse without 
 
 To add a question, edit a file in `source/` and run `npm run catalog`. Use original wording or text whose
 license permits redistribution, and link to a public source for any company-specific stage.
+A question may specify type as behavioral, system-design, coding, ai-coding or unclassified; type is separate from interview stage.
 
 ## Screen
 
