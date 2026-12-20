@@ -215,3 +215,81 @@ test("a failed list refresh keeps the saved question open after Add and type cha
   await expect(page.getByLabel("Solution notes")).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: "could not be refreshed" })).toBeVisible();
 });
+
+for (const result of ["stale", "failed", "missing"] as const) {
+  test(`a ${result} save refresh cannot restore a deleted question`, async ({ page, t }) => {
+    const app = await startApp(t);
+    const question = await app.api<QuestionDetail>("POST", "/api/questions", { prompt: `Describe the ${result} deployment`, stages: ["behavioral"], type: "behavioral" });
+    await page.goto(`${app.base}/#/questions/${encodeURIComponent(question.id)}`);
+    let release = () => {};
+    let captured = () => {};
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    const started = new Promise<void>((resolve) => { captured = resolve; });
+    let reads = 0;
+    await page.route("**/api/questions", async (route) => {
+      if (route.request().method() !== "GET" || reads++ > 0) { await route.continue(); return; }
+      const snapshot = result === "stale" ? await route.fetch() : undefined;
+      captured();
+      await hold;
+      if (snapshot) await route.fulfill({ response: snapshot });
+      else if (result === "failed") await route.fulfill({ status: 503, json: { error: "List unavailable" } });
+      else await route.continue();
+    });
+    await page.getByRole("button", { name: "Edit type" }).click();
+    const dialog = page.getByRole("dialog", { name: "Change question type" });
+    await dialog.getByLabel("Question type", { exact: true }).selectOption("coding");
+    await dialog.getByRole("button", { name: "Save type" }).click();
+    await started;
+    if (result === "missing") {
+      await app.api("DELETE", `/api/questions/${encodeURIComponent(question.id)}`);
+    } else {
+      await dialog.getByRole("button", { name: "Close" }).click();
+      await page.getByRole("button", { name: "Delete", exact: true }).click();
+      await page.getByRole("group", { name: /This deletes the question/ }).getByRole("button", { name: "Delete" }).click();
+      await page.waitForURL("**/#/questions");
+    }
+    const completed = page.waitForResponse((response) => response.request().method() === "GET" && response.url().endsWith("/api/questions"));
+    release();
+    await completed;
+    if (result === "missing") {
+      await expect(page.getByText("The question is no longer available.")).toBeVisible();
+      await page.getByRole("button", { name: "Back to questions" }).click();
+    } else {
+      await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    }
+    await page.getByRole("button", { name: /^Coding \d+$/ }).click();
+    await expect(page.getByRole("link", { name: `Describe the ${result} deployment` })).toHaveCount(0);
+  });
+}
+
+test("a failed refresh after a late save cannot restore an already deleted question", async ({ page, t }) => {
+  const app = await startApp(t);
+  const question = await app.api<QuestionDetail>("POST", "/api/questions", { prompt: "Describe a delayed change", stages: ["behavioral"], type: "behavioral" });
+  await page.goto(`${app.base}/#/questions/${encodeURIComponent(question.id)}`);
+  let release = () => {};
+  let captured = () => {};
+  const hold = new Promise<void>((resolve) => { release = resolve; });
+  const started = new Promise<void>((resolve) => { captured = resolve; });
+  await page.route("**/api/questions/*/type", async (route) => {
+    const saved = await route.fetch();
+    captured();
+    await hold;
+    await route.fulfill({ response: saved });
+  });
+  await page.getByRole("button", { name: "Edit type" }).click();
+  const dialog = page.getByRole("dialog", { name: "Change question type" });
+  await dialog.getByLabel("Question type", { exact: true }).selectOption("coding");
+  await dialog.getByRole("button", { name: "Save type" }).click();
+  await started;
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await page.getByRole("group", { name: /This deletes the question/ }).getByRole("button", { name: "Delete" }).click();
+  await page.waitForURL("**/#/questions");
+  await page.route("**/api/questions", (route) => route.fulfill({ status: 503, json: { error: "List unavailable" } }));
+  const completed = page.waitForResponse((response) => response.request().method() === "GET" && response.url().endsWith("/api/questions"));
+  release();
+  await completed;
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await page.getByRole("button", { name: /^Coding \d+$/ }).click();
+  await expect(page.getByRole("link", { name: /Describe a delayed change/ })).toHaveCount(0);
+});

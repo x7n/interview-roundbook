@@ -38,8 +38,6 @@ export function Bank({ questionId, go }: { questionId: string | undefined; go: (
   const { busy, act } = useAction();
   const notify = useNotify();
   const all = questions.data ?? [];
-  const latest = useRef<QuestionSummary[]>(all);
-  if (questions.data) latest.current = questions.data;
   const companiesOf = (q: QuestionSummary) => [...q.usedIn.map((use) => use.company), ...q.companies.map((c) => c.name), ...q.heldBy.map((h) => h.company)];
   const choices = useMemo(() => ({
     roles: unique(all.flatMap((q) => q.roles).filter((name) => name !== ANY_ROLE)),
@@ -88,20 +86,18 @@ export function Bank({ questionId, go }: { questionId: string | undefined; go: (
     return !matches;
   };
   const finishSave = async (saved: QuestionDetail, epoch: number, from: string | undefined, kind: "add" | "type" | "edit") => {
-    let current = saved as QuestionSummary;
-    let refreshFailed = false;
-    try { current = (await api<QuestionSummary[]>("GET", "/api/questions")).find((q) => q.id === saved.id) ?? saved; }
-    catch { refreshFailed = true; }
-    const previous = latest.current;
-    const existing = previous.findIndex((q) => q.id === current.id);
-    latest.current = existing < 0 ? [...previous, current] : previous.map((q) => q.id === current.id ? current : q);
-    questions.set(latest.current);
-    if (dialogEpoch.current !== epoch || route.current !== from) return;
+    const result = await questions.reconcile((previous) => {
+      const rows = previous ?? [];
+      return rows.some((q) => q.id === saved.id) ? rows.map((q) => q.id === saved.id ? saved : q) : kind === "add" ? [...rows, saved] : rows;
+    });
+    if (!result.applied || dialogEpoch.current !== epoch || route.current !== from) return;
+    const current = result.data?.find((q) => q.id === saved.id);
+    if (!current) { changeDialog(null); notify("The question is no longer available."); return; }
     const cleared = kind === "edit" ? false : showSaved(current);
     changeDialog(null);
     if (kind === "add") go(`/questions/${encodeURIComponent(saved.id)}`);
     const message = kind === "edit" ? "Question saved." : `${kind === "add" ? "Added to" : "Moved to"} ${QUESTION_TYPES[current.type]}.${cleared ? " Filters cleared to show the question." : ""}`;
-    notify(`${message}${refreshFailed ? " The question list could not be refreshed." : ""}`);
+    notify(`${message}${result.failed ? " The question list could not be refreshed." : ""}`);
   };
   if (questions.error) return <Failed message={questions.error} />;
   if (!questions.data) return null;
