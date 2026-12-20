@@ -51,7 +51,7 @@ test("a version 5 workspace gains research storage without changing company prep
   const path = first.workspace.path;
   await first.stop();
   const db = new DatabaseSync(path);
-  db.exec("DROP TABLE company_research_holds; DROP TABLE company_research; PRAGMA user_version = 5");
+  db.exec("DROP TABLE company_research_holds; DROP TABLE company_research; ALTER TABLE questions DROP COLUMN type; PRAGMA user_version = 5");
   db.close();
   const reopened = await startApp(t, { home });
   assert.deepEqual(await reopened.api("GET", `/api/companies/${company.id}`), before);

@@ -56,6 +56,7 @@ test("company suggestions stay local across Companies, Goal and question linking
   await page.getByRole("button", { name: "Add a question" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Question", { exact: true }).fill("How would you investigate a slow checkout service?");
+  await dialog.getByLabel("Interview stage").selectOption("behavioral");
   await dialog.getByLabel("Find a company").fill("anthropic");
   await expect(dialog.getByRole("option", { name: "Anthropic Saved" })).toBeVisible();
   requests.length = 0;

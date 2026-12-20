@@ -19,6 +19,7 @@
     "lines.test.ts",
     "markdown.test.ts",
     "match.test.ts",
+    "question-types.test.ts",
     "research-classification.test.ts",
     "results.test.ts",
     "resume.test.ts",

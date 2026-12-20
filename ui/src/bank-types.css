@@ -1,0 +1,11 @@
+.bank-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--line); }
+.bank-tabs button { border: 0; border-bottom: 2px solid transparent; padding: 9px 12px; background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
+.bank-tabs button[aria-pressed="true"] { color: var(--lit); border-color: var(--lit); }
+.bank-tabs button span { border-radius: 1em; background: var(--raised); padding: 2px 7px; font-size: 12px; }
+.bank-picker { display: none; }
+.bank-list ul { border-top: 1px solid var(--line); }
+.bank-list a { display: grid; gap: 4px; padding: 12px; border-bottom: 1px solid var(--line); text-decoration: none; }
+.bank-list a:hover { background: var(--raised); }
+.bank-list a small { color: var(--muted); }
+.bank-type-badge { display: inline-block; border: 1px solid var(--line-strong); border-radius: 1em; padding: 1px 7px; margin-right: 8px; }
+@media (max-width: 800px) { .bank-tabs { display: none; } .bank-picker { display: block; } }

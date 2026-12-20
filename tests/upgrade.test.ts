@@ -177,7 +177,7 @@ function asVersion(file: string, to: 2 | 3): void {
   const { sql } = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'positions'").get() as { sql: string };
   const old = sql.replace(/\n[^\n]*\n\s*at_round TEXT[^\n]*,/, "").replace("CREATE TABLE positions", "CREATE TABLE positions_old");
   assert.ok(!old.includes("at_round"));
-  db.exec("DROP TABLE company_research_holds; DROP TABLE company_research; DROP TABLE design_parts");
+  db.exec("DROP TABLE company_research_holds; DROP TABLE company_research; DROP TABLE design_parts; ALTER TABLE questions DROP COLUMN type");
   if (to === 2) db.exec("DROP TABLE goal_steps; DROP TABLE goal_targets; DROP TABLE goal;");
   else {
     // Version 6 and earlier required an offer date; the start date stands in for one here.
@@ -294,10 +294,10 @@ const countsV2 = (db: DatabaseSync): Record<string, number> => ({
 });
 const rowsV2 = (db: DatabaseSync) => [
   ...present(db).map((t) => db.prepare(`SELECT * FROM ${t} ORDER BY rowid`).all()),
-  db.prepare("SELECT * FROM questions WHERE origin = 'private' ORDER BY id").all(),
+  privateRows(db),
   db.prepare("SELECT * FROM meta WHERE key NOT LIKE 'catalog%' ORDER BY key").all(),
 ];
-const privateRows = (db: DatabaseSync) => db.prepare("SELECT * FROM questions WHERE origin = 'private' ORDER BY id").all();
+const privateRows = (db: DatabaseSync) => db.prepare("SELECT id, origin, prompt, roles, topics, stages, companies, source, license, retired, created_at FROM questions WHERE origin = 'private' ORDER BY id").all();
 /** The version 2 rows as they should read after upgrading: each job gains an empty picked round and nothing else changes. */
 const upgradedRows = (db: DatabaseSync) => rowsV2(db).map((table) => table.map((row) => {
   const { at_round, ...rest } = row as Record<string, unknown>;

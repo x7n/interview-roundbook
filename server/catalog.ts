@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
-import { ANY_ROLE, STAGES, type Catalog, type CatalogQuestion } from "../shared/types.ts";
+import { ANY_ROLE, QUESTION_TYPES, STAGES, legacyQuestionType, type Catalog, type CatalogQuestion, type QuestionType } from "../shared/types.ts";
 import { ROLE_FAMILIES } from "../shared/roles.ts";
 import { all, getMeta, now, run, setMeta, tx } from "./db.ts";
 
@@ -45,7 +45,7 @@ function stage(value: unknown, where: string): CatalogQuestion["stages"][number]
 }
 
 function question(value: unknown, where: string): CatalogQuestion {
-  const q = record(value, where, ["id", "prompt", "roles", "topics", "stages", "source", "license", "companies"]);
+  const q = record(value, where, ["id", "prompt", "roles", "topics", "stages", "source", "license", "companies", "type"], ["type"]);
   const id = text(q.id, `${where} id`, 80);
   if (!ID.test(id)) fail(`${where} id`, "use lowercase words joined by hyphens");
   const at = `question ${id}`;
@@ -59,7 +59,9 @@ function question(value: unknown, where: string): CatalogQuestion {
   }
   const stages = list(q.stages, `${at} stages`).map((s) => stage(s, `${at} stages`));
   if (roles.length === 0 || stages.length === 0) fail(at, "needs at least one role and one stage");
+  if (q.type !== undefined && (typeof q.type !== "string" || !Object.hasOwn(QUESTION_TYPES, q.type))) fail(at, "unknown question type");
   return {
+    ...(q.type === undefined ? {} : { type: q.type as QuestionType }),
     id,
     prompt: text(q.prompt, `${at} prompt`),
     roles,
@@ -112,12 +114,12 @@ export function syncCatalog(db: DatabaseSync, catalog: Catalog): { updated: bool
     for (const q of catalog.questions) {
       run(
         db,
-        `INSERT INTO questions (id, origin, prompt, roles, topics, stages, companies, source, license, retired, created_at)
-         VALUES (?, 'catalog', ?, ?, ?, ?, ?, ?, ?, 0, ?)
+        `INSERT INTO questions (id, origin, type, prompt, roles, topics, stages, companies, source, license, retired, created_at)
+         VALUES (?, 'catalog', ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
          ON CONFLICT (id) DO UPDATE SET prompt = excluded.prompt, roles = excluded.roles, topics = excluded.topics,
-           stages = excluded.stages, companies = excluded.companies, source = excluded.source,
+           stages = excluded.stages, type = excluded.type, companies = excluded.companies, source = excluded.source,
            license = excluded.license, retired = 0`,
-        q.id, q.prompt, JSON.stringify(q.roles), JSON.stringify(q.topics), JSON.stringify(q.stages),
+        q.id, q.type ?? legacyQuestionType(q.stages), q.prompt, JSON.stringify(q.roles), JSON.stringify(q.topics), JSON.stringify(q.stages),
         JSON.stringify(q.companies), JSON.stringify(q.source), q.license, now(),
       );
     }

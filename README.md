@@ -76,8 +76,10 @@ names.
   newly linked research questions wait outside rounds until you place them. Remove a saved research record without
   removing its linked question. Closing the research panel keeps its draft on the company page. Importing, canceling,
   leaving the company page or reloading clears the draft. Links and provenance are kept in the workspace backup.
-- **Question bank**: add a question and link it to as many companies as you like. Find them by typing, or type a
-  new name to add that company. Companies, Goal and the question bank offer saved names and a bundled list of tech
+- **Question bank**: browse one question type at a time, or search across types and narrow the search with the scope
+  switch. Open a question to edit its answer across the workspace; Back, Previous and Next keep the result context.
+  A private question's type can be changed without changing its stage, ID or saved work. Add a question and link it
+  to as many companies as you like. Find them by typing, or type a new name to add that company. Companies, Goal and the question bank offer saved names and a bundled list of tech
   employers as local suggestions; typing does not search the web or create a company. Choose a name or type your own,
   then save explicitly.
 - **Applications** follows every job from the first match to the offer. Four counts (Applied, Past the first screen,
@@ -145,7 +147,8 @@ the prompts are Roundbook's own. Every step is optional and saves as you type.
 6. **Deep dives**: with your non-functional requirements above.
 
 An answer written before the steps existed stays whole above them, as **Your earlier answer**. A question moved to
-another stage gets that stage's answer box and diagram; its design steps stay below, under **Saved design steps**.
+another type gets that type's answer box and diagram; its design steps stay below, under **Saved design steps**.
+An unclassified older question keeps its existing stage-based editor until it is classified.
 
 ## Markdown résumés
 
