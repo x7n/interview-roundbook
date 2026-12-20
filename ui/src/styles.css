@@ -194,9 +194,12 @@ blockquote { padding: 2px 0 2px 12px; border-left: 2px solid var(--chosen-line);
 .resume-section, .resume-section fieldset, .resume-section label { display: grid; gap: 8px; }
 .resume-section { padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
 .editor-text .resume-section textarea { min-height: 8em; width: 100%; }
-.resume-job-summary { display: flex; justify-content: space-between; gap: 12px; width: 100%; text-align: left; }
+.resume-job-summary { display: flex; justify-content: space-between; gap: 12px; width: 100%; padding: 8px; border: 0; border-radius: 4px; background: var(--sunk); color: var(--ink); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.resume-job-summary span:last-child { color: var(--muted); font-weight: 400; }
 .resume-job-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
 .resume-job-fields label { display: grid; gap: 4px; }
+.resume-job-fields .resume-current { display: flex; align-items: center; align-self: end; gap: 8px; min-height: 37px; }
+.lines .resume-current input { min-height: 0; margin: 0; }
 .resume-job-fields input:not([type="checkbox"]) { width: 100%; min-width: 0; }
 .resume-job-fields .resume-achievements { grid-column: 1 / -1; }
 .editor-text .resume-achievements textarea { min-height: 12em; overflow-y: hidden; resize: vertical; }

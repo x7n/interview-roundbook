@@ -59,7 +59,7 @@ export function ResumeJobFields({ job, onChange }: { job: JobFields; onChange: (
     <label>Location (optional)<input value={job.location} onChange={(event) => update({ location: event.target.value })} /></label>
     <label>Start<input value={job.start} onChange={(event) => update({ start: event.target.value })} /></label>
     <label>End<input value={job.end === "Present" ? "" : job.end} disabled={job.end === "Present"} onChange={(event) => update({ end: event.target.value })} /></label>
-    <label><input type="checkbox" checked={job.end === "Present"} onChange={(event) => update({ end: event.target.checked ? "Present" : "" })} /> I work here now</label>
+    <label className="resume-current"><input type="checkbox" checked={job.end === "Present"} onChange={(event) => update({ end: event.target.checked ? "Present" : "" })} /> I work here now</label>
     <label className="resume-achievements">Achievements and responsibilities<textarea ref={box} rows={7} value={job.achievements} onFocus={(event) => { if (event.currentTarget.selectionStart === event.currentTarget.selectionEnd && /^•\s*$/.test(event.currentTarget.value)) event.currentTarget.setSelectionRange(event.currentTarget.value.length, event.currentTarget.value.length); }} onChange={(event) => achievements(event.target.value, event.target.selectionStart)} onKeyDown={key} onPaste={paste} /></label>
   </div>;
 }
