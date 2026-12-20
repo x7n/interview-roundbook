@@ -55,6 +55,13 @@ function OpeningsScreen({ entry, focus, go }: { entry: string; focus: string; go
   const sourceIds = scope === "company" ? (oneSource ? [oneSource] : []) : [...new Set(entries.flatMap((entry) => entry.sourceId && connected.some((source) => source.id === entry.sourceId) ? [entry.sourceId] : []))];
   const manual = scope === "company" ? (!selectedSource ? 1 : 0) : entries.filter((entry) => !entry.sourceId).length;
   const unavailable = scope === "company" ? (selectedSource && !oneSource ? 1 : 0) : entries.filter((entry) => entry.sourceId && !connected.some((source) => source.id === entry.sourceId)).length;
+  const needsRole = !anyRole && !form.role && !form.keywords && (roleOverride || !selectedGoalRoles.length);
+  const needsBoard = !sourceIds.length;
+  const loaded = !!sources.data && !!companies.data && !!goal.data && !!workspace.data;
+  const whySearchOff = loaded ? [
+    needsRole && "Enter a role or keyword, or tick Any role.",
+    needsBoard && (scope === "company" ? "This company has no connected employer board. Change Company, or connect its board under Sources or My company list." : "No company in your list has a connected employer board. Connect one under Sources or My company list."),
+  ].filter((reason): reason is string => !!reason) : [];
   const groups = new Map<string, { posting: PreviewPosting; state: string; references: { id: string; previewId: string; name: string; url: string | null; checkedAt: string | null; state: string }[] }>();
   const aliases = new Map<string, string>();
   for (const source of preview?.sources ?? []) for (const posting of source.postings) {
@@ -153,8 +160,9 @@ function OpeningsScreen({ entry, focus, go }: { entry: string; focus: string; go
         <Field label="Location">{(id) => <input id={id} value={form.location} onChange={(event) => change({ location: event.target.value })} />}</Field>
         <Field label="Keywords">{(id) => <input id={id} value={form.keywords} onChange={(event) => change({ keywords: event.target.value })} />}</Field>
         <Select label="Work mode" value={mode} onChange={setMode} options={[["any", "Any"], ["remote", "Remote"]]} />
-        <Button tone="primary" type="submit" disabled={!!busy || !sourceIds.length || (!anyRole && !form.role && !form.keywords && (roleOverride || !selectedGoalRoles.length))}>{busy === "search" ? "Searching…" : "Search"}</Button>
+        <Button tone="primary" type="submit" disabled={!!busy || needsBoard || needsRole} aria-describedby={whySearchOff.length ? "search-why" : undefined}>{busy === "search" ? "Searching…" : "Search"}</Button>
       </form>
+      {whySearchOff.length > 0 && <div id="search-why" className="hint" role="status"><p>Search is off:</p><ul>{whySearchOff.map((reason) => <li key={reason}>{reason}</li>)}</ul></div>}
       <label className="check"><input type="checkbox" checked={anyRole} onChange={(event) => { setAnyRole(event.target.checked); if (event.target.checked) { setRoleOverride(true); setQuery({ ...form, role: "" }); } }} /> Any role</label>
       {suggestedRoles.length > 0 && <fieldset disabled={anyRole}><legend>{goalRoles.length ? "Goal roles" : "Last search roles"} for this search</legend>{suggestedRoles.map((role) => <label className="check" key={role}><input type="checkbox" checked={!roleOverride && selectedGoalRoles.includes(role)} onChange={(event) => { const next = event.target.checked ? [...(roleOverride ? [] : selectedGoalRoles), role] : selectedGoalRoles.filter((item) => item !== role); setSelectedRoles(next); setRoleOverride(false); setQuery({ ...form, role: next[0] ?? "" }); }} /> {role}</label>)}<p className="hint">Selected Goal roles keep their company pairs. Choose Any role to search without a role, or edit Role to override every company.</p></fieldset>}
       <p className="muted">This search checks {sourceIds.length} connected employer {sourceIds.length === 1 ? "board" : "boards"}; {manual} manual-only; {unavailable} unavailable. Sites receive their address and your connection, not your interests. A fresh complete board can close missing saved openings; a failed board marks them unverified.</p>
