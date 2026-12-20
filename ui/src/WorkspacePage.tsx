@@ -1,5 +1,5 @@
 import { forgetNotes } from "./QuestionWork.tsx";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { AgentAttempt, AgentStatus, Prompt, Workspace } from "../../shared/types.ts";
 import { api, settleSaves, useApi } from "./api.ts";
 import { Button, ConfirmButton, Field, useAction, useNotify } from "./ui.tsx";
@@ -74,6 +74,7 @@ function ConnectAgent() {
   const agent = useApi<AgentStatus>("/api/agent");
   const attempts = useApi<{ attempt: AgentAttempt | null }>("/api/agent/attempt");
   const { busy, act } = useAction();
+  const wasActive = useRef(false);
   const status = agent.data;
   const attempt = attempts.data?.attempt;
   const active = attempt && ["checking", "waiting", "testing"].includes(attempt.state);
@@ -92,8 +93,9 @@ function ConnectAgent() {
   }, [active, attempts.reload]);
 
   useEffect(() => {
-    if (attempts.ready && !active) void agent.reload();
-  }, [attempt?.id, attempt?.state, attempts.ready, active, agent.reload]);
+    if (wasActive.current && attempts.ready && !active) void agent.reload();
+    wasActive.current = !!active;
+  }, [attempts.ready, active, agent.reload]);
 
   return (
     <section className="panel stack" aria-labelledby="connect-agent">
@@ -117,7 +119,6 @@ function ConnectAgent() {
           <div className="row">
             {active ? <Button disabled={!!busy} onClick={() => act("cancel", async () => {
               attempts.set(await api<{ attempt: AgentAttempt | null }>("DELETE", `/api/agent/attempt/${attempt.id}`));
-              await agent.reload();
             })}>Cancel</Button> : !connected && status.signIn !== "not-installed" && (
               <Button tone="primary" disabled={!!busy || !attempts.ready} onClick={() => act("connect", async () => {
                 const next = await api<AgentAttempt>("POST", "/api/agent/attempt", { switchSignIn: status.signIn === "other-sign-in" });
