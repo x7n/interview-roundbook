@@ -9,3 +9,13 @@
 .bank-list a small { color: var(--muted); }
 .bank-type-badge { display: inline-block; border: 1px solid var(--line-strong); border-radius: 1em; padding: 1px 7px; margin-right: 8px; }
 @media (max-width: 800px) { .bank-tabs { display: none; } .bank-picker { display: block; } }
+.category-filter { max-width: 23rem; }
+.category-filter select, .categorized-row select { width: 100%; min-width: 0; }
+.category-heading { margin: 24px 0 10px; font-size: 1rem; }
+.category-heading span { padding: 2px 8px; color: var(--muted); background: var(--raised); border-radius: 1em; font-size: .85em; }
+.bank-list .categorized-row { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,18rem); gap: 10px; align-items: center; border-bottom: 1px solid var(--line); }
+.bank-list .categorized-row a { border-bottom: none; }
+@media(max-width:760px) {
+  .bank-list .categorized-row { grid-template-columns: minmax(0,1fr); gap: 0; padding-bottom: 12px; }
+  .categorized-row .field { padding: 0 12px; }
+}

@@ -110,7 +110,8 @@ type QuestionRow = Omit<RoundQuestion, "stages" | "retired" | "hasAnswer" | "has
 function companyQuestions(db: DatabaseSync, companyId: string): (RoundQuestion & { ord: number })[] {
   return all<QuestionRow & { ord: number }>(
     db,
-    `SELECT q.id, q.prompt, q.type, q.origin, q.stages, q.retired, cq.practiced_at AS practicedAt, cq.note AS note, cq.ord AS ord,
+    `SELECT q.id, q.prompt, q.type, CASE WHEN q.type='behavioral' THEN
+       (SELECT category FROM behavioral_categories WHERE question_id=q.id) END AS category, q.origin, q.stages, q.retired, cq.practiced_at AS practicedAt, cq.note AS note, cq.ord AS ord,
        ${HAS_ANSWER} AS hasAnswer, ${HAS_DIAGRAM} AS hasDiagram
      FROM company_questions cq JOIN questions q ON q.id = cq.question_id
      WHERE cq.company_id = ? ORDER BY cq.ord`,

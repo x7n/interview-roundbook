@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import "./bank-types.css";
-import { ANY_ROLE, QUESTION_TYPES, STAGES, type QuestionDetail, type QuestionSummary, type QuestionType, type Stage } from "../../shared/types.ts";
+import { BEHAVIORAL_CATEGORIES, ANY_ROLE, QUESTION_TYPES, STAGES, type QuestionDetail, type QuestionSummary, type QuestionType, type Stage } from "../../shared/types.ts";
 import { api, useApi } from "./api.ts";
 import { CompanyPicker, resolvePicked, type Picked } from "./CompanyPicker.tsx";
 import { QuestionForm } from "./QuestionForm.tsx";
@@ -8,6 +8,8 @@ import { AutosavedText, forgetNotes, QuestionWork } from "./QuestionWork.tsx";
 import { Button, ConfirmButton, Dialog, Empty, Failed, Field, Segmented, Select, useAction, useNotify } from "./ui.tsx";
 
 const ALL = "";
+const categories = [...BEHAVIORAL_CATEGORIES, "Uncategorized"];
+const categoryOf = (q: QuestionSummary) => q.category ?? "Uncategorized";
 const unique = (values: string[]) => [...new Set(values)].sort((a, b) => a.localeCompare(b));
 const types = Object.entries(QUESTION_TYPES) as [QuestionType, string][];
 
@@ -15,6 +17,7 @@ export function Bank({ questionId, go }: { questionId: string | undefined; go: (
   const questions = useApi<QuestionSummary[]>("/api/questions");
   const [text, setText] = useState("");
   const [type, setType] = useState<QuestionType>("behavioral");
+  const [category, setCategory] = useState("");
   const [scope, setScope] = useState<"all" | "current">("all");
   const [role, setRole] = useState(ALL);
   const [company, setCompany] = useState(ALL);
@@ -54,7 +57,22 @@ export function Bank({ questionId, go }: { questionId: string | undefined; go: (
   const matching = all.filter((q) => matchesFilters(q) &&
     words.every((word) => `${q.prompt} ${q.topics.join(" ")}`.toLowerCase().includes(word)));
   const mixed = words.length > 0 && scope === "all";
-  const shown = mixed ? matching : matching.filter((q) => q.type === type);
+  const grouped = type === "behavioral" && !mixed;
+  const typed = mixed ? matching : matching.filter(q => q.type === type);
+  const behavioral = matching.filter(q => q.type === "behavioral");
+  const buckets = categories.map(label => ({label, rows: behavioral.filter(q => categoryOf(q) === label)}));
+  const groups = grouped ? buckets : [{label:"",rows:typed}];
+  const visible = groups.filter(g=>g.rows.length && (!grouped || !category || category===g.label));
+  const shown = visible.flatMap(g=>g.rows);
+  const picker = (q: QuestionSummary, detail = false) => q.type === "behavioral" && (
+    <Select label={detail ? "Primary category" : "Category for " + q.prompt} hideLabel={!detail}
+      disabled={!!busy} value={q.category ?? ""} options={[["", "Uncategorized"], ...BEHAVIORAL_CATEGORIES]}
+      onChange={value=>act("category", async()=>{
+        const saved=await api<QuestionDetail>("PUT", `/api/questions/${encodeURIComponent(q.id)}/category`, {category:value || null});
+        await questions.reconcile(rows=>(rows ?? []).map(row=>row.id===q.id ? {...row,category:saved.category} : row));
+        notify("Category saved. " + categoryOf(saved));
+      })}/>
+  );
   const selected = all.find((q) => q.id === questionId);
   const index = shown.findIndex((q) => q.id === questionId);
   useEffect(() => {
@@ -77,11 +95,12 @@ export function Bank({ questionId, go }: { questionId: string | undefined; go: (
     window.scrollTo(0, 0);
   };
   const move = (id: string) => { go(`/questions/${encodeURIComponent(id)}`); window.scrollTo(0, 0); };
-  const clearFilters = () => { setText(""); setScope("all"); setRole(ALL); setCompany(ALL); setStage(ALL); setOrigin("all"); searchRef.current?.focus(); };
+  const clearFilters = () => { setCategory(""); setText(""); setScope("all"); setRole(ALL); setCompany(ALL); setStage(ALL); setOrigin("all"); searchRef.current?.focus(); };
   const back = (id: string) => { returnPosition.current = { top: returnPosition.current?.top ?? 0, id }; go("/questions"); };
   const showSaved = (question: QuestionSummary) => {
     const matches = matchesFilters(question);
     setType(question.type);
+    if (category && categoryOf(question)!==category) setCategory("");
     setText("");
     setScope("all");
     if (!matches) { setRole(ALL); setCompany(ALL); setStage(ALL); setOrigin("all"); }
@@ -121,26 +140,34 @@ export function Bank({ questionId, go }: { questionId: string | undefined; go: (
         </div>
       </header>
       {!questionId ? <>
-        <div className="bank-tabs" role="group" aria-label="Question types">{types.map(([key, label]) => <button type="button" key={key} aria-pressed={type === key} onClick={() => { setType(key); if (words.length) setScope("current"); }}>{label} <span>{matching.filter((q) => q.type === key).length}</span></button>)}</div>
-        <div className="bank-picker"><Select label="Question type" value={type} onChange={(value) => { setType(value as QuestionType); if (words.length) setScope("current"); }} options={types.map(([key, label]) => [key, `${label} (${matching.filter((q) => q.type === key).length})`])} /></div>
+        <div className="bank-tabs" role="group" aria-label="Question types">{types.map(([key, label]) => <button type="button" key={key} aria-pressed={type === key} onClick={() => { setType(key); setCategory(""); if (words.length) setScope("current"); }}>{label} <span>{matching.filter((q) => q.type === key).length}</span></button>)}</div>
+        <div className="bank-picker"><Select label="Question type" value={type} onChange={(value) => { setType(value as QuestionType); setCategory(""); if (words.length) setScope("current"); }} options={types.map(([key, label]) => [key, `${label} (${matching.filter((q) => q.type === key).length})`])} /></div>
         <div className="filters">
-          <Field label="Search" className="grow">{(id) => <input ref={searchRef} id={id} type="search" value={text} onChange={(event) => { setText(event.target.value); if (!event.target.value.trim()) setScope("all"); }} />}</Field>
+          <Field label="Search" className="grow">{(id) => <input ref={searchRef} id={id} type="search" value={text} onChange={(event) => { setText(event.target.value); if (!event.target.value.trim() && !category) setScope("all"); }} />}</Field>
           <Select label="Company" value={company} onChange={setCompany} options={[[ALL, "All companies"], ...choices.companies]} />
           <Select label="Role" value={role} onChange={setRole} options={[[ALL, "All roles"], ...choices.roles]} />
           <Select label="Interview stage" value={stage} onChange={setStage} options={[[ALL, "Any stage"], ...Object.entries(STAGES)] as [string, string][]} />
           <Segmented label="Origin" value={origin} onChange={setOrigin} options={[["all", "All"], ["catalog", "Catalog"], ["private", "Yours"]]} />
         </div>
-        {words.length > 0 && <div className="row"><span className="muted">Searching {mixed ? "all types" : QUESTION_TYPES[type]}.</span><Button small onClick={() => setScope(mixed ? "current" : "all")}>{mixed ? `Search ${QUESTION_TYPES[type]}` : "Search all types"}</Button></div>}
+        {words.length > 0 && <div className="row"><span className="muted">Searching {mixed ? "all types" : QUESTION_TYPES[type]}.</span><Button small onClick={() => {setScope(mixed ? "current" : "all"); setCategory("");}}>{mixed ? `Search ${QUESTION_TYPES[type]}` : "Search all types"}</Button></div>}
+        {type === "behavioral" && <div className="category-filter">
+          <Select label="Behavioral category" value={category} onChange={value=>{setCategory(value); setScope(value || words.length ? "current" : "all");}}
+            options={[["", `All categories (${behavioral.length})`], ...buckets.map(g=>[g.label, `${g.label} (${g.rows.length})`] as [string,string])]}/>
+        </div>}
         <div className="bank-list" ref={listRef}>
           <h2 tabIndex={-1}>{words.length ? "Search results" : QUESTION_TYPES[type]}</h2>
           <p className="muted" role="status">{shown.length} {shown.length === 1 ? "question" : "questions"}</p>
-          {shown.length ? <ul>{shown.map((q) => <li key={q.id}><a href={`#/questions/${encodeURIComponent(q.id)}`} data-question-id={q.id} onClick={(event) => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && event.button === 0) { event.preventDefault(); open(q.id); } }}><span>{q.prompt}</span><small>{mixed && <span className="bank-type-badge">{QUESTION_TYPES[q.type]}</span>}{[`Stage: ${q.stages.map((s) => STAGES[s]).join(", ")}`, q.origin === "private" && "Yours", q.hasAnswer && "Answer", q.hasDiagram && "Diagram", q.retired && "Retired"].filter(Boolean).join(" · ")}</small></a></li>)}</ul> : <Empty title="No questions match"><Button onClick={clearFilters}>Clear search and filters</Button></Empty>}
+          {shown.length ? visible.map(({label,rows})=><section key={label}>
+            {label && <h3 className="category-heading">{label} <span>{rows.length}</span></h3>}
+            <ul>{rows.map((q) => <li key={q.id} className={q.type==="behavioral"?"categorized-row":""}><a href={`#/questions/${encodeURIComponent(q.id)}`} data-question-id={q.id} onClick={(event) => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && event.button === 0) { event.preventDefault(); open(q.id); } }}><span>{q.prompt}</span><small>{mixed && <span className="bank-type-badge">{QUESTION_TYPES[q.type]}</span>}{[`Stage: ${q.stages.map((s) => STAGES[s]).join(", ")}`, q.origin === "private" && "Yours", q.hasAnswer && "Answer", q.hasDiagram && "Diagram", q.retired && "Retired"].filter(Boolean).join(" · ")}</small></a>{picker(q)}</li>)}</ul>
+          </section>) : <Empty title="No questions match"><Button onClick={clearFilters}>Clear search and filters</Button></Empty>}
         </div>
       </> : selected ? <>
         <nav className="row between" aria-label="Question navigation">
           <Button onClick={() => back(selected.id)}>Back to questions</Button>
           {index >= 0 && <div className="row"><Button disabled={index === 0} onClick={() => move(shown[index - 1]!.id)}>Previous</Button><span>{index + 1} of {shown.length}</span><Button disabled={index === shown.length - 1} onClick={() => move(shown[index + 1]!.id)}>Next</Button></div>}
         </nav>
+        {picker(selected,true)}
         <QuestionWork key={JSON.stringify([selected.id, selected.prompt, selected.stages, selected.type, selected.topics, selected.retired])} id={selected.id} focusTitle onChanged={() => void questions.reload()}
           actions={selected.origin === "private" && <div className="row"><Button small onClick={() => { setChosenType(selected.type); setTypeError(""); changeDialog("type"); }}>{selected.type === "unclassified" ? "Choose type" : "Edit type"}</Button><Button small onClick={() => changeDialog("edit")}>Edit question</Button><ConfirmButton ask="This deletes the question with its answer, design steps, diagrams and practice history, and takes it out of every company and job, with their notes and practiced marks for it." onConfirm={() => act("delete", async () => { await api("DELETE", `/api/questions/${encodeURIComponent(selected.id)}`); await questions.reload(); go("/questions"); })}>Delete</ConfirmButton></div>}>
           <QuestionCompanies key={selected.id} question={selected} reload={() => questions.reload()} />

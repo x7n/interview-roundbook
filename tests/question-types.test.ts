@@ -76,3 +76,59 @@ test("a backup restores a reclassified question with both drawings and its earli
   assert.deepEqual(await target.api("GET", `${base}/diagram`), SCENE);
   assert.deepEqual(await target.api("GET", `${base}/flow-diagram`), flow);
 });
+
+test("behavioral categories migrate without guesses, preserve work and survive restore", async (t) => {
+  const app = await startApp(t);
+  const {api} = app;
+  const input = {prompt:"Mentor a peer",stages:["screen"],type:"behavioral"};
+  const q = await api("POST","/api/questions",input);
+  const c = await api("POST","/api/companies",{name:"Northwind"});
+  const path = "/api/questions/"+q.id;
+  const link = "/api/companies/"+c.id+"/questions/"+q.id;
+  await api("PUT",link);
+  await api("PUT",link+"/practiced",{practiced:true});
+  await api("PUT",path+"/answer",{body:"My draft"});
+  const before = await api("GET",path);
+  app.workspace.db.exec("DROP TABLE behavioral_categories");
+  openDatabase(app.workspace.db);
+  assert.deepEqual(await api("GET",path),before);
+  assert.equal(before.category,undefined);
+  const category = "Leadership & Ownership";
+  await api("PUT",path+"/category",{category});
+  await assert.rejects(api("PUT",path,{...input,prompt:"Invalid",category:"Guess"}),{status:400});
+  assert.deepEqual(await api("GET",path),{...before,category});
+  await api("PUT",path+"/type",{type:"coding"});
+  await assert.rejects(api("PUT",path+"/category",{category}),{status:400});
+  assert.equal((await api("GET",path)).category,undefined);
+  await api("PUT",path+"/type",{type:"behavioral"});
+  const bytes = await (await app.raw("GET","/api/backup")).arrayBuffer();
+  const copy=await startApp(t);
+  assert.equal((await copy.raw("POST","/api/restore",{body:new Uint8Array(bytes)})).status,200);
+  assert.deepEqual(await copy.api("GET",path),{...before,category});
+  assert.equal((await copy.api("GET","/api/companies/"+c.id)).questions[0].category,category);
+  await api("PUT",path+"/category",{category:null});
+  assert.deepEqual(await api("GET",path),before);
+  const catalog = listQuestions(app.workspace.db).find(row=>row.type==="behavioral" && row.origin==="catalog")!;
+  await api("PUT","/api/questions/"+catalog.id+"/category",{category});
+  assert.equal(questionDetail(app.workspace.db,catalog.id).category,category);
+});
+
+test("category validation rolls back creates and catalog refresh preserves local assignments", async (t) => {
+  const { api, workspace } = await startApp(t);
+  const db = workspace.db;
+  const original = listQuestions(db);
+  const input = { prompt: "Tell me about a challenge", stages: ["behavioral"], type: "behavioral" };
+  for (const category of ["Other", ["Failure & Growth"], "Uncategorized"]) {
+    await assert.rejects(api("POST", "/api/questions", { ...input, category }), { status: 400 });
+  }
+  assert.deepEqual(listQuestions(db), original);
+  const question = original.find(q => q.origin === "catalog" && q.type === "behavioral")!;
+  const category = "Collaboration & Influence";
+  await api("PUT", "/api/questions/" + question.id + "/category", { category });
+  const catalog = readBundledCatalog();
+  syncCatalog(db, parseCatalog({ ...catalog, version: catalog.version + 1 }));
+  assert.equal(questionDetail(db, question.id).category, category);
+  const own = await api("POST", "/api/questions", { ...input, category });
+  await api("DELETE", "/api/questions/" + own.id);
+  assert.equal(db.prepare("SELECT category FROM behavioral_categories WHERE question_id=?").get(own.id), undefined);
+});

@@ -3,7 +3,7 @@ import { ROLE_FAMILIES } from "../../shared/roles.ts";
 import { CompanyTracker } from "./CompanyTracker.tsx";
 import { AddParallel, Pathway, Preview, RoleCheck, sequence } from "./CompanyPrep.tsx";
 import { useMemo, useLayoutEffect, useRef, useState } from "react";
-import { QUESTION_TYPES, STAGES, type CompanyDetail, type CompanyProcess, type CompanyRole, type CompanySummary, type QuestionSummary, type RoundQuestion, type Stage } from "../../shared/types.ts";
+import { BEHAVIORAL_CATEGORIES, QUESTION_TYPES, STAGES, type CompanyDetail, type CompanyProcess, type CompanyRole, type CompanySummary, type QuestionSummary, type RoundQuestion, type Stage } from "../../shared/types.ts";
 import { api, useApi, useAutosave } from "./api.ts";
 import { EditQuestion, REMOVE_LINK } from "./Bank.tsx";
 import { companyName, nameKey, type Picked } from "./CompanyPicker.tsx";
@@ -111,6 +111,7 @@ export function CompanyPage({ id, go, researchOnOpen = false, practiceId }: { id
   const [scope,setScope] = useState("");
   const [query,setQuery] = useState("");
   const [stageFilter,setStageFilter] = useState("");
+  const [questionType,setQuestionType] = useState("");
   const [category,setCategory] = useState("");
   const [adding,setAdding] = useState(false);
   const [editing,setEditing] = useState(false);
@@ -156,6 +157,12 @@ export function CompanyPage({ id, go, researchOnOpen = false, practiceId }: { id
     sequence(p).find(g=>g.some(r=>!r.prep?.done))?.filter(r=>!r.prep?.done).flatMap(r=>r.questions.map(q=>q.id)) ?? []));
   const next = gaps.find(q=>priority.has(q.id)) ?? gaps[0] ?? pool.slice().sort((a,b)=>String(a.practicedAt).localeCompare(String(b.practicedAt)))[0];
   const current = c.questions.find(q=>q.id===practiceId);
+  const filtered = pool.filter(q =>
+    (!stageFilter || q.stages.includes(stageFilter as Stage)) &&
+    (!questionType || q.type === questionType) &&
+    (!category || (q.category ?? "Uncategorized") === category) &&
+    q.prompt.toLowerCase().includes(query.trim().toLowerCase())
+  );
   const done = pool.length-gaps.length;
   const jump = (element:HTMLDetailsElement|null) => {
     if (element) { element.open=true; element.scrollIntoView({block:"start"}); }
@@ -206,7 +213,7 @@ export function CompanyPage({ id, go, researchOnOpen = false, practiceId }: { id
         </div>
         <div className="stack">
           <b className="eyebrow">{next ? gaps.length ? "Practice next" : "Review again" : "Get started"}</b>
-          {next && <><h3>{next.prompt}</h3><p>{QUESTION_TYPES[next.type ?? "unclassified"]} · {next.stages.map(s=>STAGES[s]).join(" · ")}</p></>}
+          {next && <><h3>{next.prompt}</h3><p>{QUESTION_TYPES[next.type ?? "unclassified"]}{next.type === "behavioral" && " · " + (next.category ?? "Uncategorized")} · {next.stages.map(s=>STAGES[s]).join(" · ")}</p></>}
           <div className="row">{next && <Button tone="primary" onClick={e=>practice(next,e.currentTarget)}>Practice question →</Button>}
             <Button onClick={()=>jump(questions.current)}>Browse questions</Button></div>
         </div>
@@ -249,16 +256,17 @@ export function CompanyPage({ id, go, researchOnOpen = false, practiceId }: { id
           <div className="row">
             <Field label="Find questions" className="grow">{fid=><input id={fid} type="search" value={query} onChange={e=>setQuery(e.target.value)}/>}</Field>
             <Select label="Stage filter" value={stageFilter} options={[["","All stages"],...Object.entries(STAGES)]} onChange={setStageFilter}/>
-            <Select label="Category" value={category} options={[["","All categories"],...Object.entries(QUESTION_TYPES)]} onChange={setCategory}/>
+            <Select label="Question type" value={questionType} options={[["","All types"],...Object.entries(QUESTION_TYPES)]} onChange={value=>{setQuestionType(value);setCategory("");}}/>
+            {questionType==="behavioral" && <Select label="Behavioral category" value={category} options={[["","All categories"],...BEHAVIORAL_CATEGORIES,"Uncategorized"]} onChange={setCategory}/>}
             <Button tone="primary" onClick={()=>setAdding(true)}>＋ Add question</Button>
           </div>
-          {pool.filter(q=>(!stageFilter || q.stages.includes(stageFilter as Stage)) && (!category || q.type===category) && q.prompt.toLowerCase().includes(query.trim().toLowerCase())).map(q=>
+          {filtered.map(q=>
             <div className="entry row between" key={q.id}>
-              <div className="grow"><small>{QUESTION_TYPES[q.type ?? "unclassified"]} · {groups.filter(p=>questionIds(p).includes(q.id)).flatMap(p=>c.roles.filter(r=>r.processId===p.id).map(r=>r.name)).join(" · ") || "Any role · Not in a round yet"}</small>
+              <div className="grow"><small>{QUESTION_TYPES[q.type ?? "unclassified"]}{q.type==="behavioral" && " · "+(q.category ?? "Uncategorized")} · {groups.filter(p=>questionIds(p).includes(q.id)).flatMap(p=>c.roles.filter(r=>r.processId===p.id).map(r=>r.name)).join(" · ") || "Any role · Not in a round yet"}</small>
                 <h3>{q.prompt}</h3><small>{q.practicedAt ? "✓ Practiced "+new Date(q.practicedAt).toLocaleDateString() : "Not practiced"}</small></div>
               <Button onClick={e=>practice(q,e.currentTarget)}>Practice</Button>
             </div>)}
-          {!pool.length && <p>No questions for this scope yet.</p>}
+          {!filtered.length && <p>{pool.length ? "No questions match these filters." : "No questions for this scope yet."}</p>}
           {adding && <Dialog title="Add a question" onClose={()=>setAdding(false)}>
             <QuestionForm role={roleScope?.name} onSaved={async q=>{
               company.set(await api("PUT",`${path}/questions/${encodeURIComponent(q.id)}`));setAdding(false);

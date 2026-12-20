@@ -46,7 +46,7 @@ for (const width of [390, 1280])
     await page.getByLabel("Add a role").fill("Draft");
     await button("Browse questions").click();
     await page.getByLabel("Find questions").fill("Example");
-    await page.getByLabel("Category", { exact: true }).selectOption("behavioral");
+    await page.getByLabel("Question type", { exact: true }).selectOption("behavioral");
     const target = button("Practice").nth(8);
     await target.evaluate((el) => el.scrollIntoView({ block: "center" }));
     const top = () => target.evaluate((el) => el.getBoundingClientRect().top);
