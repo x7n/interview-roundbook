@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { blankLine, groupEnd, insertAfter, isEmpty, parseLines, removeLines, replaceLine, textOf, type Line } from "../../shared/lines.ts";
+import { blankLine, groupEnd, insertAfter, isEmpty, moveGroup, parseLines, removeLines, replaceLine, textOf, type Line } from "../../shared/lines.ts";
 import { readJob, writeJob } from "../../shared/resumeJobs.ts";
 import { ResumeJobFields } from "./ResumeJobFields.tsx";
 import { Button, ConfirmButton } from "./ui.tsx";
@@ -56,6 +56,11 @@ export function ResumeLines({ value, onChange, readOnly = false }: { value: stri
   };
   const removeGroup = (from: number) => commit(removeLines(lines, from, groupEnd(lines, from) - from + 1), before(from));
   const nothingUnder = (index: number) => lines.slice(index, groupEnd(lines, index) + 1).every((line) => line.kind === "blank" || isEmpty(line));
+  const move = (index: number, direction: -1 | 1) => { setOpenJob(null); commit(moveGroup(lines, index, direction)); };
+  const moveButtons = (index: number, label: string) => <div className="row">
+    <Button small disabled={moveGroup(lines, index, -1) === lines} aria-label={`Move ${label} up`} onClick={() => move(index, -1)}>Move up</Button>
+    <Button small disabled={moveGroup(lines, index, 1) === lines} aria-label={`Move ${label} down`} onClick={() => move(index, 1)}>Move down</Button>
+  </div>;
 
   const keys = (index: number, line: Line) => (event: KeyboardEvent<HTMLTextAreaElement | HTMLInputElement>) => {
     if (event.nativeEvent.isComposing) return;
@@ -93,6 +98,7 @@ export function ResumeLines({ value, onChange, readOnly = false }: { value: stri
           <span>{line.text || "New job"}</span><span>{line.aside} · {count} {count === 1 ? "bullet" : "bullets"}</span>
         </button>
         {openJob === index && <fieldset className="resume-job-locked" disabled={readOnly}><ResumeJobFields job={fields} onChange={(next) => commit(writeJob(lines, index, next))} /></fieldset>}
+        {!readOnly && moveButtons(index, line.text || "this job")}
         {!readOnly && <ConfirmButton ask={`Remove ${line.text || "this job"} and its bullets?`} onConfirm={() => removeGroup(index)}>Remove job</ConfirmButton>}
         {!readOnly && (endsAt.get(jobEnd) ?? []).filter((header) => lines[header]?.kind === "section").map((header) => <Button key={header} small tone="quiet" onClick={() => addJob(header)} aria-label={`Add job to ${lines[header]!.text || "this section"}`}>+ Add job</Button>)}
       </div>;
@@ -113,6 +119,7 @@ export function ResumeLines({ value, onChange, readOnly = false }: { value: stri
     return (
       <div key={index} className={line.kind === "blank" ? undefined : `line-row line-${line.kind}`}>
         <fieldset className="resume-job-locked" disabled={readOnly}>{lineBox(line, index, section, job, edit, keys(index, line))}</fieldset>
+        {!readOnly && line.kind === "section" && moveButtons(index, line.text || "this section")}
         {!readOnly && (line.kind === "section" || line.kind === "entry") && (
           <ConfirmButton ask={line.kind === "entry" ? `Remove ${line.text || "this entry"} and its lines?` : `Remove ${line.text || "this section"} and everything under it?`} onConfirm={() => removeGroup(index)}>Remove {line.kind === "entry" ? "entry" : "section"}</ConfirmButton>
         )}
