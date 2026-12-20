@@ -259,3 +259,40 @@ test("a double-quoted front-matter value decodes the escapes YAML defines and ke
   const { text } = markdownToResume('---\nname: "Zo\\u00eb \\"Z\\" C:\\dir"\nemail: sam@example.com\n---\n## Skills\nGo');
   assert.equal(text.split("\n")[0], '# Zoë "Z" C:\\dir');
 });
+
+test("headline-first Markdown imports sections and dated employer roles without dropping unmatched text", () => {
+  // Intent: the reported headline-first résumé must load as structured fields at import.
+  const source = `# Jordan Reed
+## Engineering Lead
+> jordan@example.com
+> +1 555 0100
+
+### Summary
+Builds reliable systems.
+
+### Experience
+#### Harbor Labs
+**_Platform initiative_**
+**_Engineering Lead_**
+__2022.1 - Present__
+Led delivery.
+
+**_Engineer_**
+__2019.1 - 2021.12__
+Shipped tools.
+
+### Technical Skills
+- Languages: Go, TypeScript
+
+### Community
+Organized workshops.`;
+  const result = markdownToResume(source).text;
+  const blocks = parseResume(result);
+  assert.deepEqual(blocks.filter((block) => block.kind === "section").map((block) => block.text), ["Summary", "Experience", "Technical Skills", "Community"]);
+  assert.deepEqual(blocks.filter((block) => block.kind === "entry"), [
+    { kind: "entry", text: "Engineering Lead, Harbor Labs", aside: "2022.1–Present" },
+    { kind: "entry", text: "Engineer, Harbor Labs", aside: "2019.1–2021.12" },
+  ]);
+  assert.match(result, /^# Jordan Reed\nEngineering Lead\njordan@example.com\n\+1 555 0100/m);
+  for (const content of ["Platform initiative", "Led delivery.", "Shipped tools.", "Organized workshops."]) assert.ok(result.includes(content));
+});

@@ -159,7 +159,8 @@ the PDF you sent.
 
 - Front matter (`name`, `email`, `phone`, `location`, `website`, `title`) fills the top of the résumé.
 - `#` is the name, `##` or an underlined heading is a section, `###` is a job or project with `| dates`, and deeper
-  headings become bold lines.
+  headings become bold lines. A document with one `##` headline and several familiar `###` sections is also recognized;
+  under Experience, an employer heading followed by an emphasized role and date range can become a dated job.
 - Bullets (`-`, `*`, `+`), numbered lists and wrapped lines become bullets. Tables become `label: value` bullets.
 - Links show their address in brackets, `__bold__` and `**bold**` stay bold, and italics, backticks, rules and
   comments are dropped.
