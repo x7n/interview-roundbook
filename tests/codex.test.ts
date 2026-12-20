@@ -80,3 +80,18 @@ test("the choice is kept with the workspace, and disconnecting does not log Code
   assert.deepEqual(await app.api<AgentStatus>("DELETE", "/api/agent"), { signIn: "logged-in", added: false });
   assert.deepEqual(codex.ran().filter((run) => run.args.includes("logout")), []);
 });
+
+test("private previews use stdin without shell, web search, API keys or CLI diagnostics", async (t) => {
+  const codex = fakeCodex(t, { OPENAI_API_KEY: "synthetic" });
+  assert.equal(await codex.agent.preview("private draft", false), "private draft");
+  const run = codex.ran().at(-1)!;
+  assert.equal(run.args.includes("private draft"), false);
+  assert.ok(run.args.includes('web_search="disabled"'));
+  assert.ok(run.args.includes("features.shell_tool=false"));
+  assert.equal(run.env.OPENAI_API_KEY, undefined);
+  assert.equal(existsSync(run.cwd), false);
+  assert.equal(await codex.agent.preview("public company", true), "public company");
+  assert.ok(codex.ran().at(-1)!.args.includes("--search"));
+  codex.set({ exec: 1 });
+  await assert.rejects(codex.agent.preview("private draft", false), { status: 502 });
+});

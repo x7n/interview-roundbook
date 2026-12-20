@@ -1,3 +1,4 @@
+import { availableNames, canonical } from "./companySuggestions.ts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { boardFromUrl } from "../../shared/boards.ts";
 import { ROLE_FAMILIES } from "../../shared/roles.ts";
@@ -198,6 +199,13 @@ function SearchCompanies({ entries, sources, reloadSources, suggestions, reload,
   const [sourceId, setSourceId] = useState("");
   const [url, setUrl] = useState("");
   const [removed, setRemoved] = useState<SearchCompany | null>(null);
+  const excluded = new Set(entries.map((entry) => canonical(entry.name)));
+  const options = [...suggestions, ...availableNames(suggestions)].filter((suggestion) => {
+    const key = canonical(suggestion);
+    if (excluded.has(key)) return false;
+    excluded.add(key);
+    return true;
+  });
   const { busy, act } = useAction();
   const put = (next: SearchCompany[]) => act("list", async () => { await api("PUT", "/api/search/companies", { companies: next }); await reload(); });
   const connect = (entry: SearchCompany) => act("connect", async () => {
@@ -210,7 +218,7 @@ function SearchCompanies({ entries, sources, reloadSources, suggestions, reload,
   });
   return <Dialog title="My company list" onClose={onClose} wide><p>Removing a company here does not delete saved companies, goals or applications.</p>
     <form className="stack" onSubmit={(event) => { event.preventDefault(); const source = sources.find((s) => s.id === sourceId); void put([...entries, { id: crypto.randomUUID(), name: name.trim(), sourceId: sourceId || null, careersUrl: url || source?.home || "" }]); setName(""); setSourceId(""); setUrl(""); }}>
-      <Field label="Company name">{(id) => <><input id={id} list="suggested-search-companies" required value={name} onChange={(event) => setName(event.target.value)} /><datalist id="suggested-search-companies">{[...new Set(suggestions)].filter((suggestion) => !entries.some((entry) => entry.name.toLowerCase() === suggestion.toLowerCase())).map((suggestion) => <option key={suggestion} value={suggestion} />)}</datalist></>}</Field>
+      <Field label="Company name">{(id) => <><input id={id} list="suggested-search-companies" required value={name} onChange={(event) => setName(event.target.value)} /><datalist id="suggested-search-companies">{options.map((suggestion) => <option key={suggestion} value={suggestion} />)}</datalist></>}</Field>
       <Select label="Connected employer board" value={sourceId} onChange={setSourceId} options={[["", "Manual only"], ...sources.map((s): [string, string] => [s.id, s.name])]} />
       <Field label="Official careers address (optional)">{(id) => <input id={id} type="url" value={url} onChange={(event) => setUrl(event.target.value)} />}</Field>
       <div><Button type="submit" disabled={!!busy || !name.trim()}>Add to list</Button></div>

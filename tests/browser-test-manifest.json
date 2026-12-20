@@ -13,6 +13,7 @@
     "company-autocomplete.test.ts",
     "company-identity.test.ts",
     "company-research.test.ts",
+    "company-v5.test.ts",
     "company.test.ts",
     "design.test.ts",
     "discovery.test.ts",

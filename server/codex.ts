@@ -15,7 +15,7 @@ const usualFolders = (): string[] => ["/opt/homebrew/bin", "/usr/local/bin", joi
 
 /**
  * Codex through its own command line. Roundbook never opens Codex's files: the CLI reads its own sign-in,
- * and nothing it prints is kept, shown or logged, because it can include part of a key.
+ * and only the final response to an explicit preview is displayed. CLI diagnostics remain private.
  */
 export class CodexCli implements AgentProvider {
   readonly id = "codex";
@@ -39,15 +39,15 @@ export class CodexCli implements AgentProvider {
   }
 
   /** Runs in an empty folder, so no project's files or instructions reach Codex. */
-  async #run(command: string, args: string[], timeout: number, signal?: AbortSignal): Promise<{ ok: boolean; output: string }> {
+  async #run(command: string, args: string[], timeout: number, signal?: AbortSignal, prompt?: string): Promise<{ ok: boolean; output: string }> {
     const cwd = mkdtempSync(join(tmpdir(), "roundbook-codex-"));
     try {
       return await new Promise((resolve) => {
         // The npm install of Codex starts with `env node`, which needs the same folders on PATH.
         const env = { ...this.#env, PATH: this.#folders.join(delimiter) };
-        const child = execFile(command, args, { cwd, env, timeout, killSignal: "SIGKILL", signal }, (error, stdout, stderr) => resolve({ ok: !error, output: stdout + stderr }));
+        const child = execFile(command, args, { cwd, env, timeout, killSignal: "SIGKILL", signal }, (error, stdout, stderr) => resolve({ ok: !error, output: prompt ? stdout : stdout + stderr }));
         // `codex exec` waits for more input while this stays open.
-        child.stdin?.end();
+        child.stdin?.on("error", () => {}).end(prompt);
       });
     } finally {
       rmSync(cwd, { recursive: true, force: true });
@@ -67,6 +67,18 @@ export class CodexCli implements AgentProvider {
     const command = this.#find();
     if (!command) throw new AppError(409, "Install the Codex CLI, then check again.");
     return startCodexLogin(command, { ...this.#env, PATH: this.#folders.join(delimiter) }, deadlineMs);
+  }
+
+  async preview(prompt: string, research: boolean): Promise<string> {
+    const command = this.#find();
+    if (!command || await this.detect() !== "logged-in") throw new AppError(409, "Connect Codex in Workspace first.");
+    const result = await this.#run(command, [
+      ...(research ? ["--search"] : []), "exec", "--skip-git-repo-check", "--ephemeral",
+      "--ignore-user-config", "--sandbox", "read-only", "-c", "features.shell_tool=false",
+      ...(research ? [] : ["-c", 'web_search="disabled"']), "-",
+    ], 180_000, undefined, prompt);
+    if (!result.ok || !result.output.trim()) throw new AppError(502, "Codex could not produce a preview. Check the connection and retry.");
+    return result.output.trim();
   }
 
   async test(signal?: AbortSignal): Promise<void> {

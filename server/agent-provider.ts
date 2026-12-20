@@ -12,5 +12,6 @@ export interface AgentProvider {
   readonly id: AgentProviderId;
   detect(signal?: AbortSignal): Promise<AgentSignIn>;
   startSignIn(): AgentSignInSession;
+  preview?(prompt: string, research: boolean): Promise<string>;
   test(signal?: AbortSignal): Promise<void>;
 }

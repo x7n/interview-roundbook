@@ -338,6 +338,25 @@ const PROMPTS: [kind: string, name: string, body: string][] = [
 
 /** Applies connection settings, creates the tables in a new file and upgrades an older one. */
 export function openDatabase(db: DatabaseSync): void {
+  openCore(db);
+  // Additive side tables keep older clients able to open the same workspace.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS stage_prep (
+      id TEXT PRIMARY KEY REFERENCES process_rounds(id) ON DELETE CASCADE,
+      parallel TEXT NOT NULL, done INTEGER NOT NULL, minutes INTEGER NOT NULL, notes TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS role_checks (
+      id TEXT PRIMARY KEY REFERENCES company_roles(id) ON DELETE CASCADE,
+      excerpt TEXT NOT NULL, feedback TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS application_changes (
+      id INTEGER PRIMARY KEY, position_id TEXT NOT NULL REFERENCES positions(id) ON DELETE CASCADE,
+      at TEXT NOT NULL, kind TEXT NOT NULL, detail TEXT NOT NULL, due TEXT NOT NULL
+    ) STRICT;
+  `);
+}
+
+function openCore(db: DatabaseSync): void {
   db.exec("PRAGMA foreign_keys = ON; PRAGMA trusted_schema = OFF;");
   const { user_version: version } = get<{ user_version: number }>(db, "PRAGMA user_version")!;
   if (version > SCHEMA_VERSION) {

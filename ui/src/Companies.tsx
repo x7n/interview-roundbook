@@ -1,7 +1,11 @@
-import { useMemo, useRef, useState } from "react";
-import { STAGES, type CompanyDetail, type CompanyProcess, type CompanyRole, type CompanySummary, type QuestionSummary, type RoundQuestion, type Stage } from "../../shared/types.ts";
+import "./company-v5.css";
+import { ROLE_FAMILIES } from "../../shared/roles.ts";
+import { CompanyTracker } from "./CompanyTracker.tsx";
+import { AddParallel, Pathway, Preview, RoleCheck, sequence } from "./CompanyPrep.tsx";
+import { useMemo, useLayoutEffect, useRef, useState } from "react";
+import { QUESTION_TYPES, STAGES, type CompanyDetail, type CompanyProcess, type CompanyRole, type CompanySummary, type QuestionSummary, type RoundQuestion, type Stage } from "../../shared/types.ts";
 import { api, useApi, useAutosave } from "./api.ts";
-import { REMOVE_LINK } from "./Bank.tsx";
+import { EditQuestion, REMOVE_LINK } from "./Bank.tsx";
 import { companyName, nameKey, type Picked } from "./CompanyPicker.tsx";
 import { CompanyCombobox } from "./CompanyCombobox.tsx";
 import { QuestionForm } from "./QuestionForm.tsx";
@@ -41,7 +45,7 @@ export function Companies({ go }: { go: (path: string) => void }) {
       if (matches[0]) return open(matches[0].id);
       try {
         const created = await api<CompanyDetail>("POST", "/api/companies", { name: typed });
-        go(`/companies/${created.id}/setup`);
+        go(`/companies/${created.id}`);
       } catch (error) {
         if ((error as { status?: number }).status !== 409) throw error;
         const fresh = await api<CompanySummary[]>("GET", "/api/companies");
@@ -93,33 +97,49 @@ export function Companies({ go }: { go: (path: string) => void }) {
   );
 }
 
-export function CompanyPage({ id, go, researchOnOpen = false, setup = false }: { id: string; go: (path: string) => void; researchOnOpen?: boolean; setup?: boolean }) {
+export function CompanyPage({ id, go, researchOnOpen = false, practiceId }: { id: string; go: (path: string) => void; researchOnOpen?: boolean; practiceId?: string }) {
   const company = useApi<CompanyDetail>(`/api/companies/${id}`);
   const { busy, act } = useAction();
   const notify = useNotify();
   const [open, setOpen] = useState<string | null>(null);
   const [role, setRole] = useState("");
   const [rename, setRename] = useState<string | null>(null);
-  const [waiting, setWaiting] = useState<string | null>(null);
+
   const [research, setResearch] = useState(researchOnOpen);
   const [researchRevision, setResearchRevision] = useState(0);
   const [draftRevision, setDraftRevision] = useState(0);
-  const steps = ["Culture and core values", "Interview process", "Remaining setup"];
-  const [progress, setProgress] = useState(() => {
-    const [, , , , current, reached] = window.location.hash.split("/");
-    const step = Number(current);
-    const furthest = Number(reached);
-    return setup && Number.isInteger(step) && Number.isInteger(furthest) && step >= 0 && step <= furthest && furthest < steps.length
-      ? { step, furthest } : { step: 0, furthest: 0 };
-  });
-  const { step, furthest } = progress;
-  const stepHeading = useRef<HTMLHeadingElement>(null);
-  const navigateStep = (next: number) => {
-    const reached = Math.max(furthest, next);
-    setProgress({ step: next, furthest: reached });
-    window.history.replaceState(null, "", `#/companies/${encodeURIComponent(id)}/setup/${next}/${reached}`);
-    requestAnimationFrame(() => stepHeading.current?.focus());
+  const [scope,setScope] = useState("");
+  const [query,setQuery] = useState("");
+  const [stageFilter,setStageFilter] = useState("");
+  const [category,setCategory] = useState("");
+  const [adding,setAdding] = useState(false);
+  const [editing,setEditing] = useState(false);
+  const [revision,setRevision] = useState(0);
+  const questions = useRef<HTMLDetailsElement>(null);
+  const processes = useRef<HTMLDetailsElement>(null);
+  const anchor = useRef<{ button: HTMLButtonElement; top: number; y: number; round?: string } | null>(null);
+  const practice = (q: RoundQuestion, button: HTMLButtonElement, round?: string) => {
+    anchor.current = { button, top: button.getBoundingClientRect().top, y: window.scrollY, round };
+    go(`/companies/${id}/practice/${encodeURIComponent(q.id)}`);
   };
+  const leave = () => {
+    if (anchor.current) history.back();
+    else go(`/companies/${id}`);
+  };
+  useLayoutEffect(() => {
+    if (practiceId) { window.scrollTo(0,0); return; }
+    const saved = anchor.current;
+    if (!saved) return;
+    const restore = () => {
+      const {button,top,y} = saved;
+      if (!button.isConnected) { window.scrollTo(0,y); return; }
+      button.focus({preventScroll:true});
+      window.scrollBy(0,button.getBoundingClientRect().top-top);
+    };
+    restore();
+    const frame = requestAnimationFrame(restore);
+    return () => cancelAnimationFrame(frame);
+  },[practiceId]);
   const c = company.data;
   if (company.error) return <><p><a href="#/companies">← Companies</a></p><Failed message={company.error} /></>;
   if (!c) return null;
@@ -127,8 +147,27 @@ export function CompanyPage({ id, go, researchOnOpen = false, setup = false }: {
   const path = `/api/companies/${c.id}`;
   const groups = c.processes.filter((p) => p.roleIds.length > 0);
   const opened = groups.length === 1 ? groups[0]!.id : open;
-  return (
-    <section className="page">
+  const roleScope = c.roles.find(r=>r.id===scope);
+  const questionIds = (process:CompanyProcess) => process.rounds.flatMap(r=>r.questions.map(q=>q.id));
+  const relevant = new Set([...c.notInRound.map(q=>q.id), ...groups.filter(p=>!roleScope || p.id===roleScope.processId).flatMap(questionIds)]);
+  const pool = c.questions.filter(q=>!roleScope || relevant.has(q.id));
+  const gaps = pool.filter(q=>!q.practicedAt);
+  const priority = new Set(groups.filter(p=>!roleScope || p.id===roleScope.processId).flatMap(p=>
+    sequence(p).find(g=>g.some(r=>!r.prep?.done))?.filter(r=>!r.prep?.done).flatMap(r=>r.questions.map(q=>q.id)) ?? []));
+  const next = gaps.find(q=>priority.has(q.id)) ?? gaps[0] ?? pool.slice().sort((a,b)=>String(a.practicedAt).localeCompare(String(b.practicedAt)))[0];
+  const current = c.questions.find(q=>q.id===practiceId);
+  const done = pool.length-gaps.length;
+  const jump = (element:HTMLDetailsElement|null) => {
+    if (element) { element.open=true; element.scrollIntoView({block:"start"}); }
+  };
+  return <>
+    {practiceId && <section className="page company-practice">
+      <div className="row between"><Button onClick={leave}>← Back to {c.name}</Button>
+        {current?.origin==="private" && <Button onClick={()=>setEditing(true)}>Edit question</Button>}</div>
+      {current ? <CompanyQuestion key={current.id+revision} company={c} question={current} roundId={anchor.current?.round} change={change} refresh={company.reload} busy={!!busy} leave={leave}/> : <p>This question is no longer linked.</p>}
+      {editing && current && <EditQuestion id={current.id} onClose={()=>setEditing(false)} onSaved={async()=>{setEditing(false); await company.reload(); setRevision(n=>n+1);}}/>}
+    </section>}
+    <section className="page company-v5" hidden={!!practiceId}>
       <p><a href="#/companies">← Companies</a></p>
       <header className="page-head">
         <div>
@@ -136,7 +175,7 @@ export function CompanyPage({ id, go, researchOnOpen = false, setup = false }: {
           <p>{count(c.positions.length, "job")} · {count(c.questions.length, "question")}</p>
         </div>
         <div className="row">
-          <Button onClick={() => setResearch(true)}>Research company</Button>
+          <Button onClick={()=>jump(processes.current)}>Roles of interest · {c.roles.length}</Button>
           <a className="btn" href={`#/openings/target?company=${encodeURIComponent(c.name)}`}>Search positions</a>
           {rename === null ? <Button small onClick={() => setRename(c.name)}>Rename</Button> : (
             <form className="row" onSubmit={(event) => { event.preventDefault(); void change("rename", async () => { const next = await api<CompanyDetail>("PATCH", path, { name: rename }); setRename(null); return next; }); }}>
@@ -153,17 +192,37 @@ export function CompanyPage({ id, go, researchOnOpen = false, setup = false }: {
         </div>
       </header>
 
-      {setup && <nav className="setup-progress" aria-label="Company setup progress"><ol>{steps.map((label, index) => <li key={label}><button type="button" disabled={index > furthest} aria-current={index === step ? "step" : undefined} onClick={() => navigateStep(index)}>{index + 1}. {label} <span>{index === step ? "Current" : index <= furthest ? "Done" : "Upcoming"}</span></button></li>)}</ol></nav>}
-      {setup && <h2 ref={stepHeading} tabIndex={-1} className="setup-heading">Step {step + 1}: {steps[step]}</h2>}
-      <div className="stack-lg" hidden={setup && step !== 0}>
-        <Culture key={c.id} company={c} onSaved={company.set} />
-        <SavedCompanyResearch key={`${c.id}-${researchRevision}`} companyId={c.id} />
-      </div>
+      <section className="readiness">
+        <div className="stack">
+          <div className="row between"><b className="eyebrow">Practice readiness</b>
+            <Select label="Scope" hideLabel value={roleScope?.id ?? ""} onChange={setScope} options={[["","All interests"],...c.roles.map(r=>[r.id,r.name] as [string,string])]}/>
+          </div>
+          <h2>{pool.length ? `${done} of ${pool.length} questions practiced` : "No questions yet"}</h2>
+          {!!pool.length && <progress aria-label="Distinct questions practiced" value={done} max={pool.length} />}
+          <p>{pool.length ? Math.round(done/pool.length*100)+"% coverage · " : ""}{roleScope?.name ?? "All interests"} + Any role. Each question counts once.</p>
+          {gaps.length ? <p><b>Still to practice</b>　{Object.entries(QUESTION_TYPES).map(([type,label])=>{
+            const n=gaps.filter(q=>q.type===type).length;return n ? n+" "+label : "";
+          }).filter(Boolean).join(" · ")}</p> : <p>{pool.length?"Full coverage. Revisit your earliest practice.":"Add questions to start tracking practice."}</p>}
+        </div>
+        <div className="stack">
+          <b className="eyebrow">{next ? gaps.length ? "Practice next" : "Review again" : "Get started"}</b>
+          {next && <><h3>{next.prompt}</h3><p>{QUESTION_TYPES[next.type ?? "unclassified"]} · {next.stages.map(s=>STAGES[s]).join(" · ")}</p></>}
+          <div className="row">{next && <Button tone="primary" onClick={e=>practice(next,e.currentTarget)}>Practice question →</Button>}
+            <Button onClick={()=>jump(questions.current)}>Browse questions</Button></div>
+        </div>
+      </section>
+      <details open className="fold"><summary>Culture &amp; core values<small>Company runbook</small></summary>
+        <section className="runbook">
+          <Culture key={c.id} company={c} onSaved={company.set} research={()=>setResearch(true)}/>
+          <SavedCompanyResearch key={`${c.id}-${researchRevision}`} companyId={c.id} />
+        </section>
+      </details>
       <CompanyResearch key={`${c.id}-${draftRevision}`} company={c} open={research} onClose={() => { setResearch(false); if (researchOnOpen) go(`/companies/${c.id}`); }} onDiscard={() => setDraftRevision((n) => n + 1)} onSaved={async () => { setResearchRevision((n) => n + 1); setDraftRevision((n) => n + 1); await company.reload(); }} />
 
-      <div className="stack" hidden={setup && step !== 1}>
-        <h2>Interview process by role</h2>
-        <p className="muted">Each role has its own process. Roles with the same process share one row.</p>
+      <details className="fold" open ref={processes}><summary>Interview processes<small>{c.roles.length} roles · Résumé checks</small></summary>
+        <section className="stack">
+          <h2>Roles of interest</h2>
+          <datalist id="role-options">{ROLE_FAMILIES.map(r=><option key={r} value={r}/>)}</datalist>
         {groups.length === 0 && <Empty title="No roles yet"><p>Add a role to see its usual interview rounds and prepare questions for each.</p></Empty>}
         {groups.map((process) => {
           const roles = process.roleIds.map((rid) => c.roles.find((r) => r.id === rid)!).filter(Boolean);
@@ -175,58 +234,69 @@ export function CompanyPage({ id, go, researchOnOpen = false, setup = false }: {
               else if (!isOpen && opened === process.id && groups.length > 1) setOpen(null);
             }}>
               <summary>{names}{roles.length > 1 && <span className="muted"> · {roles.length} roles share this process</span>}</summary>
-              {opened === process.id && <ProcessView company={c} process={process} roles={roles} change={change} apply={company.set} refresh={company.reload} busy={!!busy} />}
+              <ProcessView practice={practice} company={c} process={process} roles={roles} change={change} apply={company.set} busy={!!busy} />
             </details>
           );
         })}
-        <form className="filters" onSubmit={(event) => { event.preventDefault(); void change("role", async () => { const next = await api<CompanyDetail>("POST", `${path}/roles`, { name: role }); setRole(""); return next; }); }}>
-          <Field label="Add a role" className="grow">{(fid) => <input id={fid} value={role} placeholder="Software engineer" onChange={(event) => setRole(event.target.value)} />}</Field>
+        <form className="filters" onSubmit={(event) => { event.preventDefault(); void change("role", async () => { const next = await api<CompanyDetail>("POST", `${path}/roles`, { name: role }); setRole(""); setOpen(next.roles.at(-1)?.processId ?? null); return next; }); }}>
+          <Field label="Add a role" className="grow">{(fid) => <input id={fid} value={role} list="role-options" placeholder="Software engineer" onChange={(event) => setRole(event.target.value)} />}</Field>
           <Button type="submit" disabled={!!busy || !role.trim()}>Add a role</Button>
         </form>
-      </div>
-
-      <div className="stack-lg" hidden={setup && step !== 2}>
-      {c.notInRound.length > 0 && (
-        <div className="stack">
-          <h2>Not in a round yet</h2>
-          <ul className="plain">
-            {c.notInRound.map((q) => (
-              <li key={q.id} className="stack">
-                <button type="button" className="chip-btn" aria-pressed={waiting === q.id} onClick={() => setWaiting(waiting === q.id ? null : q.id)}>{q.prompt}{q.practicedAt ? " ✓" : ""}</button>
-                {waiting === q.id && <CompanyQuestion company={c} question={q} change={change} refresh={company.reload} busy={!!busy} />}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      <div className="stack">
-        <h2>Jobs</h2>
-        {c.positions.length === 0 ? <p className="muted">No job at {c.name}. Preparing without one is fine.</p> : (
-          <ul className="plain">{c.positions.map((p) => <li key={p.id}><a href={`#/position/${p.id}`}>{p.title}</a> <span className="muted">· {p.status}</span></li>)}</ul>
-        )}
-      </div>
-      </div>
-      {setup && <div className="row setup-navigation">
-        {step > 0 && <Button onClick={() => navigateStep(step - 1)}>Back</Button>}
-        {step < steps.length - 1 ? <Button tone="primary" onClick={() => navigateStep(step + 1)}>Next</Button> : <Button tone="primary" onClick={() => go(`/companies/${c.id}`)}>Finish setup</Button>}
-      </div>}
+        </section>
+      </details>
+      <details ref={questions} className="fold"><summary>Company questions<small>{c.questions.length} mapped</small></summary>
+        <section className="stack">
+          <div className="row">
+            <Field label="Find questions" className="grow">{fid=><input id={fid} type="search" value={query} onChange={e=>setQuery(e.target.value)}/>}</Field>
+            <Select label="Stage filter" value={stageFilter} options={[["","All stages"],...Object.entries(STAGES)]} onChange={setStageFilter}/>
+            <Select label="Category" value={category} options={[["","All categories"],...Object.entries(QUESTION_TYPES)]} onChange={setCategory}/>
+            <Button tone="primary" onClick={()=>setAdding(true)}>＋ Add question</Button>
+          </div>
+          {pool.filter(q=>(!stageFilter || q.stages.includes(stageFilter as Stage)) && (!category || q.type===category) && q.prompt.toLowerCase().includes(query.trim().toLowerCase())).map(q=>
+            <div className="entry row between" key={q.id}>
+              <div className="grow"><small>{QUESTION_TYPES[q.type ?? "unclassified"]} · {groups.filter(p=>questionIds(p).includes(q.id)).flatMap(p=>c.roles.filter(r=>r.processId===p.id).map(r=>r.name)).join(" · ") || "Any role · Not in a round yet"}</small>
+                <h3>{q.prompt}</h3><small>{q.practicedAt ? "✓ Practiced "+new Date(q.practicedAt).toLocaleDateString() : "Not practiced"}</small></div>
+              <Button onClick={e=>practice(q,e.currentTarget)}>Practice</Button>
+            </div>)}
+          {!pool.length && <p>No questions for this scope yet.</p>}
+          {adding && <Dialog title="Add a question" onClose={()=>setAdding(false)}>
+            <QuestionForm role={roleScope?.name} onSaved={async q=>{
+              company.set(await api("PUT",`${path}/questions/${encodeURIComponent(q.id)}`));setAdding(false);
+            }}/>
+          </Dialog>}
+        </section>
+      </details>
+      <CompanyTracker company={c} reload={company.reload}/>
     </section>
-  );
+  </>;
 }
 
-function Culture({ company, onSaved }: { company: CompanyDetail; onSaved: (next: CompanyDetail) => void }) {
+function Culture({ company, onSaved, research }: { research: () => void; company: CompanyDetail; onSaved: (next: CompanyDetail) => void }) {
   const [value, setValue] = useState(company.culture);
-  const { state, change, flush } = useAutosave((culture: string) => api<CompanyDetail>("PATCH", `/api/companies/${company.id}`, { culture }).then(onSaved));
+  const saved = useRef(company.culture);
+  const { state, change, flush } = useAutosave(async (culture: string) => {
+    const next = await api<CompanyDetail>("PATCH", `/api/companies/${company.id}`, { culture, expectedCulture: saved.current });
+    saved.current = next.culture;
+    onSaved(next);
+  });
   return (
-    <div className="culture">
+    <><div className="culture">
       <div className="row between">
-        <h2><label htmlFor="culture">Culture and core values</label></h2>
+        <h2><label htmlFor="culture">Interview runbook</label></h2>
         <Saved state={state} />
       </div>
       <p className="hint">Write what this company values. It shows above your answer on its behavioral questions.</p>
-      <textarea id="culture" rows={5} value={value} placeholder="What the company says it values, and how it shows up in how people work." onBlur={() => void flush()} onChange={(event) => { setValue(event.target.value); change(event.target.value); }} />
+      {state === "failed" && <p role="alert">Save failed. Keep a copy of your text and check whether the runbook changed in another window.</p>}
+      <textarea id="culture" aria-label="Culture and core values" rows={9} value={value} placeholder="What the company says it values, and how it shows up in how people work." onBlur={() => void flush()} onChange={(event) => { setValue(event.target.value); change(event.target.value); }} />
     </div>
+    <aside className="stack"><h2>Research culture</h2>
+      <Preview company={company} kind="culture" apply={text=>{
+        const next = [value,text].filter(Boolean).join("\n\n");
+        setValue(next);change(next);void flush();
+      }}/>
+      <Button onClick={research}>Research company</Button>
+      <p className="hint">Review sources and link questions manually.</p>
+    </aside></>
   );
 }
 
@@ -241,9 +311,9 @@ const ROUND_TEMPLATES: { name: string; stage: Stage }[] = [
   { name: "Onsite loop", stage: "final" },
 ];
 
-function ProcessView({ company, process, roles, change, apply, refresh, busy }: { company: CompanyDetail; process: CompanyProcess; roles: CompanyRole[]; change: Change; apply: (next: CompanyDetail) => void; refresh: () => Promise<void>; busy: boolean }) {
+function ProcessView({ practice, company, process, roles, change, apply, busy }: { practice: (q:RoundQuestion, button:HTMLButtonElement, round?:string)=>void; company: CompanyDetail; process: CompanyProcess; roles: CompanyRole[]; change: Change; apply: (next: CompanyDetail) => void; busy: boolean }) {
   const [roundId, setRoundId] = useState<string | null>(null);
-  const [questionId, setQuestionId] = useState<string | null>(null);
+
   const [dialog, setDialog] = useState<"pick" | "edit-round" | null>(null);
   const [newRound, setNewRound] = useState({ name: "", stage: "coding" as Stage });
   const [templateName, setTemplateName] = useState("");
@@ -252,7 +322,7 @@ function ProcessView({ company, process, roles, change, apply, refresh, busy }: 
   const notify = useNotify();
   const base = `/api/companies/${company.id}`;
   const round = process.rounds.find((r) => r.id === roundId) ?? process.rounds[0];
-  const question = round?.questions.find((q) => q.id === questionId) ?? round?.questions[0];
+
   const template = ROUND_TEMPLATES.find((item) => item.name === templateName);
   const duplicate = template && process.rounds.some((item) => item.name.trim().toLocaleLowerCase() === template.name.toLocaleLowerCase());
   const others = company.roles.filter((r) => r.processId !== process.id);
@@ -313,13 +383,9 @@ function ProcessView({ company, process, roles, change, apply, refresh, busy }: 
       </div>
 
       <div className="stack">
-        <div className="round-line" role="group" aria-label="Interview rounds">
-          {process.rounds.map((r, index) => (
-            <span key={r.id} className="row">
-              <button type="button" aria-pressed={r === round} onClick={() => { setRoundId(r.id); setQuestionId(null); }}>{index + 1}. {r.name}</button>
-            </span>
-          ))}
-        </div>
+        {roles.map(role=><RoleCheck key={role.id} company={company} role={role} apply={apply}/>)}
+        <AddParallel process={process} apply={apply}/>
+        <Pathway process={process} selected={round?.id} select={setRoundId} apply={apply}/>
         {process.rounds.length === 0 && <p className="muted">No rounds yet. Add the first one below.</p>}
         {round && (
           <div className="stack">
@@ -336,8 +402,7 @@ function ProcessView({ company, process, roles, change, apply, refresh, busy }: 
             <ul className="plain" aria-label={`Questions in ${round.name}`}>
               {round.questions.map((q) => (
                 <li key={q.id} className="stack">
-                  <button type="button" className="chip-btn" aria-pressed={q === question} onClick={() => setQuestionId(q.id)}>{q.prompt}{q.practicedAt ? " ✓" : ""}</button>
-                  {q === question && <CompanyQuestion key={`${round.id}/${q.id}`} company={company} question={q} roundId={round.id} change={change} refresh={refresh} busy={busy} />}
+                  <Button onClick={e=>practice(q,e.currentTarget,round.id)}>{q.prompt}{q.practicedAt ? " ✓" : ""} · Practice</Button>
                 </li>
               ))}
             </ul>
@@ -360,7 +425,7 @@ function ProcessView({ company, process, roles, change, apply, refresh, busy }: 
         <Dialog title={`Add a question to ${round.name}`} onClose={() => setDialog(null)}>
           <PickQuestion
             stage={round.stage} role={roles[0]!.name} taken={new Set(round.questions.map((q) => q.id))}
-            onPick={async (qid) => { apply(await api<CompanyDetail>("PUT", `/api/process-rounds/${round.id}/questions/${encodeURIComponent(qid)}`)); setQuestionId(qid); setDialog(null); }}
+            onPick={async (qid) => { apply(await api<CompanyDetail>("PUT", `/api/process-rounds/${round.id}/questions/${encodeURIComponent(qid)}`));  setDialog(null); }}
           />
         </Dialog>
       )}
@@ -371,15 +436,20 @@ function ProcessView({ company, process, roles, change, apply, refresh, busy }: 
   );
 }
 
-function CompanyQuestion({ company, question, roundId, change, refresh, busy }: {
-  company: CompanyDetail; question: RoundQuestion; roundId?: string; change: Change; refresh: () => Promise<void>; busy: boolean;
+function CompanyQuestion({ leave, company, question, roundId, change, refresh, busy }: {
+  leave: () => void; company: CompanyDetail; question: RoundQuestion; roundId?: string; change: Change; refresh: () => Promise<void>; busy: boolean;
 }) {
   const base = `/api/companies/${company.id}/questions/${encodeURIComponent(question.id)}`;
   return (
     <QuestionWork
-      id={question.id} culture={{ company: company.name, text: company.culture }}
-      actions={<Button tone={question.practicedAt ? "plain" : "primary"} disabled={busy} aria-pressed={!!question.practicedAt} onClick={() => change("practiced", () => api("PUT", `${base}/practiced`, { practiced: !question.practicedAt }))}>{question.practicedAt ? "✓ Practiced" : "Mark practiced"}</Button>}
+      focusTitle id={question.id} culture={{ company: company.name, text: company.culture }}
+      actions={<div className="row"><Button tone="primary" disabled={busy} onClick={()=>change("complete",async()=>{
+        if (window.__roundbookPrepareToClose && !await window.__roundbookPrepareToClose()) throw new Error("Save your changes before completing practice.");
+        const next = await api<CompanyDetail>("PUT", `${base}/practiced`, { practiced:true });
+        leave();return next;
+      })}>Complete practice</Button><Button tone={question.practicedAt ? "plain" : "primary"} disabled={busy} aria-pressed={!!question.practicedAt} onClick={() => change("practiced", () => api("PUT", `${base}/practiced`, { practiced: !question.practicedAt }))}>{question.practicedAt ? "✓ Practiced" : "Mark practiced"}</Button></div>}
     >
+      {question.type !== "behavioral" && !(question.type === "unclassified" && question.stages.includes("behavioral")) && <Preview company={company} kind="answer" question={question.id}/>}
       <AutosavedText label={`Note for ${company.name}`} rows={3} initial={question.note} path={`${base}/note`} onSaved={() => void refresh()} hint="Only this company shows the note. The answer and diagram follow the question." placeholder="What to adapt for this company" />
       <div className="row">
         {roundId && (

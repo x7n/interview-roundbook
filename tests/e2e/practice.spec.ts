@@ -71,7 +71,7 @@ test("a round and a private question can be added, and rounds put in order", asy
   await page.getByLabel("Question", { exact: true }).fill("Why a shop that sells only maps?");
   await page.getByRole("dialog").getByRole("button", { name: "Add question" }).click();
   await expect(page.getByRole("heading", { name: "Why a shop that sells only maps?" })).toBeVisible();
-  await expect(page.getByText("Your own question. It stays on this computer.")).toBeVisible();
+  await expect(page.getByText("Your own question. Saved locally. Evaluating shares it with Codex.")).toBeVisible();
 });
 
 test("Reuse asks before replacing prepared rounds, and keeping them changes nothing", async ({ page, t }) => {

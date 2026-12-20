@@ -28,8 +28,8 @@ test("setup saves two companies and positions and source changes reach Goal", as
   await page.getByLabel("Culture and core values").fill("Ownership, plain writing, small teams.");
   await expect(page.getByText("Saved on this computer")).toBeVisible();
   await page.locator("summary", { hasText: "Backend Engineer" }).click();
-  await page.getByLabel("I have prepared this process").click();
-  await expect(page.getByLabel("I have prepared this process")).toBeChecked();
+  await page.getByRole("checkbox", { name: "I have prepared this process" }).click();
+  await expect(page.getByRole("checkbox", { name: "I have prepared this process" })).toBeChecked();
   await page.goto(`${app.base}/#/today`);
   await expect(page.locator(".goal-timeline").getByRole("button", { name: /Research/ })).toContainText("1 of 4");
   await page.locator(".goal-targets li").filter({ hasText: "Northwind" }).filter({ hasText: "Backend Engineer" }).getByRole("link", { name: "No opening yet" }).click();

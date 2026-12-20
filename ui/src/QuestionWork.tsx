@@ -39,8 +39,8 @@ export function useNote(path: string, initial: string, onSaved?: () => void) {
   return { value, state, flush, set: (next: string) => { newest.set(path, next); setValue(next); change(next); } };
 }
 
-export function AutosavedText({ label, hint, path, initial, placeholder, rows, onSaved }: {
-  label: string; hint?: string; path: string; initial: string; placeholder: string; rows: number; onSaved?: () => void;
+export function AutosavedText({ evaluateId, label, hint, path, initial, placeholder, rows, onSaved }: {
+  evaluateId?: string; label: string; hint?: string; path: string; initial: string; placeholder: string; rows: number; onSaved?: () => void;
 }) {
   const { value, state, flush, set } = useNote(path, initial, onSaved);
   return (
@@ -51,6 +51,7 @@ export function AutosavedText({ label, hint, path, initial, placeholder, rows, o
       </div>
       {hint && <p className="hint">{hint}</p>}
       <textarea id={path} rows={rows} value={value} placeholder={placeholder} onBlur={() => void flush()} onChange={(event) => set(event.target.value)} />
+      {evaluateId && <Evaluate key={evaluateId} id={evaluateId} answer={value} />}
     </div>
   );
 }
@@ -83,7 +84,7 @@ export function QuestionWork({ id, actions, children, onChanged, culture, focusT
           {actions}
         </div>
         <p className="muted small">
-          {q.origin === "private" ? "Your own question. It stays on this computer." : (
+          {q.origin === "private" ? "Your own question. Saved locally. Evaluating shares it with Codex." : (
             <>Public catalog · {q.source?.url ? <a href={q.source.url} target="_blank" rel="noreferrer">{q.source.name}</a> : q.source?.name} · {q.license}{q.retired && " · Retired from the catalog"}</>
           )}
         </p>
@@ -97,6 +98,7 @@ export function QuestionWork({ id, actions, children, onChanged, culture, focusT
       )}
       {answers && (
         <AutosavedText
+          evaluateId={q.type === "behavioral" || (q.type === "unclassified" && q.stages.includes("behavioral")) ? id : undefined}
           label={q.type === "coding" ? "Solution notes" : q.type === "ai-coding" ? "Review notes" : "Your answer"} path={`/api/questions/${id}/answer`} initial={q.answer} rows={draws ? 8 : 11} onSaved={onChanged}
           hint={q.usedIn.length > 1 ? `Shared by the ${q.usedIn.length} rounds that use this question.` : undefined}
           placeholder="Situation, what you did, the result. Or the outline you would say out loud."
@@ -121,4 +123,31 @@ export function QuestionWork({ id, actions, children, onChanged, culture, focusT
       )}
     </article>
   );
+}
+
+type Feedback = { name: string; missing: boolean; general: boolean; evidence: string; gaps: string; suggestions: string };
+
+function Evaluate({ id, answer }: { id: string; answer: string }) {
+  const [feedback, setFeedback] = useState<Feedback[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [submitted, setSubmitted] = useState("");
+  return <div className="stack">
+    <div className="row"><Button disabled={busy || !answer.trim()} onClick={async () => {
+      setSubmitted(answer); setBusy(true); setError(""); setFeedback([]);
+      try { setFeedback(await api("POST", `/api/questions/${encodeURIComponent(id)}/evaluate`, { answer })); }
+      catch (e) { setError((e as Error).message); }
+      finally { setBusy(false); }
+    }}>{busy ? "Evaluating…" : "Evaluate"}</Button>
+      <p className="hint">{!answer.trim() && "Write an answer first. "}Sends the question, current draft and linked company runbooks to Codex. Practice progress stays unchanged.</p>
+    </div>
+    {error && <p role="alert">{error} <a href="#/workspace">Agent settings</a></p>}
+    {feedback.length > 0 && submitted !== answer && <p role="status">Feedback covers an earlier draft.</p>}
+    {feedback.map((f,i) => <section className="culture-note stack" key={i}>
+      <h3>{f.name}</h3>
+      {f.missing && <b>Company runbook missing. Using general criteria only.</b>}
+      {(f.general || f.missing) && <p>General behavioral runbook · STAR, ownership, impact and reflection</p>}
+      <p><b>Evidence</b> {f.evidence}</p><p><b>Gaps</b> {f.gaps}</p><p><b>Suggestions</b> {f.suggestions}</p>
+    </section>)}
+  </div>;
 }

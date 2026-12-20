@@ -35,7 +35,11 @@ function employerNames(): Plugin {
       const path = fileURLToPath(new URL("./server/discovery/employers.json", import.meta.url));
       this.addWatchFile(path);
       const employers = JSON.parse(readFileSync(path, "utf8")) as { name: string }[];
-      return `export default ${JSON.stringify(employers.map((employer) => employer.name))};`;
+      const directory = fileURLToPath(new URL("./ui/src/us-tech.json", import.meta.url));
+      this.addWatchFile(directory);
+      const companies = JSON.parse(readFileSync(directory, "utf8")) as { name: string; aliases: string[] }[];
+      return `export default ${JSON.stringify(employers.map((employer) => employer.name))};
+        export const ranked = ${JSON.stringify(companies.map(({ name, aliases }) => ({ name, aliases })))};`;
     },
   };
 }

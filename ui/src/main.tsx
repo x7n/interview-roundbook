@@ -58,7 +58,7 @@ function App() {
           {(page === "board" || (page === "applications" && route[1])) && <Board focus={route[1]} go={go} />}
           {page === "position" && route[1] && <Position key={route[1]} id={route[1]} rest={route.slice(2)} go={go} />}
           {page === "openings" && <Openings go={go} />}
-          {page === "companies" && (route[1] ? <CompanyPage key={route[1]} id={route[1]} researchOnOpen={route[2] === "research"} setup={route[2] === "setup"} go={go} /> : <Companies go={go} />)}
+          {page === "companies" && (route[1] ? <CompanyPage key={route[1]} id={route[1]} researchOnOpen={route[2] === "research"} practiceId={route[2] === "practice" ? route[3] : undefined} go={go} /> : <Companies go={go} />)}
           {page === "resume" && <Resumes versionId={route[1]} go={go} />}
           {page === "questions" && <Bank questionId={route[1]} go={go} />}
           {page === "workspace" && <WorkspacePage info={workspace.data} reload={workspace.reload} />}
