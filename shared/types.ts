@@ -379,6 +379,13 @@ export interface AiStatus {
 
 /** `other-sign-in` is a sign-in that is not a ChatGPT subscription, such as an API key. */
 export type AgentSignIn = "not-installed" | "not-logged-in" | "other-sign-in" | "logged-in";
+export type AgentAttemptState = "checking" | "waiting" | "testing" | "connected" | "failed" | "cancelled";
+export interface AgentAttempt {
+  id: string;
+  state: AgentAttemptState;
+  error?: string;
+}
+
 export interface AgentStatus {
   signIn: AgentSignIn;
   /** This workspace chose Codex and its test answered. Usable only while `signIn` is `logged-in`. */

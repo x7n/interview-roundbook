@@ -1,11 +1,14 @@
 {
   "browser": [
+    "agent-connection.test.ts",
     "ai.test.ts",
     "applications.test.ts",
+    "auth-bridge.test.ts",
     "backup.test.ts",
     "browser-manifest.test.ts",
     "catalog.test.ts",
     "cli-isolation.test.ts",
+    "codex-login.test.ts",
     "codex.test.ts",
     "company-autocomplete.test.ts",
     "company-identity.test.ts",

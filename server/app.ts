@@ -12,7 +12,9 @@ import { MarkdownRefused, markdownToResume } from "../shared/resume.ts";
 import type { AgentStatus, Prompt, SearchQuery, Triage } from "../shared/types.ts";
 import { DEFAULT_PORT, LocalModel } from "./ai.ts";
 import { catalogVersion, parseCatalog, syncCatalog } from "./catalog.ts";
-import { CodexCli, type AgentProvider } from "./codex.ts";
+import { CodexCli } from "./codex.ts";
+import type { AgentProvider } from "./agent-provider.ts";
+import { AgentConnection, type BrowserOpener } from "./agent-connection.ts";
 import {
   addCompany, addCompanyQuestion, addProcessRound, addRole, companyDetail, linkProcessQuestion, listCompanies, orderProcessRounds, removeCompany,
   removeCompanyQuestion, removeProcessRound, removeRole, renameRole, saveCompanyNote, separateRole, setCompanyPracticed, setPrepared, shareRole,
@@ -48,6 +50,11 @@ import type { Workspace } from "./workspace.ts";
 export const PUBLIC_CATALOG_URL = "https://raw.githubusercontent.com/x7n/interview-roundbook/main/catalog/catalog.json";
 const UI_DIR = fileURLToPath(new URL("../dist/ui", import.meta.url));
 const MB = 1024 * 1024;
+const connectionByServer = new WeakMap<Server, AgentConnection>();
+
+export async function stopAgentConnection(server: Server): Promise<void> {
+  await connectionByServer.get(server)?.cancel();
+}
 
 const str = (value: unknown, max = 100_000): string => {
   if (value === undefined || value === null) return "";
@@ -77,12 +84,13 @@ export type AppWorkspace = Pick<Workspace, "profile" | "dir" | "db" | "backup" |
   restore: (path: string) => { keptAs: string } | Promise<{ keptAs: string }>;
 };
 
-export function createApp(workspace: AppWorkspace, client = new PublicClient(), desktopCredential?: string, agent: AgentProvider = new CodexCli()): Server {
+export function createApp(workspace: AppWorkspace, client = new PublicClient(), desktopCredential?: string, agent: AgentProvider = new CodexCli(), openAuth: BrowserOpener = async () => { throw new Error("No browser opener is available."); }): Server {
   const router = new Router();
   let restoring = false;
   let activeApi = 0;
   const drainWaiters = new Set<() => void>();
   const searches = new Searches(client);
+  const connection = new AgentConnection(agent, () => workspace.db, openAuth);
   // Read through the workspace each time: a restore replaces the open database.
   const database = () => workspace.db;
   // A restore swaps the open database; a file read while one happened must not be stored into the other.
@@ -584,15 +592,19 @@ export function createApp(workspace: AppWorkspace, client = new PublicClient(), 
     return { signIn, added: getMeta(workspace.db, "agent_provider") === agent.id };
   };
   router.on("GET /api/agent", agentStatus);
-  router.on("POST /api/agent", async () => {
-    const checked = workspace.db;
-    if ((await agent.detect()) !== "logged-in") throw new AppError(409, "Codex is not signed in with ChatGPT. Nothing was sent.");
-    await agent.test();
-    if (workspace.db !== checked) throw new AppError(409, "The workspace was restored during the test. Connect Codex again.");
-    setMeta(checked, "agent_provider", agent.id);
-    return agentStatus();
+  router.on("POST /api/agent/attempt", async ({ json }) => {
+    const body = object(await json());
+    if (body.switchSignIn !== undefined && typeof body.switchSignIn !== "boolean") throw new AppError(400, "The request could not be read.");
+    return connection.start(body.switchSignIn === true);
   });
-  router.on("DELETE /api/agent", () => {
+  router.on("GET /api/agent/attempt", () => ({ attempt: connection.latest() }));
+  router.on("DELETE /api/agent/attempt/:id", async ({ params }) => {
+    await connection.cancel(params.id!);
+    return { attempt: connection.latest() };
+  });
+  router.on("DELETE /api/agent", async () => {
+    await connection.cancel();
+    connection.forget();
     run(workspace.db, "DELETE FROM meta WHERE key = 'agent_provider'");
     return agentStatus();
   });
@@ -622,6 +634,7 @@ export function createApp(workspace: AppWorkspace, client = new PublicClient(), 
         },
       });
       await pipeline(req, limit, createWriteStream(upload, { mode: 0o600 }));
+      await connection.cancel();
       return await workspace.restore(upload);
     } finally {
       rmSync(upload, { force: true });
@@ -670,6 +683,8 @@ export function createApp(workspace: AppWorkspace, client = new PublicClient(), 
       });
     });
   });
+  connectionByServer.set(server, connection);
+  server.on("close", () => { void connection.cancel(); });
   return server;
 }
 

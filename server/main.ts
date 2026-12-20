@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { parseArgs } from "node:util";
-import { createApp, listen } from "./app.ts";
+import { createApp, listen, stopAgentConnection } from "./app.ts";
+import { defaultBrowserOpener } from "./browser-open.ts";
 import { defaultHome, Workspace } from "./workspace.ts";
 
 const FIRST_PORT = 4317;
@@ -38,7 +39,7 @@ async function main(): Promise<void> {
     return;
   }
   const workspace = new Workspace(defaultHome(), values.profile);
-  const server = createApp(workspace);
+  const server = createApp(workspace, undefined, undefined, undefined, defaultBrowserOpener());
   let port = values.port === undefined ? FIRST_PORT : Number(values.port);
   for (;;) {
     try {
@@ -53,15 +54,16 @@ async function main(): Promise<void> {
   const url = `http://127.0.0.1:${port}`;
   console.log(`Roundbook is open at ${url}\nProfile "${workspace.profile}" is kept in ${workspace.dir}\nPress Control-C to stop.`);
   if (!values["no-open"]) openBrowser(url);
-  const stop = () => {
+  const stop = async () => {
+    await stopAgentConnection(server);
     server.closeAllConnections();
     server.close(() => {
       workspace.close();
       process.exit(0);
     });
   };
-  process.on("SIGINT", stop);
-  process.on("SIGTERM", stop);
+  process.on("SIGINT", () => { void stop(); });
+  process.on("SIGTERM", () => { void stop(); });
 }
 
 main().catch((error: Error) => {

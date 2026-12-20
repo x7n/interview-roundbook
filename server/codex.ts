@@ -4,14 +4,8 @@ import { homedir, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import type { AgentSignIn } from "../shared/types.ts";
 import { AppError } from "./errors.ts";
-
-/** An agent CLI already installed on this computer, signed in by the person who installed it. */
-export interface AgentProvider {
-  readonly id: "codex";
-  detect(): Promise<AgentSignIn>;
-  /** One minimal request that proves the sign-in answers. Throws an AppError when it does not. */
-  test(): Promise<void>;
-}
+import { startCodexLogin } from "./codex-login.ts";
+import type { AgentProvider, AgentSignInSession } from "./agent-provider.ts";
 
 /** Either variable would make Codex bill an API key instead of the ChatGPT subscription. */
 const BILLING_KEYS = ["OPENAI_API_KEY", "CODEX_API_KEY"];
@@ -45,13 +39,13 @@ export class CodexCli implements AgentProvider {
   }
 
   /** Runs in an empty folder, so no project's files or instructions reach Codex. */
-  async #run(command: string, args: string[], timeout: number): Promise<{ ok: boolean; output: string }> {
+  async #run(command: string, args: string[], timeout: number, signal?: AbortSignal): Promise<{ ok: boolean; output: string }> {
     const cwd = mkdtempSync(join(tmpdir(), "roundbook-codex-"));
     try {
       return await new Promise((resolve) => {
         // The npm install of Codex starts with `env node`, which needs the same folders on PATH.
         const env = { ...this.#env, PATH: this.#folders.join(delimiter) };
-        const child = execFile(command, args, { cwd, env, timeout, killSignal: "SIGKILL" }, (error, stdout, stderr) => resolve({ ok: !error, output: stdout + stderr }));
+        const child = execFile(command, args, { cwd, env, timeout, killSignal: "SIGKILL", signal }, (error, stdout, stderr) => resolve({ ok: !error, output: stdout + stderr }));
         // `codex exec` waits for more input while this stays open.
         child.stdin?.end();
       });
@@ -60,20 +54,26 @@ export class CodexCli implements AgentProvider {
     }
   }
 
-  async detect(): Promise<AgentSignIn> {
+  async detect(signal?: AbortSignal): Promise<AgentSignIn> {
     const command = this.#find();
     if (!command) return "not-installed";
-    const { ok, output } = await this.#run(command, ["login", "status"], 10_000);
+    const { ok, output } = await this.#run(command, ["login", "status"], 10_000, signal);
     if (!ok) return "not-logged-in";
     // An API key sign-in also succeeds here, and would bill that key.
     return /logged in using chatgpt/i.test(output) ? "logged-in" : "other-sign-in";
   }
 
-  async test(): Promise<void> {
+  startSignIn(deadlineMs?: number): AgentSignInSession {
+    const command = this.#find();
+    if (!command) throw new AppError(409, "Install the Codex CLI, then check again.");
+    return startCodexLogin(command, { ...this.#env, PATH: this.#folders.join(delimiter) }, deadlineMs);
+  }
+
+  async test(signal?: AbortSignal): Promise<void> {
     const command = this.#find();
     const { ok } = command
-      ? await this.#run(command, ["exec", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config", "Reply with the word OK."], 120_000)
+      ? await this.#run(command, ["exec", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config", "Reply with the word OK."], 120_000, signal)
       : { ok: false };
-    if (!ok) throw new AppError(502, "Codex did not answer the test. Run codex in a terminal to see why, then try again.");
+    if (!ok) throw new AppError(502, "Codex is signed in, but it did not answer the test. Retry the connection.");
   }
 }
