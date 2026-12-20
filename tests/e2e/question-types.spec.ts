@@ -294,8 +294,8 @@ test("a failed refresh after a late save cannot restore an already deleted quest
   await expect(page.getByRole("link", { name: /Describe a delayed change/ })).toHaveCount(0);
 });
 
-for (const order of ["newer-first", "older-first"] as const) {
-  test(`a superseded type-save refresh completes from the newer autosave read (${order})`, async ({ page, t }) => {
+for (const [order, failNewer] of [["newer-first", false], ["older-first", false], ["newer-first", true], ["older-first", true]] as const) {
+  test(`a superseded type-save refresh completes from the ${failNewer ? "failed" : "successful"} autosave read (${order})`, async ({ page, t }) => {
     const app = await startApp(t);
     const question = await app.api<QuestionDetail>("POST", "/api/questions", { prompt: "Describe an autosave handoff", stages: ["behavioral"], type: "behavioral" });
     await page.goto(`${app.base}/#/questions/${encodeURIComponent(question.id)}`);
@@ -314,7 +314,7 @@ for (const order of ["newer-first", "older-first"] as const) {
       if (route.request().method() !== "GET") { await route.continue(); return; }
       reads++;
       if (reads === 1) { const snapshot = await route.fetch(); firstSeen(); await firstHold; await route.fulfill({ response: snapshot }); }
-      else if (reads === 2) { const snapshot = await route.fetch(); secondSeen(); await secondHold; await route.fulfill({ response: snapshot }); }
+      else if (reads === 2) { const snapshot = failNewer ? undefined : await route.fetch(); secondSeen(); await secondHold; if (snapshot) await route.fulfill({ response: snapshot }); else await route.fulfill({ status: 503, json: { error: "List unavailable" } }); }
       else await route.continue();
     });
     await page.getByRole("button", { name: "Edit type" }).click();
@@ -341,6 +341,7 @@ for (const order of ["newer-first", "older-first"] as const) {
     }
     await expect(dialog).toHaveCount(0);
     await expect(page.getByLabel("Solution notes")).toHaveValue("Record the handoff before retrying.");
+    if (failNewer) await expect(page.getByRole("status").filter({ hasText: "could not be refreshed" })).toBeVisible();
     expect(typeWrites).toBe(1);
   });
 }

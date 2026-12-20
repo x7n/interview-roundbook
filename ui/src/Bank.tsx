@@ -86,8 +86,9 @@ export function Bank({ questionId, go }: { questionId: string | undefined; go: (
     return !matches;
   };
   const finishSave = async (saved: QuestionDetail, epoch: number, from: string | undefined, kind: "add" | "type" | "edit") => {
-    const result = await questions.reconcile((previous) => {
+    const result = await questions.reconcile((previous, newer) => {
       const rows = previous ?? [];
+      if (newer) return rows;
       return rows.some((q) => q.id === saved.id) ? rows.map((q) => q.id === saved.id ? saved : q) : kind === "add" ? [...rows, saved] : rows;
     });
     if (!result.applied || dialogEpoch.current !== epoch || route.current !== from) return;

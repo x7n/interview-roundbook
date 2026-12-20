@@ -93,3 +93,41 @@ test("a saved Add does not need a separate question read before opening", async 
   await add.getByRole("button", { name: "Add question" }).click();
   await expect(page.getByRole("heading", { name: "Describe a recovered delivery" })).toBeVisible();
 });
+
+test("a newer successful absence survives a later failed refresh", async ({ page, t }) => {
+  const app = await startApp(t);
+  await page.goto(`${app.base}/#/questions`);
+  let release = () => {};
+  let captured = () => {};
+  const hold = new Promise<void>((resolve) => { release = resolve; });
+  const started = new Promise<void>((resolve) => { captured = resolve; });
+  let reads = 0;
+  await page.route("**/api/questions", async (route) => {
+    if (route.request().method() !== "GET") { await route.continue(); return; }
+    reads++;
+    if (reads === 1) { const snapshot = await route.fetch(); captured(); await hold; await route.fulfill({ response: snapshot }); }
+    else if (reads === 3) await route.fulfill({ status: 503, json: { error: "List unavailable" } });
+    else await route.continue();
+  });
+  await page.route("**/api/catalog/refresh", (route) => route.fulfill({ json: { updated: false, version: "fixture" } }));
+  await page.getByRole("button", { name: "Add a question" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add a question" });
+  await dialog.getByLabel("Question", { exact: true }).fill("Describe a canceled launch");
+  await dialog.getByLabel("Interview stage").selectOption("behavioral");
+  await dialog.getByRole("button", { name: "Add question" }).click();
+  await started;
+  const questions = await app.api<{ id: string; prompt: string }[]>("GET", "/api/questions");
+  const created = questions.find((q) => q.prompt === "Describe a canceled launch");
+  expect(created).toBeTruthy();
+  await app.api("DELETE", `/api/questions/${encodeURIComponent(created!.id)}`);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  const refresh = page.getByRole("button", { name: "Check for new questions" });
+  await refresh.click();
+  await expect(refresh).toBeEnabled();
+  const failed = page.waitForResponse((r) => r.request().method() === "GET" && r.url().endsWith("/api/questions") && r.status() === 503);
+  await refresh.click();
+  await failed;
+  release();
+  await expect(page.getByRole("heading", { name: "Question bank" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Describe a canceled launch/ })).toHaveCount(0);
+});

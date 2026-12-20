@@ -45,7 +45,7 @@ export interface Loaded<T> {
   /** True once the server has answered, also when the answer is empty. */
   ready: boolean;
   reload: () => Promise<void>;
-  reconcile: (fallback: (data: T | null) => T) => Promise<{ data: T | null; failed: boolean; applied: boolean }>;
+  reconcile: (fallback: (data: T | null, newer: boolean) => T) => Promise<{ data: T | null; failed: boolean; applied: boolean }>;
   set: (data: T) => void;
 }
 
@@ -54,7 +54,8 @@ export function useApi<T>(path: string | null): Loaded<T> {
   const [state, setState] = useState<{ path: string | null; data: T | null; error: string; ready: boolean }>({ path, data: null, error: "", ready: false });
   const current = useRef(path);
   const latest = useRef<T | null>(null);
-  if (current.current !== path) latest.current = null;
+  const goodTicket = useRef(0);
+  if (current.current !== path) { latest.current = null; goodTicket.current = 0; }
   current.current = path;
   /** Each read and each answer set by a change takes the next number; only the newest may show, so an older read arriving late cannot undo it. */
   const issued = useRef(0);
@@ -66,16 +67,16 @@ export function useApi<T>(path: string | null): Loaded<T> {
     const promise = (async () => {
       try {
         const data = await api<T>("GET", path);
-        if (current.current === path && ticket === issued.current) { latest.current = data; latestFailed.current = false; setState({ path, data, error: "", ready: true }); }
+        if (current.current === path && ticket === issued.current) { latest.current = data; goodTicket.current = ticket; latestFailed.current = false; setState({ path, data, error: "", ready: true }); }
       } catch (error) {
-        if (current.current === path && ticket === issued.current) { latest.current = null; latestFailed.current = true; setState({ path, data: null, error: (error as Error).message, ready: false }); }
+        if (current.current === path && ticket === issued.current) { latestFailed.current = true; setState({ path, data: null, error: (error as Error).message, ready: false }); }
       }
     })();
     pending.current = { ticket, promise };
     await promise;
   }, [path]);
   useEffect(() => void reload(), [reload]);
-  const reconcile = useCallback(async (fallback: (data: T | null) => T) => {
+  const reconcile = useCallback(async (fallback: (data: T | null, newer: boolean) => T) => {
     if (path === null) return { data: null, failed: false, applied: false };
     const ticket = ++issued.current;
     // A superseded save follows the newest read rather than applying its own stale response.
@@ -86,15 +87,23 @@ export function useApi<T>(path: string | null): Loaded<T> {
         await newest.promise;
         if (newest.ticket === issued.current) break;
       }
-      return { data: current.current === path ? latest.current : null, failed: latestFailed.current, applied: current.current === path && latest.current !== null };
+      if (current.current !== path) return { data: null, failed: false, applied: false };
+      if (latestFailed.current) {
+        const data = fallback(latest.current, goodTicket.current > ticket);
+        latest.current = data;
+        setState({ path, data, error: "", ready: true });
+        return { data, failed: true, applied: true };
+      }
+      return { data: latest.current, failed: false, applied: latest.current !== null };
     };
     const operation = (async () => {
       let data: T;
       let failed = false;
       try { data = await api<T>("GET", path); }
-      catch { failed = true; if (current.current !== path || ticket !== issued.current) return follow(); data = fallback(latest.current); }
+      catch { failed = true; if (current.current !== path || ticket !== issued.current) return follow(); data = fallback(latest.current, goodTicket.current > ticket); }
       if (current.current !== path || ticket !== issued.current) return follow();
       latest.current = data;
+      if (!failed) goodTicket.current = ticket;
       latestFailed.current = failed;
       setState({ path, data, error: "", ready: true });
       return { data, failed, applied: true };
@@ -102,7 +111,7 @@ export function useApi<T>(path: string | null): Loaded<T> {
     pending.current = { ticket, promise: operation.then(() => {}) };
     return operation;
   }, [path]);
-  const set = useCallback((data: T) => { issued.current += 1; latest.current = data; latestFailed.current = false; setState({ path, data, error: "", ready: true }); }, [path]);
+  const set = useCallback((data: T) => { goodTicket.current = ++issued.current; latest.current = data; latestFailed.current = false; setState({ path, data, error: "", ready: true }); }, [path]);
   const fresh = state.path === path;
   return { data: fresh ? state.data : null, error: fresh ? state.error : "", ready: fresh && state.ready, reload, reconcile, set };
 }
