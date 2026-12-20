@@ -597,6 +597,7 @@ export function createApp(workspace: AppWorkspace, client = new PublicClient(), 
     if (body.switchSignIn !== undefined && typeof body.switchSignIn !== "boolean") throw new AppError(400, "The request could not be read.");
     return connection.start(body.switchSignIn === true);
   });
+  router.on("GET /api/agent/attempt", () => ({ attempt: connection.latest() }));
   router.on("GET /api/agent/attempt/:id", ({ params }) => connection.current(params.id!));
   router.on("DELETE /api/agent/attempt/:id", async ({ params }) => {
     await connection.cancel(params.id!);
@@ -604,6 +605,7 @@ export function createApp(workspace: AppWorkspace, client = new PublicClient(), 
   });
   router.on("DELETE /api/agent", async () => {
     await connection.cancel();
+    connection.forget();
     run(workspace.db, "DELETE FROM meta WHERE key = 'agent_provider'");
     return agentStatus();
   });

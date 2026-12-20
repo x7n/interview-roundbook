@@ -200,11 +200,16 @@ Roundbook uses the network only when you ask it to:
 
 ## Optional Codex connection
 
-The Workspace page can connect the [Codex CLI](https://developers.openai.com/codex/cli) you have installed and signed
-in with your ChatGPT subscription (`codex login`). Connecting runs one short `codex exec` test, with
-`OPENAI_API_KEY` and `CODEX_API_KEY` removed so it cannot bill an API key. Roundbook never reads or stores Codex's
-sign-in. **Disconnect** removes the choice from the workspace and leaves the CLI logged in. Nothing else is sent to
-Codex yet.
+The Workspace page can connect the installed [Codex CLI](https://developers.openai.com/codex/cli) using your ChatGPT
+subscription. If sign-in is needed, **Connect Codex** opens Codex's OpenAI sign-in in the default browser; a valid
+ChatGPT session skips that step. The managed browser protocol is supported by Codex CLI 0.179.0 and later compatible
+releases; earlier compatible releases may also work. An unsupported CLI needs an update, not a reinstall by Roundbook.
+
+After sign-in, connecting runs one short `codex exec` test, with `OPENAI_API_KEY` and `CODEX_API_KEY` removed so it
+cannot bill an API key. The test contains none of your workspace's work. Roundbook never reads or stores Codex's
+sign-in. Switching from another sign-in can change the CLI's shared session. **Cancel** stops the workspace connection
+but cannot undo sign-in already completed in the browser. **Disconnect** removes the choice from the workspace and
+leaves the CLI logged in. Nothing else is sent to Codex yet.
 
 ## Where openings come from
 

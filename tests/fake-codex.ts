@@ -34,7 +34,8 @@ if (args[0] === "app-server") {
     const message = JSON.parse(line);
     appendFileSync(join(__dirname, "protocol.jsonl"), JSON.stringify(message) + "\\n");
     if (message.method === "initialize") {
-      if (state.loginMode !== "stall") send({ id: message.id, result: { userAgent: "codex-fixture" } });
+      if (state.loginMode === "unsupported") send({ id: message.id, error: { code: -32601, message: "unsupported" } });
+      else if (state.loginMode !== "stall") send({ id: message.id, result: { userAgent: "codex-fixture" } });
     } else if (message.method === "account/login/start") {
       send({ id: message.id, result: { type: "chatgpt", loginId: "fixture-login", authUrl: state.authUrl } });
       if (state.loginMode === "success") {

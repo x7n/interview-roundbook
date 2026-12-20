@@ -44,10 +44,12 @@ test("browser sign-in waits for the opener and matching login before one test an
   const urls: string[] = [];
   const app = await startApp(t, { agent: codex.agent, openAuth: async (url) => { urls.push(url); opened.resolve(); await release.promise; } });
   assert.deepEqual(await app.api<AgentStatus>("GET", "/api/agent"), { signIn: "not-logged-in", added: false });
+  assert.deepEqual(await app.api("GET", "/api/agent/attempt"), { attempt: null });
   assert.deepEqual(urls, []);
   const attempt = await app.api<AgentAttempt>("POST", "/api/agent/attempt", {});
   await opened.promise;
   assert.equal((await app.api<AgentAttempt>("GET", `/api/agent/attempt/${attempt.id}`)).state, "waiting");
+  assert.deepEqual(await app.api("GET", "/api/agent/attempt"), { attempt: { id: attempt.id, state: "waiting" } });
   assert.equal((await app.api<AgentStatus>("GET", "/api/agent")).added, false);
   assert.deepEqual(codex.ran().filter((run) => run.args[0] === "exec"), []);
   await assert.rejects(app.api("POST", "/api/agent/attempt", {}), /already in progress/);
@@ -56,6 +58,8 @@ test("browser sign-in waits for the opener and matching login before one test an
   assert.deepEqual(urls, ["https://auth.openai.com/oauth/authorize?client_id=fixture"]);
   assert.equal(codex.ran().filter((run) => run.args[0] === "exec").length, 1);
   assert.deepEqual(await app.api<AgentStatus>("GET", "/api/agent"), { signIn: "logged-in", added: true });
+  await app.api("DELETE", "/api/agent");
+  assert.deepEqual(await app.api("GET", "/api/agent/attempt"), { attempt: null });
 });
 
 test("cancel during browser handoff ignores the already delivered success", async (t) => {

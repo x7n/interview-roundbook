@@ -29,6 +29,14 @@ export class AgentConnection {
     this.#open = open;
   }
 
+  latest(): AgentAttempt | null {
+    return this.#latest ? { ...this.#latest } : null;
+  }
+
+  forget(): void {
+    if (!this.#active) this.#latest = undefined;
+  }
+
   current(id: string): AgentAttempt {
     if (this.#latest?.id !== id) throw new AppError(404, "This connection attempt is no longer available.");
     return { ...this.#latest };
@@ -74,6 +82,7 @@ export class AgentConnection {
   }
 
   async #run(attempt: Pending, provider: AgentProvider, switchSignIn: boolean, existingOnly: boolean): Promise<void> {
+    let outcome: AgentAttempt | undefined;
     try {
       const signIn = await provider.detect(attempt.abort.signal);
       if (!this.#current(attempt)) return;
@@ -97,14 +106,17 @@ export class AgentConnection {
       await provider.test(attempt.abort.signal);
       if (!this.#current(attempt)) return;
       setMeta(attempt.db, "agent_provider", provider.id);
-      this.#latest = { id: attempt.id, state: "connected" };
+      outcome = { id: attempt.id, state: "connected" };
     } catch (error) {
       if (this.#current(attempt)) {
-        this.#latest = { id: attempt.id, state: "failed", error: error instanceof AppError ? error.message : "Codex could not complete the connection. Try again." };
+        outcome = { id: attempt.id, state: "failed", error: error instanceof AppError ? error.message : "Codex could not complete the connection. Try again." };
       }
     } finally {
       await attempt.session?.cancel();
-      if (this.#active === attempt && attempt.valid) this.#active = undefined;
+      if (this.#active === attempt && attempt.valid) {
+        if (outcome) this.#latest = outcome;
+        this.#active = undefined;
+      }
     }
   }
 }

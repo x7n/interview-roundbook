@@ -1,6 +1,6 @@
 import { forgetNotes } from "./QuestionWork.tsx";
-import { useState, type ReactNode } from "react";
-import type { AgentStatus, Prompt, Workspace } from "../../shared/types.ts";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { AgentAttempt, AgentStatus, Prompt, Workspace } from "../../shared/types.ts";
 import { api, settleSaves, useApi } from "./api.ts";
 import { Button, ConfirmButton, Field, useAction, useNotify } from "./ui.tsx";
 
@@ -66,34 +66,91 @@ function Backup({ onRestored }: { onRestored: () => Promise<void> }) {
 
 const GUIDANCE: Record<Exclude<AgentStatus["signIn"], "logged-in">, { tag: string; next: ReactNode }> = {
   "not-installed": { tag: "Not installed", next: <>Install the <a href="https://developers.openai.com/codex/cli" target="_blank" rel="noreferrer">Codex CLI</a>, then check again.</> },
-  "not-logged-in": { tag: "Not logged in", next: <>Run <code>codex login</code> in a terminal, sign in with ChatGPT, then check again.</> },
-  "other-sign-in": { tag: "Not logged in with ChatGPT", next: <>Codex is using another sign-in, such as an API key. To switch, run <code>codex logout</code> and then <code>codex login</code> in a terminal, and sign in with ChatGPT.</> },
+  "not-logged-in": { tag: "Not logged in", next: <>Connect Codex opens OpenAI sign-in in your default browser.</> },
+  "other-sign-in": { tag: "Not logged in with ChatGPT", next: <>Codex is using another sign-in. Choosing ChatGPT instead can change the CLI sign-in outside Roundbook.</> },
 };
 
 function ConnectAgent() {
   const agent = useApi<AgentStatus>("/api/agent");
+  const attempts = useApi<{ attempt: AgentAttempt | null }>("/api/agent/attempt");
   const { busy, act } = useAction();
+  const [watchError, setWatchError] = useState("");
+  const revision = useRef(0);
   const status = agent.data;
+  const attempt = attempts.data?.attempt;
+  const active = attempt && ["checking", "waiting", "testing"].includes(attempt.state);
   const connected = status?.added && status.signIn === "logged-in";
+
+  useEffect(() => {
+    if (!active || !attempt) return;
+    let alive = true;
+    let timer: number;
+    const poll = async () => {
+      const ticket = revision.current;
+      try {
+        const next = await api<AgentAttempt>("GET", `/api/agent/attempt/${attempt.id}`);
+        if (!alive) return;
+        if (ticket !== revision.current) { timer = window.setTimeout(poll, 400); return; }
+        setWatchError("");
+        if (["connected", "failed", "cancelled"].includes(next.state)) {
+          await agent.reload();
+          if (alive && ticket === revision.current) attempts.set({ attempt: next });
+          else if (alive) timer = window.setTimeout(poll, 400);
+          return;
+        }
+        attempts.set({ attempt: next });
+      } catch (error) {
+        if (alive && ticket === revision.current) setWatchError((error as Error).message);
+      }
+      if (alive) timer = window.setTimeout(poll, 400);
+    };
+    timer = window.setTimeout(poll, 400);
+    return () => { alive = false; window.clearTimeout(timer); };
+  }, [attempt?.id, attempt?.state, active, agent.reload, attempts.set]);
+
   return (
     <section className="panel stack" aria-labelledby="connect-agent">
       <h2 id="connect-agent">Connect agent</h2>
       <p>Optional. Use the Codex CLI on this computer with your ChatGPT subscription. Roundbook never reads or stores its sign-in.</p>
       <h3>Codex</h3>
       {agent.error && <p role="alert">{agent.error}</p>}
+      {attempts.error && <p role="alert">{attempts.error}</p>}
+      {watchError && <p role="alert">{watchError}</p>}
       {!status ? !agent.error && <p className="muted">Checking Codex…</p> : (
         <>
           <p className="row">
             <span className={`tag ${connected ? "tag-lit" : ""}`}>{status.signIn !== "logged-in" ? GUIDANCE[status.signIn].tag : connected ? "Connected" : "Not connected"}</span>
           </p>
-          {status.signIn !== "logged-in" && <p>{GUIDANCE[status.signIn].next}</p>}
-          {status.signIn === "logged-in" && !status.added && <p className="muted small">Connecting sends one short test message through your plan, with none of your work in it.</p>}
+          {!active && status.signIn !== "logged-in" && <p>{GUIDANCE[status.signIn].next}</p>}
+          {!active && !connected && status.signIn !== "not-installed" && <p className="muted small">Connecting sends one short test message through your plan, with none of your work in it.</p>}
+          {attempt?.state === "checking" && <p role="status">Checking Codex…</p>}
+          {attempt?.state === "waiting" && <p role="status">Finish signing in in your browser.</p>}
+          {attempt?.state === "testing" && <p role="status">Testing the connection…</p>}
+          {attempt?.state === "failed" && <p role="alert">{attempt.error}</p>}
+          {attempt?.state === "cancelled" && <p>No new connection was added. Codex may still be signed in if sign-in finished.</p>}
           <div className="row">
-            {status.signIn === "logged-in" && !status.added && (
-              <Button tone="primary" disabled={!!busy} onClick={() => act("connect", async () => agent.set(await api("POST", "/api/agent")))}>{busy === "connect" ? "Testing…" : "Connect Codex"}</Button>
+            {active ? <Button disabled={!!busy} onClick={() => act("cancel", async () => {
+              revision.current += 1;
+              const next = await api<AgentAttempt>("DELETE", `/api/agent/attempt/${attempt.id}`);
+              revision.current += 1;
+              await agent.reload();
+              attempts.set({ attempt: next });
+            })}>Cancel</Button> : !connected && status.signIn !== "not-installed" && (
+              <Button tone="primary" disabled={!!busy || !attempts.ready} onClick={() => act("connect", async () => {
+                revision.current += 1;
+                const next = await api<AgentAttempt>("POST", "/api/agent/attempt", { switchSignIn: status.signIn === "other-sign-in" });
+                revision.current += 1;
+                attempts.set({ attempt: next });
+              })}>{status.signIn === "other-sign-in" ? "Sign in with ChatGPT instead" : attempt?.state === "failed" && status.signIn === "logged-in" ? "Retry connection" : "Connect Codex"}</Button>
             )}
-            {!connected && <Button disabled={!!busy} onClick={() => act("check", agent.reload)}>Check again</Button>}
-            {status.added && <Button disabled={!!busy} onClick={() => act("disconnect", async () => agent.set(await api("DELETE", "/api/agent")))}>Disconnect</Button>}
+            {!connected && !active && <Button disabled={!!busy} onClick={() => act("check", async () => { await agent.reload(); await attempts.reload(); })}>Check again</Button>}
+            {status.added && <Button disabled={!!busy} onClick={() => act("disconnect", async () => {
+              revision.current += 1;
+              const next = await api<AgentStatus>("DELETE", "/api/agent");
+              revision.current += 1;
+              agent.set(next);
+              attempts.set({ attempt: null });
+            })}>Disconnect</Button>}
           </div>
           {status.added && <p className="muted small">Disconnect removes Codex from this workspace only. You stay logged in to the Codex CLI.</p>}
         </>
