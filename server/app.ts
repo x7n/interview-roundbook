@@ -630,9 +630,8 @@ export function createApp(workspace: AppWorkspace, client = new PublicClient(), 
         },
       });
       await pipeline(req, limit, createWriteStream(upload, { mode: 0o600 }));
-      const cancelling = connection.cancel();
-      try { return workspace.restore(upload); }
-      finally { await cancelling; }
+      await connection.cancel();
+      return await workspace.restore(upload);
     } finally {
       rmSync(upload, { force: true });
     }
