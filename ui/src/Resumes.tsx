@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { BLANK_RESUME } from "../../shared/resume.ts";
 import { ambiguous, cleaned, parseLines, unnamed } from "../../shared/lines.ts";
 import { orderImportedSections } from "../../shared/resumeImportOrder.ts";
@@ -35,8 +35,7 @@ export function Resumes({ versionId, go }: { versionId: string | undefined; go: 
         <div className="panel narrow"><NewResume onCreated={created} /></div>
       ) : (
         <div className="stack">
-          <ResumeHeader resume={current} general={general} tailored={tailored} versionId={version.id} fileId={version.fileId} label={version.label} preview={preview} setPreview={setPreview} reload={resumes.reload} />
-          <ResumeWorkbench key={version.id} resume={current} version={version} preview={preview} reload={resumes.reload} go={go} />
+          <ResumeWorkbench key={version.id} resume={current} version={version} preview={preview} reload={resumes.reload} go={go} renderHeader={(upload, more) => <ResumeHeader resume={current} general={general} tailored={tailored} versionId={version.id} fileId={version.fileId} label={version.label} preview={preview} setPreview={setPreview} reload={resumes.reload} upload={upload} more={more} />} />
         </div>
       )}
       {creating && <Dialog title="New résumé" onClose={() => setCreating(false)}><NewResume onCreated={created} /></Dialog>}
@@ -44,7 +43,7 @@ export function Resumes({ versionId, go }: { versionId: string | undefined; go: 
   );
 }
 
-function ResumeHeader({ resume, general, tailored, versionId, fileId, label, preview, setPreview, reload }: { resume: Resume; general: Resume[]; tailored: Resume[]; versionId: string; fileId: string | null; label: string; preview: boolean; setPreview: (value: boolean) => void; reload: () => Promise<void> }) {
+function ResumeHeader({ resume, general, tailored, versionId, fileId, label, preview, setPreview, reload, upload, more }: { resume: Resume; general: Resume[]; tailored: Resume[]; versionId: string; fileId: string | null; label: string; preview: boolean; setPreview: (value: boolean) => void; reload: () => Promise<void>; upload: ReactNode; more: ReactNode }) {
   const [name, setName] = useState<string | null>(null);
   const { act } = useAction();
   return (
@@ -71,9 +70,11 @@ function ResumeHeader({ resume, general, tailored, versionId, fileId, label, pre
         </nav>
       </details>
       <div className="row">
+        {upload}
         <Button small aria-expanded={preview} onClick={() => setPreview(!preview)}>{preview ? "Hide preview" : "Preview"}</Button>
-        {fileId && <a className="btn btn-small" href={`/api/files/${fileId}`}>Original file</a>}
         <a className="btn btn-small" href={`/api/versions/${versionId}/pdf`}>Download PDF</a>
+        {fileId && <a className="btn btn-small" href={`/api/files/${fileId}`}>Original file</a>}
+        {more}
       </div>
     </div>
   );
