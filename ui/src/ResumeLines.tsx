@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { blankLine, groupEnd, insertAfter, isEmpty, moveGroup, parseLines, removeLines, replaceLine, textOf, type Line } from "../../shared/lines.ts";
 import { readJob, writeJob } from "../../shared/resumeJobs.ts";
+import { readBasic, writeBasic } from "../../shared/resumeBasic.ts";
+import { ResumeBasicFields } from "./ResumeBasicFields.tsx";
 import { ResumeJobFields } from "./ResumeJobFields.tsx";
 import { ResumeEducationFields } from "./ResumeEducationFields.tsx";
 import { Button, ConfirmButton } from "./ui.tsx";
@@ -89,7 +91,7 @@ export function ResumeLines({ value, onChange, readOnly = false }: { value: stri
   let job = "";
   let jobEnd = -1;
   const rows = lines.map((line, index) => {
-    if (index <= jobEnd) return null;
+    if (index <= jobEnd || line.kind === "name" || line.kind === "contact") return null;
     if (line.kind === "entry" && /education/i.test(section)) {
       jobEnd = groupEnd(lines, index);
       const fields = readJob(lines, index);
@@ -140,6 +142,7 @@ export function ResumeLines({ value, onChange, readOnly = false }: { value: stri
   });
   return (
     <div className="lines" ref={root}>
+      <fieldset className="resume-job-locked" disabled={readOnly}><ResumeBasicFields basic={readBasic(lines)} onChange={(next) => commit(writeBasic(lines, next))} /></fieldset>
       {rows}
       {!readOnly && <div><Button small onClick={addSection}>+ Add section</Button></div>}
     </div>
