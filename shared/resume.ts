@@ -463,7 +463,27 @@ export function markdownToResume(markdown: string): MarkdownResume {
     }
   }
 
+  // A headline followed by peer third-level sections is distinct from the canonical
+  // second-level sections with third-level entries. Require multiple familiar sections.
+  const headings: { level: number; text: string }[] = [];
+  let scanFence: Fence | null = null;
+  for (const line of lines) {
+    if (scanFence) {
+      if (closesFence(line, scanFence)) scanFence = null;
+    } else if ((scanFence = opensFence(line))) {
+      continue;
+    } else {
+      const found = atxHeading(unquote(line));
+      if (found) headings.push(found);
+    }
+  }
+  const second = headings.filter((item) => item.level === 2);
+  const familiar = headings.filter((item) => item.level === 3 && /^(summary|experience|education|(?:technical )?skills)$/i.test(item.text.trim()));
+  const headlineLayout = headings[0]?.level === 1 && second.length === 1 && headings.indexOf(second[0]!) === 1 && familiar.length >= 2;
+
   const out: string[] = [];
+  let section = "";
+  let employer = "";
   let name = front.name;
   let header = false;
   let paragraph: { text: string; hard: boolean }[] = [];
@@ -515,6 +535,18 @@ export function markdownToResume(markdown: string): MarkdownResume {
       return;
     }
     if (level === 1 && text.toLowerCase() === name.toLowerCase()) return;
+    if (headlineLayout && level === 2) {
+      out.push(text);
+      return;
+    }
+    if (headlineLayout && level === 3) {
+      section = text;
+      employer = "";
+      header = false;
+      out.push("", `## ${text}`);
+      return;
+    }
+    if (headlineLayout && level === 4 && /^(experience|employment|work history)$/i.test(section)) employer = text;
     header = false;
     if (level <= 2) out.push("", `## ${text}`);
     else if (level === 3) out.push(`### ${text}`);
@@ -539,6 +571,16 @@ export function markdownToResume(markdown: string): MarkdownResume {
     }
     if (original.length <= SPAN * 3 && DEFINITION.test(original)) continue;
     const line = unquote(original);
+    if (headlineLayout && employer && /^(experience|employment|work history)$/i.test(section)) {
+      const role = /^\s*\*\*_([^\n]+?)_\*\*\s*$/.exec(line);
+      const dates = /^\s*__(\d{4}(?:[.\/-]\d{1,2})?\s*[-–—]\s*(?:present|\d{4}(?:[.\/-]\d{1,2})?)(?:\s*\([^\n()]+\))?)__\s*$/i.exec(lines[index + 1] ?? "");
+      if (role && dates && !/[|,]/.test(role[1]!) && !employer.includes(" | ")) {
+        flush();
+        out.push(`### ${convert(role[1]!)}, ${employer} | ${dates[1]!.replace(/\s*[-–—]\s*/, "–")}`);
+        index += 1;
+        continue;
+      }
+    }
     if (!line.trim()) {
       flush();
       continue;
