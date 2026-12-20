@@ -29,9 +29,12 @@ test("add uses a visible type and requires type and stage in cross-type search",
   await page.getByRole("button", { name: /Unclassified/ }).click();
   await page.getByRole("button", { name: "Add a question" }).click();
   await expect(dialog.getByLabel("Question type", { exact: true })).toHaveValue("");
-  await dialog.getByLabel("Question", { exact: true }).fill("An unfinished draft");
+  await dialog.getByLabel("Question", { exact: true }).fill("Describe an abandoned draft");
+  await dialog.getByLabel("Question type", { exact: true }).selectOption("coding");
+  await dialog.getByLabel("Interview stage").selectOption("take-home");
   await dialog.getByRole("button", { name: "Close" }).click();
-  await expect(page.getByRole("link", { name: /An unfinished draft/ })).toHaveCount(0);
+  const questions = await app.api<{ prompt: string }[]>("GET", "/api/questions");
+  expect(questions.some((question) => question.prompt === "Describe an abandoned draft")).toBe(false);
 });
 
 test("adding a private question clears an incompatible catalog-only filter", async ({ page, t }) => {
@@ -47,4 +50,27 @@ test("adding a private question clears an incompatible catalog-only filter", asy
   await page.getByRole("button", { name: "Back to questions" }).click();
   await expect(page.getByRole("group", { name: "Origin" }).getByRole("button", { name: "All", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("link", { name: /Describe a release rollback/ })).toBeVisible();
+});
+
+test("a late Add cannot dismiss a newer Add form", async ({ page, t }) => {
+  const app = await startApp(t);
+  await page.goto(`${app.base}/#/questions`);
+  let release = () => {};
+  const hold = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/questions", async (route) => { if (route.request().method() === "POST") await hold; await route.continue(); });
+  await page.getByRole("button", { name: "Add a question" }).click();
+  const add = page.getByRole("dialog", { name: "Add a question" });
+  await add.getByLabel("Question", { exact: true }).fill("Describe the first incident");
+  await add.getByLabel("Interview stage").selectOption("behavioral");
+  const sent = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/api/questions"));
+  await add.getByRole("button", { name: "Add question" }).click();
+  await sent;
+  await add.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Add a question" }).click();
+  await add.getByLabel("Question", { exact: true }).fill("Describe the second incident");
+  const done = page.waitForResponse((response) => response.request().method() === "GET" && /\/api\/questions\/own%3A/.test(response.url()));
+  release();
+  await done;
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await expect(add.getByLabel("Question", { exact: true })).toHaveValue("Describe the second incident");
 });

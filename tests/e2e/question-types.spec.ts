@@ -88,10 +88,12 @@ for (const width of [1440, 390]) {
     const clear = page.getByRole("button", { name: "Clear search and filters" });
     await clear.click();
     await expect(search).toHaveValue("");
+    await expect(search).toBeFocused();
     await search.fill("a question that does not exist");
     await clear.focus();
     await page.keyboard.press("Enter");
     await expect(search).toHaveValue("");
+    await expect(search).toBeFocused();
     await expect(page.getByRole("link", { name: /Describe a disagreement with a colleague/ })).toBeVisible();
   });
 }
@@ -110,6 +112,9 @@ test("Back reveals the last result and falls back to the list heading for a hidd
   await expect(last).toBeFocused();
   await expect(last).toBeInViewport();
   await page.goto(`${app.base}/#/questions/${encodeURIComponent(coding.id)}`);
+  await page.getByRole("button", { name: "Back to questions" }).click();
+  await expect(page.getByRole("heading", { name: "Behavioral", exact: true })).toBeFocused();
+  await page.goto(`${app.base}/#/questions/does-not-exist`);
   await page.getByRole("button", { name: "Back to questions" }).click();
   await expect(page.getByRole("heading", { name: "Behavioral", exact: true })).toBeFocused();
 });
@@ -149,4 +154,47 @@ test("compatible filters survive adding and reclassification, and a failed type 
   await expect(page.getByLabel("Interview stage")).toHaveValue("behavioral");
   await expect(page.getByRole("group", { name: "Origin" }).getByRole("button", { name: "Yours" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("link", { name: /Describe a recovery plan/ })).toBeVisible();
+});
+
+test("a late type save cannot dismiss a newer edit form", async ({ page, t }) => {
+  const app = await startApp(t);
+  const question = await app.api<QuestionDetail>("POST", "/api/questions", { prompt: "Describe a delayed release", stages: ["behavioral"], type: "behavioral" });
+  await page.goto(`${app.base}/#/questions/${encodeURIComponent(question.id)}`);
+  await page.getByRole("button", { name: "Edit type" }).click();
+  const typeDialog = page.getByRole("dialog", { name: "Change question type" });
+  await typeDialog.getByLabel("Question type", { exact: true }).selectOption("coding");
+  let release = () => {};
+  const hold = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/questions/*/type", async (route) => { await hold; await route.continue(); });
+  const sent = page.waitForRequest((request) => request.method() === "PUT" && request.url().endsWith("/type"));
+  await typeDialog.getByRole("button", { name: "Save type" }).click();
+  await sent;
+  await typeDialog.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Edit question" }).click();
+  const edit = page.getByRole("dialog", { name: "Edit question" });
+  await edit.getByLabel("Question", { exact: true }).fill("Draft still being edited");
+  const done = page.waitForResponse((response) => response.request().method() === "PUT" && response.url().endsWith("/type"));
+  release();
+  await done;
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await expect(edit.getByLabel("Question", { exact: true })).toHaveValue("Draft still being edited");
+});
+
+test("a failed list refresh keeps the saved question open after Add and type changes", async ({ page, t }) => {
+  const app = await startApp(t);
+  await page.goto(`${app.base}/#/questions`);
+  await page.route("**/api/questions", (route) => route.request().method() === "GET" ? route.fulfill({ status: 503, json: { error: "List unavailable" } }) : route.continue());
+  await page.getByRole("button", { name: "Add a question" }).click();
+  const add = page.getByRole("dialog", { name: "Add a question" });
+  await add.getByLabel("Question", { exact: true }).fill("Describe a failed refresh");
+  await add.getByLabel("Interview stage").selectOption("behavioral");
+  await add.getByRole("button", { name: "Add question" }).click();
+  await expect(page.getByRole("heading", { name: "Describe a failed refresh" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "could not be refreshed" })).toBeVisible();
+  await page.getByRole("button", { name: "Edit type" }).click();
+  const typeDialog = page.getByRole("dialog", { name: "Change question type" });
+  await typeDialog.getByLabel("Question type", { exact: true }).selectOption("coding");
+  await typeDialog.getByRole("button", { name: "Save type" }).click();
+  await expect(page.getByLabel("Solution notes")).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "could not be refreshed" })).toBeVisible();
 });

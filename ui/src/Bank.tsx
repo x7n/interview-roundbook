@@ -21,11 +21,17 @@ export function Bank({ questionId, go }: { questionId: string | undefined; go: (
   const [stage, setStage] = useState(ALL);
   const [origin, setOrigin] = useState<"all" | "catalog" | "private">("all");
   const [dialog, setDialog] = useState<"add" | "edit" | "type" | null>(null);
+  const dialogEpoch = useRef(0);
+  const route = useRef(questionId);
+  route.current = questionId;
+  const changeDialog = (next: "add" | "edit" | "type" | null) => { dialogEpoch.current += 1; setTypeSaving(false); setDialog(next); };
+  const renderedEpoch = dialogEpoch.current;
   const [chosenType, setChosenType] = useState<QuestionType>("unclassified");
   const [typeError, setTypeError] = useState("");
   const [typeSaving, setTypeSaving] = useState(false);
   const returnPosition = useRef<{ top: number; id: string } | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   const { busy, act } = useAction();
   const notify = useNotify();
   const all = questions.data ?? [];
@@ -66,7 +72,8 @@ export function Bank({ questionId, go }: { questionId: string | undefined; go: (
     window.scrollTo(0, 0);
   };
   const move = (id: string) => { go(`/questions/${encodeURIComponent(id)}`); window.scrollTo(0, 0); };
-  const clearFilters = () => { setText(""); setScope("all"); setRole(ALL); setCompany(ALL); setStage(ALL); setOrigin("all"); };
+  const clearFilters = () => { setText(""); setScope("all"); setRole(ALL); setCompany(ALL); setStage(ALL); setOrigin("all"); searchRef.current?.focus(); };
+  const back = (id: string) => { returnPosition.current = { top: returnPosition.current?.top ?? 0, id }; go("/questions"); };
   const showSaved = (question: QuestionSummary) => {
     const matches = matchesFilters(question);
     setType(question.type);
@@ -75,6 +82,21 @@ export function Bank({ questionId, go }: { questionId: string | undefined; go: (
     if (!matches) { setRole(ALL); setCompany(ALL); setStage(ALL); setOrigin("all"); }
     return !matches;
   };
+  const finishSave = async (saved: QuestionDetail, epoch: number, from: string | undefined, kind: "add" | "type" | "edit") => {
+    if (dialogEpoch.current !== epoch || route.current !== from) return;
+    let refreshed: QuestionSummary[];
+    let refreshFailed = false;
+    try { refreshed = await api<QuestionSummary[]>("GET", "/api/questions"); }
+    catch { refreshed = [...all.filter((q) => q.id !== saved.id), saved]; refreshFailed = true; }
+    if (dialogEpoch.current !== epoch || route.current !== from) return;
+    questions.set(refreshed);
+    const current = refreshed.find((q) => q.id === saved.id) ?? saved;
+    const cleared = kind === "edit" ? false : showSaved(current);
+    changeDialog(null);
+    if (kind === "add") go(`/questions/${encodeURIComponent(saved.id)}`);
+    const message = kind === "edit" ? "Question saved." : `${kind === "add" ? "Added to" : "Moved to"} ${QUESTION_TYPES[current.type]}.${cleared ? " Filters cleared to show the question." : ""}`;
+    notify(`${message}${refreshFailed ? " The question list could not be refreshed." : ""}`);
+  };
   if (questions.error) return <Failed message={questions.error} />;
   if (!questions.data) return null;
   return (
@@ -82,7 +104,7 @@ export function Bank({ questionId, go }: { questionId: string | undefined; go: (
       <header className="page-head">
         <div><h1>Question bank</h1><p>Catalog questions are public and shared. Your answers, diagrams and own questions stay on this computer.</p></div>
         <div className="row">
-          <Button tone="primary" onClick={() => setDialog("add")}>Add a question</Button>
+          <Button tone="primary" onClick={() => changeDialog("add")}>Add a question</Button>
           <Button disabled={!!busy} onClick={() => act("refresh", async () => {
             const { updated, added, retired, version } = await api("POST", "/api/catalog/refresh");
             await questions.reload();
@@ -94,7 +116,7 @@ export function Bank({ questionId, go }: { questionId: string | undefined; go: (
         <div className="bank-tabs" role="group" aria-label="Question types">{types.map(([key, label]) => <button type="button" key={key} aria-pressed={type === key} onClick={() => { setType(key); if (words.length) setScope("current"); }}>{label} <span>{matching.filter((q) => q.type === key).length}</span></button>)}</div>
         <div className="bank-picker"><Select label="Question type" value={type} onChange={(value) => { setType(value as QuestionType); if (words.length) setScope("current"); }} options={types.map(([key, label]) => [key, `${label} (${matching.filter((q) => q.type === key).length})`])} /></div>
         <div className="filters">
-          <Field label="Search" className="grow">{(id) => <input id={id} type="search" value={text} onChange={(event) => { setText(event.target.value); if (!event.target.value.trim()) setScope("all"); }} />}</Field>
+          <Field label="Search" className="grow">{(id) => <input ref={searchRef} id={id} type="search" value={text} onChange={(event) => { setText(event.target.value); if (!event.target.value.trim()) setScope("all"); }} />}</Field>
           <Select label="Company" value={company} onChange={setCompany} options={[[ALL, "All companies"], ...choices.companies]} />
           <Select label="Role" value={role} onChange={setRole} options={[[ALL, "All roles"], ...choices.roles]} />
           <Select label="Interview stage" value={stage} onChange={setStage} options={[[ALL, "Any stage"], ...Object.entries(STAGES)] as [string, string][]} />
@@ -108,11 +130,11 @@ export function Bank({ questionId, go }: { questionId: string | undefined; go: (
         </div>
       </> : selected ? <>
         <nav className="row between" aria-label="Question navigation">
-          <Button onClick={() => { returnPosition.current = { top: returnPosition.current?.top ?? 0, id: selected.id }; go("/questions"); }}>Back to questions</Button>
+          <Button onClick={() => back(selected.id)}>Back to questions</Button>
           {index >= 0 && <div className="row"><Button disabled={index === 0} onClick={() => move(shown[index - 1]!.id)}>Previous</Button><span>{index + 1} of {shown.length}</span><Button disabled={index === shown.length - 1} onClick={() => move(shown[index + 1]!.id)}>Next</Button></div>}
         </nav>
         <QuestionWork key={JSON.stringify([selected.id, selected.prompt, selected.stages, selected.type, selected.topics, selected.retired])} id={selected.id} focusTitle onChanged={() => void questions.reload()}
-          actions={selected.origin === "private" && <div className="row"><Button small onClick={() => { setChosenType(selected.type); setTypeError(""); setDialog("type"); }}>{selected.type === "unclassified" ? "Choose type" : "Edit type"}</Button><Button small onClick={() => setDialog("edit")}>Edit question</Button><ConfirmButton ask="This deletes the question with its answer, design steps, diagrams and practice history, and takes it out of every company and job, with their notes and practiced marks for it." onConfirm={() => act("delete", async () => { await api("DELETE", `/api/questions/${encodeURIComponent(selected.id)}`); await questions.reload(); go("/questions"); })}>Delete</ConfirmButton></div>}>
+          actions={selected.origin === "private" && <div className="row"><Button small onClick={() => { setChosenType(selected.type); setTypeError(""); changeDialog("type"); }}>{selected.type === "unclassified" ? "Choose type" : "Edit type"}</Button><Button small onClick={() => changeDialog("edit")}>Edit question</Button><ConfirmButton ask="This deletes the question with its answer, design steps, diagrams and practice history, and takes it out of every company and job, with their notes and practiced marks for it." onConfirm={() => act("delete", async () => { await api("DELETE", `/api/questions/${encodeURIComponent(selected.id)}`); await questions.reload(); go("/questions"); })}>Delete</ConfirmButton></div>}>
           <QuestionCompanies key={selected.id} question={selected} reload={() => questions.reload()} />
           <QuestionPrep key={`prep-${selected.id}`} question={selected} reload={() => questions.reload()} />
           {(selected.usedIn.length > 0 || selected.heldBy.length > 0 || selected.companies.length > 0) && <div><h3>Where it comes up</h3><ul className="plain">
@@ -121,17 +143,17 @@ export function Bank({ questionId, go }: { questionId: string | undefined; go: (
             {selected.companies.map((c) => <li key={c.name + c.stage}>{c.name} · {STAGES[c.stage]} · <a href={c.sourceUrl} target="_blank" rel="noreferrer">public source</a></li>)}
           </ul></div>}
         </QuestionWork>
-      </> : <Empty title="Question not found"><Button onClick={() => go("/questions")}>Back to questions</Button></Empty>}
-      {dialog === "add" && <Dialog title="Add a question" onClose={() => setDialog(null)}><QuestionForm linkCompanies bankType={mixed || type === "unclassified" ? "" : type} stage={(stage || "") as Stage | ""} role={role || ANY_ROLE} onSaved={async (question) => { const saved = await api<QuestionDetail>("GET", `/api/questions/${encodeURIComponent(question.id)}`); await questions.reload(); setDialog(null); const cleared = showSaved(saved); go(`/questions/${encodeURIComponent(question.id)}`); notify(`Added to ${QUESTION_TYPES[question.type]}.${cleared ? " Filters cleared to show the question." : ""}`); }} /></Dialog>}
-      {dialog === "edit" && selected && <EditQuestion id={selected.id} onClose={() => setDialog(null)} onSaved={async () => { await questions.reload(); setDialog(null); notify("Question saved."); }} />}
-      {dialog === "type" && selected && <Dialog title="Change question type" onClose={() => setDialog(null)}><div className="stack"><p>{selected.prompt}</p><Select label="Question type" value={chosenType} onChange={(value) => setChosenType(value as QuestionType)} options={types} disabled={typeSaving} /><p className="muted">The ID, interview stages, links and saved work stay the same.</p>{typeError && <p className="failed" role="alert">{typeError}</p>}<Button tone="primary" disabled={typeSaving} onClick={async () => { if (typeSaving) return; setTypeSaving(true); setTypeError(""); try { const saved = await api<QuestionDetail>("PUT", `/api/questions/${encodeURIComponent(selected.id)}/type`, { type: chosenType }); await questions.reload(); const cleared = showSaved(saved); setDialog(null); notify(`Moved to ${QUESTION_TYPES[chosenType]}.${cleared ? " Filters cleared to show the question." : ""}`); } catch (error) { setTypeError((error as Error).message); } finally { setTypeSaving(false); } }}>Save type</Button></div></Dialog>}
+      </> : <Empty title="Question not found"><Button onClick={() => back(questionId)}>Back to questions</Button></Empty>}
+      {dialog === "add" && <Dialog title="Add a question" onClose={() => changeDialog(null)}><QuestionForm linkCompanies bankType={mixed || type === "unclassified" ? "" : type} stage={(stage || "") as Stage | ""} role={role || ANY_ROLE} onSaved={async (question) => { const saved = await api<QuestionDetail>("GET", `/api/questions/${encodeURIComponent(question.id)}`); await finishSave(saved, renderedEpoch, questionId, "add"); }} /></Dialog>}
+      {dialog === "edit" && selected && <EditQuestion id={selected.id} onClose={() => changeDialog(null)} onSaved={(question) => finishSave(question, renderedEpoch, questionId, "edit")} />}
+      {dialog === "type" && selected && <Dialog title="Change question type" onClose={() => changeDialog(null)}><div className="stack"><p>{selected.prompt}</p><Select label="Question type" value={chosenType} onChange={(value) => setChosenType(value as QuestionType)} options={types} disabled={typeSaving} /><p className="muted">The ID, interview stages, links and saved work stay the same.</p>{typeError && <p className="failed" role="alert">{typeError}</p>}<Button tone="primary" disabled={typeSaving} onClick={async () => { if (typeSaving) return; const epoch = dialogEpoch.current; const from = route.current; setTypeSaving(true); setTypeError(""); try { const saved = await api<QuestionDetail>("PUT", `/api/questions/${encodeURIComponent(selected.id)}/type`, { type: chosenType }); await finishSave(saved, epoch, from, "type"); } catch (error) { if (dialogEpoch.current === epoch && route.current === from) setTypeError((error as Error).message); } finally { if (dialogEpoch.current === epoch) setTypeSaving(false); } }}>Save type</Button></div></Dialog>}
     </section>
   );
 }
 
-function EditQuestion({ id, onSaved, onClose }: { id: string; onSaved: () => Promise<void>; onClose: () => void }) {
+function EditQuestion({ id, onSaved, onClose }: { id: string; onSaved: (question: QuestionDetail) => Promise<void>; onClose: () => void }) {
   const question = useApi<QuestionDetail>(`/api/questions/${encodeURIComponent(id)}`);
-  return <Dialog title="Edit question" onClose={onClose}>{question.data && <QuestionForm existing={question.data} onSaved={() => void onSaved()} />}</Dialog>;
+  return <Dialog title="Edit question" onClose={onClose}>{question.data && <QuestionForm existing={question.data} onSaved={onSaved} />}</Dialog>;
 }
 
 /** What removing a question from a company takes with it. The answer and diagram never go. */
