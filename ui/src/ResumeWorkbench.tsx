@@ -122,7 +122,10 @@ function Loaded({ resume, version, latest, latestText, shownText, sentTo, previe
           {upload}
         </div>
         {replacing}
-        {preview && <ResumeSheet body={shownText} />}
+        <div className={preview ? "editor editor-preview" : undefined}>
+          <div className="editor-text"><ResumeLines value={shownText} readOnly onChange={() => {}} /></div>
+          {preview && <ResumeSheet body={shownText} />}
+        </div>
       </div>
     );
   }

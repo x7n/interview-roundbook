@@ -12,7 +12,7 @@ interface Place { line: number; field: Field; end?: boolean }
  * removes it. The lines live here, so a line the person has not filled in yet keeps its place and kind; only the
  * text they have written goes to `onChange`.
  */
-export function ResumeLines({ value, onChange }: { value: string; onChange: (next: string) => void }) {
+export function ResumeLines({ value, onChange, readOnly = false }: { value: string; onChange: (next: string) => void; readOnly?: boolean }) {
   const [lines, setLines] = useState(() => parseLines(value));
   const [openJob, setOpenJob] = useState<number | null>(() => parseLines(value).findIndex((line) => line.kind === "entry"));
   const emitted = useRef(value);
@@ -92,9 +92,9 @@ export function ResumeLines({ value, onChange }: { value: string; onChange: (nex
         <button type="button" className="resume-job-summary" aria-expanded={openJob === index} onClick={() => setOpenJob(openJob === index ? null : index)}>
           <span>{line.text || "New job"}</span><span>{line.aside} · {count} {count === 1 ? "bullet" : "bullets"}</span>
         </button>
-        {openJob === index && <ResumeJobFields job={fields} onChange={(next) => commit(writeJob(lines, index, next))} />}
-        <ConfirmButton ask={`Remove ${line.text || "this job"} and its bullets?`} onConfirm={() => removeGroup(index)}>Remove job</ConfirmButton>
-        {(endsAt.get(jobEnd) ?? []).filter((header) => lines[header]?.kind === "section").map((header) => <Button key={header} small tone="quiet" onClick={() => addJob(header)} aria-label={`Add job to ${lines[header]!.text || "this section"}`}>+ Add job</Button>)}
+        {openJob === index && <fieldset className="resume-job-locked" disabled={readOnly}><ResumeJobFields job={fields} onChange={(next) => commit(writeJob(lines, index, next))} /></fieldset>}
+        {!readOnly && <ConfirmButton ask={`Remove ${line.text || "this job"} and its bullets?`} onConfirm={() => removeGroup(index)}>Remove job</ConfirmButton>}
+        {!readOnly && (endsAt.get(jobEnd) ?? []).filter((header) => lines[header]?.kind === "section").map((header) => <Button key={header} small tone="quiet" onClick={() => addJob(header)} aria-label={`Add job to ${lines[header]!.text || "this section"}`}>+ Add job</Button>)}
       </div>;
     }
     if (line.kind === "section") { section = line.text || "this section"; job = ""; }
@@ -112,18 +112,18 @@ export function ResumeLines({ value, onChange }: { value: string; onChange: (nex
     });
     return (
       <div key={index} className={line.kind === "blank" ? undefined : `line-row line-${line.kind}`}>
-        {lineBox(line, index, section, job, edit, keys(index, line))}
-        {(line.kind === "section" || line.kind === "entry") && (
+        <fieldset className="resume-job-locked" disabled={readOnly}>{lineBox(line, index, section, job, edit, keys(index, line))}</fieldset>
+        {!readOnly && (line.kind === "section" || line.kind === "entry") && (
           <ConfirmButton ask={line.kind === "entry" ? `Remove ${line.text || "this entry"} and its lines?` : `Remove ${line.text || "this section"} and everything under it?`} onConfirm={() => removeGroup(index)}>Remove {line.kind === "entry" ? "entry" : "section"}</ConfirmButton>
         )}
-        {closing}
+        {!readOnly && closing}
       </div>
     );
   });
   return (
     <div className="lines" ref={root}>
       {rows}
-      <div><Button small onClick={addSection}>+ Add section</Button></div>
+      {!readOnly && <div><Button small onClick={addSection}>+ Add section</Button></div>}
     </div>
   );
 }
