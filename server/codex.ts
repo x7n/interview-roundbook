@@ -4,6 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import type { AgentSignIn } from "../shared/types.ts";
 import { AppError } from "./errors.ts";
+import { startCodexLogin, type CodexLoginSession } from "./codex-login.ts";
 
 /** An agent CLI already installed on this computer, signed in by the person who installed it. */
 export interface AgentProvider {
@@ -67,6 +68,12 @@ export class CodexCli implements AgentProvider {
     if (!ok) return "not-logged-in";
     // An API key sign-in also succeeds here, and would bill that key.
     return /logged in using chatgpt/i.test(output) ? "logged-in" : "other-sign-in";
+  }
+
+  startSignIn(deadlineMs?: number): CodexLoginSession {
+    const command = this.#find();
+    if (!command) throw new AppError(409, "Install the Codex CLI, then check again.");
+    return startCodexLogin(command, { ...this.#env, PATH: this.#folders.join(delimiter) }, deadlineMs);
   }
 
   async test(): Promise<void> {
