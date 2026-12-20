@@ -1,14 +1,18 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { BLANK_RESUME } from "../../shared/resume.ts";
+import { ambiguous, cleaned, parseLines, unnamed } from "../../shared/lines.ts";
+import { orderImportedSections } from "../../shared/resumeImportOrder.ts";
 import type { Resume } from "../../shared/types.ts";
 import { api, sendPdf, useApi } from "./api.ts";
 import { ResumeWorkbench } from "./ResumeWorkbench.tsx";
+import { ResumeLines } from "./ResumeLines.tsx";
 import { ImportNotes, useGlyphCheck, type Imported } from "./resumeImport.tsx";
 import { Button, day, Dialog, Failed, Field, useAction } from "./ui.tsx";
 
 export function Resumes({ versionId, go }: { versionId: string | undefined; go: (path: string) => void }) {
   const resumes = useApi<Resume[]>("/api/resumes");
   const [creating, setCreating] = useState(false);
+  const [preview, setPreview] = useState(false);
   const list = resumes.data;
   if (resumes.error) return <Failed message={resumes.error} />;
   if (!list) return null;
@@ -22,7 +26,7 @@ export function Resumes({ versionId, go }: { versionId: string | undefined; go: 
     <section className="page">
       <header className="page-head">
         <div>
-          <h1>General résumé</h1>
+          <h1>Résumé</h1>
           <p>Keep one source of facts for every role. Tailoring for a position never edits it.</p>
         </div>
         {current && <Button onClick={() => setCreating(true)}>New résumé</Button>}
@@ -30,33 +34,8 @@ export function Resumes({ versionId, go }: { versionId: string | undefined; go: 
       {!current || !version ? (
         <div className="panel narrow"><NewResume onCreated={created} /></div>
       ) : (
-        <div className="library">
-          <nav aria-label="Saved résumés" className="library-list">
-            {[["For any role", general], ["For one position", tailored]].map(([label, group]) => (group as Resume[]).length > 0 && (
-              <div key={label as string}>
-                <h2>{label as string}</h2>
-                {(group as Resume[]).map((resume) => (
-                  <details key={resume.id} open={resume === current || undefined}>
-                    <summary>{resume.name}</summary>
-                    <ul>
-                      {resume.versions.toReversed().map((v) => (
-                        <li key={v.id}>
-                          <a href={`#/resume/${v.id}`} aria-current={v === version ? "true" : undefined}>
-                            <span>v{v.number}{v.submissions > 0 && <b className="sent">Sent</b>}</span>
-                            <small>{[day(v.createdAt), v.note].filter(Boolean).join(" · ")}</small>
-                          </a>
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                ))}
-              </div>
-            ))}
-          </nav>
-          <div className="stack">
-            <ResumeHeader resume={current} versionId={version.id} fileId={version.fileId} label={version.label} reload={resumes.reload} />
-            <ResumeWorkbench key={version.id} resume={current} version={version} reload={resumes.reload} go={go} />
-          </div>
+        <div className="stack">
+          <ResumeWorkbench key={version.id} resume={current} version={version} preview={preview} reload={resumes.reload} go={go} renderHeader={(upload, more) => <ResumeHeader resume={current} general={general} tailored={tailored} versionId={version.id} fileId={version.fileId} label={version.label} preview={preview} setPreview={setPreview} reload={resumes.reload} upload={upload} more={more} />} />
         </div>
       )}
       {creating && <Dialog title="New résumé" onClose={() => setCreating(false)}><NewResume onCreated={created} /></Dialog>}
@@ -64,22 +43,38 @@ export function Resumes({ versionId, go }: { versionId: string | undefined; go: 
   );
 }
 
-function ResumeHeader({ resume, versionId, fileId, label, reload }: { resume: Resume; versionId: string; fileId: string | null; label: string; reload: () => Promise<void> }) {
+function ResumeHeader({ resume, general, tailored, versionId, fileId, label, preview, setPreview, reload, upload, more }: { resume: Resume; general: Resume[]; tailored: Resume[]; versionId: string; fileId: string | null; label: string; preview: boolean; setPreview: (value: boolean) => void; reload: () => Promise<void>; upload: ReactNode; more: ReactNode }) {
   const [name, setName] = useState<string | null>(null);
   const { act } = useAction();
   return (
     <div className="row between">
-      {name === null ? (
-        <div className="row"><h2>{label}</h2><Button tone="quiet" small onClick={() => setName(resume.name)}>Rename</Button></div>
-      ) : (
-        <form className="row" onSubmit={(event) => { event.preventDefault(); void act("rename", async () => { await api("PATCH", `/api/resumes/${resume.id}`, { name }); await reload(); setName(null); }); }}>
-          <input aria-label="Résumé name" value={name} autoFocus onChange={(event) => setName(event.target.value)} />
-          <Button type="submit" small>Save name</Button>
-        </form>
-      )}
+      <details className="resume-version-menu">
+        <summary><h2>{label}</h2></summary>
+        <nav aria-label="Saved résumés" className="library-list resume-version-list">
+          {([["For any role", general], ["For one position", tailored]] as const).map(([groupLabel, group]) => group.length > 0 && <div key={groupLabel}>
+            <h3>{groupLabel}</h3>
+            {group.map((item) => <div key={item.id}>
+              <strong>{item.name}</strong>
+              <ul>{item.versions.toReversed().map((v) => <li key={v.id}>
+                <a href={`#/resume/${v.id}`} aria-current={v.id === versionId ? "true" : undefined} onClick={(event) => event.currentTarget.closest("details")?.removeAttribute("open")}>
+                  <span>v{v.number}{v.submissions > 0 && <b className="sent">Sent</b>}</span>
+                  <small>{[day(v.createdAt), v.note].filter(Boolean).join(" · ")}</small>
+                </a>
+              </li>)}</ul>
+            </div>)}
+          </div>)}
+          {name === null ? <Button tone="quiet" small onClick={() => setName(resume.name)}>Rename</Button> : <form className="row" onSubmit={(event) => { event.preventDefault(); void act("rename", async () => { await api("PATCH", `/api/resumes/${resume.id}`, { name }); await reload(); setName(null); }); }}>
+            <input aria-label="Résumé name" value={name} autoFocus onChange={(event) => setName(event.target.value)} />
+            <Button type="submit" small>Save name</Button>
+          </form>}
+        </nav>
+      </details>
       <div className="row">
-        {fileId && <a className="btn btn-small" href={`/api/files/${fileId}`}>Original file</a>}
+        {upload}
+        <Button small aria-expanded={preview} onClick={() => setPreview(!preview)}>{preview ? "Hide preview" : "Preview"}</Button>
         <a className="btn btn-small" href={`/api/versions/${versionId}/pdf`}>Download PDF</a>
+        {fileId && <a className="btn btn-small" href={`/api/files/${fileId}`}>Original file</a>}
+        {more}
       </div>
     </div>
   );
@@ -87,12 +82,13 @@ function ResumeHeader({ resume, versionId, fileId, label, reload }: { resume: Re
 
 function NewResume({ onCreated }: { onCreated: (versionId: string) => Promise<void> }) {
   const [name, setName] = useState("General");
-  const [body, setBody] = useState("");
+  const [body, setBody] = useState(BLANK_RESUME);
+  const [mode, setMode] = useState<"structured" | "text">("structured");
   const [imported, setImported] = useState<Imported | null>(null);
   const { busy, act } = useAction();
   const glyphs = useGlyphCheck(body, imported?.kind === "markdown");
   useEffect(() => {
-    if (!body && !imported && name === "General") return;
+    if (body === BLANK_RESUME && !imported && name === "General") return;
     const leaving = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener("beforeunload", leaving);
     return () => window.removeEventListener("beforeunload", leaving);
@@ -100,9 +96,10 @@ function NewResume({ onCreated }: { onCreated: (versionId: string) => Promise<vo
   const importFile = (file: File) =>
     act("import", async () => {
       const result = await sendPdf<Imported>("/api/resumes/import", file);
-      setImported(result);
-      setBody(result.text);
-      if (result.kind === "markdown") glyphs.seed(result.text, result.missing);
+      const ordered = orderImportedSections(result.text);
+      setImported({ ...result, notes: [...result.notes, ...(ordered.moved.length ? [`Moved ${ordered.moved.join(", ")} to the standard section order.`] : [])] });
+      setBody(ordered.text);
+      if (result.kind === "markdown") glyphs.seed(ordered.text, result.missing);
     });
   return (
     <form
@@ -110,7 +107,7 @@ function NewResume({ onCreated }: { onCreated: (versionId: string) => Promise<vo
       onSubmit={(event) => {
         event.preventDefault();
         void act("save", async () => {
-          const { versionId } = await api("POST", "/api/resumes", { name, body, fileId: imported?.fileId, note: imported ? `Imported from ${imported.name}` : "" });
+          const { versionId } = await api("POST", "/api/resumes", { name, body: cleaned(body), fileId: imported?.fileId, note: imported ? `Imported from ${imported.name}` : "" });
           await onCreated(versionId);
         });
       }}
@@ -123,9 +120,14 @@ function NewResume({ onCreated }: { onCreated: (versionId: string) => Promise<vo
         <Button onClick={() => { setBody(BLANK_RESUME); setImported(null); }}>Start from a blank outline</Button>
       </div>
       <ImportNotes imported={imported} glyphs={glyphs} body={body} />
-      <Field label="Name">{(id) => <input id={id} value={name} required onChange={(event) => setName(event.target.value)} />}</Field>
-      <Field label="Résumé text" hint="Or paste your résumé. Imported Markdown is converted to this form. Use # name, ## section, ### title | dates, - bullet and **bold**.">{(id) => <textarea id={id} className="mono" rows={14} required value={body} onChange={(event) => setBody(event.target.value)} />}</Field>
-      <div><Button tone="primary" type="submit" disabled={!!busy || !body.trim() || glyphs.blocked}>Save as version 1</Button></div>
+      <Field label="Résumé name">{(id) => <input id={id} value={name} required onChange={(event) => setName(event.target.value)} />}</Field>
+      <details className="resume-more">
+        <summary className="btn btn-small">More</summary>
+        <div className="resume-more-menu"><Button small onClick={() => setMode(mode === "structured" ? "text" : "structured")}>{mode === "structured" ? "As text" : "Structured"}</Button></div>
+      </details>
+      {mode === "structured" ? <ResumeLines value={body} onChange={setBody} /> : <Field label="Résumé text" hint="Use # name, ## section, ### title | dates, - bullet and **bold**.">{(id) => <textarea id={id} className="mono" rows={14} value={body} onChange={(event) => setBody(event.target.value)} />}</Field>}
+      {(unnamed(parseLines(body)).length > 0 || ambiguous(parseLines(body)).length > 0) && <p className="warning" role="alert">Give every section and job a title, and reword text that starts with a heading or bullet mark before saving.</p>}
+      <div><Button tone="primary" type="submit" disabled={!!busy || !body.trim() || glyphs.blocked || unnamed(parseLines(body)).length > 0 || ambiguous(parseLines(body)).length > 0}>Save as version 1</Button></div>
     </form>
   );
 }

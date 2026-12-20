@@ -189,6 +189,20 @@ blockquote { padding: 2px 0 2px 12px; border-left: 2px solid var(--chosen-line);
 .editor-text { display: grid; gap: 14px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .editor-text textarea { min-height: min(620px, 68vh); }
 .editor-text .save-bar { position: sticky; bottom: 0; padding: 12px 0; background: var(--bg); border-top: 1px solid var(--line); }
+.resume-job { border: 1px solid var(--line); border-radius: 8px; padding: 12px; display: grid; gap: 10px; }
+.resume-job-locked { border: 0; padding: 0; margin: 0; min-width: 0; }
+.resume-section, .resume-section fieldset, .resume-section label { display: grid; gap: 8px; }
+.resume-section { padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.editor-text .resume-section textarea { min-height: 8em; width: 100%; }
+.resume-job-summary { display: flex; justify-content: space-between; gap: 12px; width: 100%; padding: 8px; border: 0; border-radius: 4px; background: var(--sunk); color: var(--ink); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.resume-job-summary span:last-child { color: var(--muted); font-weight: 400; }
+.resume-job-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.resume-job-fields label { display: grid; gap: 4px; }
+.resume-job-fields .resume-current { display: flex; align-items: center; align-self: end; gap: 8px; min-height: 37px; }
+.lines .resume-current input { min-height: 0; margin: 0; }
+.resume-job-fields input:not([type="checkbox"]) { width: 100%; min-width: 0; }
+.resume-job-fields .resume-achievements { grid-column: 1 / -1; }
+.editor-text .resume-achievements textarea { min-height: 12em; overflow-y: hidden; resize: vertical; }
 .lines { display: grid; gap: 6px; }
 .lines textarea, .lines input { min-height: 36px; }
 .lines textarea { min-height: 36px; field-sizing: content; resize: none; }
@@ -294,6 +308,12 @@ blockquote { padding: 2px 0 2px 12px; border-left: 2px solid var(--chosen-line);
 /* Résumés and workspace */
 .library { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 28px; align-items: start; }
 .library-list { display: grid; gap: 20px; }
+.resume-version-menu, .resume-more { position: relative; }
+.resume-more-menu { position: absolute; z-index: 4; right: 0; top: 100%; display: grid; gap: 8px; width: max-content; max-width: 85vw; padding: 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--card); box-shadow: 0 6px 18px #0002; }
+.resume-version-menu > summary { cursor: pointer; }
+.resume-version-menu > summary h2 { display: inline; }
+.resume-version-list { position: absolute; z-index: 4; top: 100%; left: 0; width: min(320px, 85vw); max-height: 60vh; overflow: auto; padding: 12px; background: var(--card); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: 0 6px 18px #0002; }
+.resume-version-list h3 { font-size: 12px; color: var(--muted); }
 .library-list h2 { font-size: 12.5px; color: var(--muted); margin-bottom: 6px; }
 .library-list summary { padding: 5px 0; font-weight: 600; }
 .library-list li a { display: grid; gap: 1px; padding: 7px 10px; border-radius: 6px; text-decoration: none; }
@@ -314,7 +334,7 @@ dd { overflow-wrap: anywhere; }
 @media (max-width: 1120px) {
   .board-layout, .two-columns, .openings, .editor, .library { grid-template-columns: minmax(0, 1fr); }
   .focus, .sheet, .opening-detail { position: static; max-height: none; }
-  .opening-detail { order: -1; }
+  .opening-detail, .editor-preview > .sheet { order: -1; }
 }
 @media (max-width: 800px) {
   .line-entry-fields { grid-template-columns: minmax(0, 1fr); }

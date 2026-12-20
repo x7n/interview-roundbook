@@ -31,6 +31,7 @@ test("unavailable local editing gives instructions in the dialog instead of a Wo
   let state = "not-running";
   await page.route("**/api/ai", (route) => route.fulfill({ json: { state, model: null, models: [], hosted: [], port: 11434, recommended: "qwen3:8b" } }));
   await page.goto(`${app.base}/#/resume`);
+  await page.getByText("More", { exact: true }).click();
   await page.getByRole("button", { name: "Suggest edits with the local model" }).click();
   let dialog = page.getByRole("dialog");
   await expect(dialog.getByText("Install or start Ollama on this computer, then reopen this tool.", { exact: false })).toBeVisible();

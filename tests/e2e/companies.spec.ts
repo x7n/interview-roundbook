@@ -116,7 +116,7 @@ test("the menu keeps seven places and no company names with 100 companies, by ke
   await expect(page).toHaveURL(/#\/openings$/);
   await current(page, "Openings");
   const first = (await app.api<{ id: string; name: string }[]>("GET", "/api/companies"))[0]!;
-  const pages: [string, string][] = [["today", "Goal"], ["companies", "Companies"], [`companies/${first.id}`, first.name], ["questions", "Question bank"], ["resume", "General résumé"], ["workspace", "Workspace"], ["board", "Position board"]];
+  const pages: [string, string][] = [["today", "Goal"], ["companies", "Companies"], [`companies/${first.id}`, first.name], ["questions", "Question bank"], ["resume", "Résumé"], ["workspace", "Workspace"], ["board", "Position board"]];
   for (const [hash, heading] of pages) {
     await page.goto(`${app.base}/#/${hash}`);
     await expect(page.getByRole("heading", { name: heading, level: 1 }), `${hash} has not loaded`).toBeVisible();

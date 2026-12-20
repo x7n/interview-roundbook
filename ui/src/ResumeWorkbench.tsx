@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ambiguous, cleaned, parseLines, unnamed } from "../../shared/lines.ts";
+import { orderImportedSections } from "../../shared/resumeImportOrder.ts";
 import type { Resume, ResumeVersionSummary, SentTo } from "../../shared/types.ts";
 import { api, sendPdf, useApi } from "./api.ts";
 import { Assistant, peekDraft, useDraft } from "./ResumeEditor.tsx";
@@ -17,18 +18,18 @@ export const draftKey = (resumeId: string): string => `resume:${resumeId}`;
  * The page for one version of one résumé. Only the newest version can be edited, and only as a draft of the next
  * one; every other version reads as it was saved and offers "Start from this one".
  */
-export function ResumeWorkbench({ resume, version, reload, go }: { resume: Resume; version: ResumeVersionSummary; reload: () => Promise<void>; go: (path: string) => void }) {
+export function ResumeWorkbench({ resume, version, preview, reload, go, renderHeader }: { resume: Resume; version: ResumeVersionSummary; preview: boolean; reload: () => Promise<void>; go: (path: string) => void; renderHeader: (upload: ReactNode, more: ReactNode) => ReactNode }) {
   const latest = resume.versions.at(-1)!;
   const latestBody = useApi<{ body: string }>(`/api/versions/${latest.id}`);
   const shownBody = useApi<{ body: string; sentTo: SentTo[] }>(`/api/versions/${version.id}`);
   const error = latestBody.error || shownBody.error;
   if (error) return <Failed message={error} />;
   if (!latestBody.data || !shownBody.data) return null;
-  return <Loaded resume={resume} version={version} latest={latest} latestText={latestBody.data.body} shownText={shownBody.data.body} sentTo={shownBody.data.sentTo} reload={reload} go={go} />;
+  return <Loaded resume={resume} version={version} latest={latest} latestText={latestBody.data.body} shownText={shownBody.data.body} sentTo={shownBody.data.sentTo} preview={preview} reload={reload} go={go} renderHeader={renderHeader} />;
 }
 
-function Loaded({ resume, version, latest, latestText, shownText, sentTo, reload, go }: {
-  resume: Resume; version: ResumeVersionSummary; latest: ResumeVersionSummary; latestText: string; shownText: string; sentTo: SentTo[]; reload: () => Promise<void>; go: (path: string) => void;
+function Loaded({ resume, version, latest, latestText, shownText, sentTo, preview, reload, go, renderHeader }: {
+  resume: Resume; version: ResumeVersionSummary; latest: ResumeVersionSummary; latestText: string; shownText: string; sentTo: SentTo[]; preview: boolean; reload: () => Promise<void>; go: (path: string) => void; renderHeader: (upload: ReactNode, more: ReactNode) => ReactNode;
 }) {
   const key = draftKey(resume.id);
   const draft = useDraft(key, latestText);
@@ -74,9 +75,11 @@ function Loaded({ resume, version, latest, latestText, shownText, sentTo, reload
         notify(`${file.name} was read, but you changed the draft meanwhile, so it was not applied. Upload it again.`, "error");
         return;
       }
-      origins.set(key, { parentId: latest.id, file: result });
-      if (result.kind === "markdown") glyphs.seed(cleaned(result.text), result.missing);
-      draft.set(result.text);
+      const ordered = orderImportedSections(result.text);
+      const imported = { ...result, notes: [...result.notes, ...(ordered.moved.length ? [`Moved ${ordered.moved.join(", ")} to the standard section order.`] : [])] };
+      origins.set(key, { parentId: latest.id, file: imported });
+      if (result.kind === "markdown") glyphs.seed(cleaned(ordered.text), result.missing);
+      draft.set(ordered.text);
       setWaiting(null);
       redraw((n) => n + 1);
       if (!isLatest && here()) go(`/resume/${latest.id}`);
@@ -113,29 +116,34 @@ function Loaded({ resume, version, latest, latestText, shownText, sentTo, reload
   if (!editable) {
     return (
       <div className="stack">
+        {renderHeader(upload, null)}
         <ReadOnlyNotice resume={resume} version={version} sentTo={sentTo} />
         {unsaved && !isLatest && <p className="note">You have unsaved edits to {latest.label}. <a href={`#/resume/${latest.id}`}>Go to them</a></p>}
         <div className="row">
           {unsaved
             ? <ConfirmButton ask="Replace your unsaved edits with this version?" onConfirm={startFrom}>Start from this one</ConfirmButton>
             : <Button tone="primary" onClick={startFrom}>Start from this one</Button>}
-          {upload}
         </div>
         {replacing}
-        <ResumeSheet body={shownText} />
+        <div className={preview ? "editor editor-preview" : undefined}>
+          <div className="editor-text"><ResumeLines value={shownText} readOnly onChange={() => {}} /></div>
+          {preview && <ResumeSheet body={shownText} />}
+        </div>
       </div>
     );
   }
+  const more = <details className="resume-more">
+    <summary className="btn btn-small">More</summary>
+    <div className="resume-more-menu">
+      <Segmented label="Edit as" value={mode} onChange={setMode} options={[["lines", "Structured"], ["text", "As text"]]} />
+      <Button small onClick={() => setAssist(true)}>Suggest edits with the local model</Button>
+    </div>
+  </details>;
   return (
-    <div className="editor">
+    <div className="stack">
+      {renderHeader(upload, more)}
+      <div className={preview ? "editor editor-preview" : undefined}>
       <fieldset className="editor-text" disabled={!!busy}>
-        <div className="row between">
-          <Segmented label="Edit as" value={mode} onChange={setMode} options={[["lines", "Line by line"], ["text", "As text"]]} />
-          <div className="row">
-            {upload}
-            <Button small onClick={() => setAssist(true)}>Suggest edits with the local model</Button>
-          </div>
-        </div>
         {replacing}
         {unsaved && <p className="muted small" role="status">{origin.parentId && origin.parentId !== latest.id ? "A draft that started from an earlier version." : "Unsaved edits."} Saving makes version {next}; {latest.label} stays as it is.</p>}
         <ImportNotes imported={origin.file} glyphs={glyphs} body={saved} />
@@ -158,8 +166,9 @@ function Loaded({ resume, version, latest, latestText, shownText, sentTo, reload
           {(unsaved || started) && <Button tone="quiet" onClick={forget}>Discard edits</Button>}
         </div>
       </fieldset>
-      <ResumeSheet body={saved} />
+      {preview && <ResumeSheet body={saved} />}
       {assist && <Assistant resume={draft.value} positionId={resume.positionId ?? undefined} onAccept={(edit) => draft.set(draft.value.replace(edit.find, () => edit.replace))} onClose={() => setAssist(false)} />}
+      </div>
     </div>
   );
 }

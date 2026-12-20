@@ -48,6 +48,7 @@ test("a suggested edit changes the draft only once it is accepted", async ({ pag
   });
   await app.api("PUT", "/api/ai", { port: ollama.port });
   await page.goto(`${app.base}/#/resume`);
+  await page.getByText("More", { exact: true }).click();
   await page.getByRole("button", { name: "As text" }).click();
   const draft = page.getByLabel("Résumé text");
   await page.getByRole("button", { name: "Suggest edits with the local model" }).click();

@@ -119,3 +119,19 @@ export function groupEnd(lines: Line[], index: number): number {
 }
 
 export const blankLine = (kind: LineKind): Line => ({ kind, text: "", aside: "" });
+
+export function moveGroup(lines: Line[], index: number, direction: -1 | 1): Line[] {
+  const kind = lines[index]?.kind;
+  if (kind !== "section" && kind !== "entry") return lines;
+  const sectionStart = kind === "entry" ? lines.findLastIndex((line, at) => at < index && line.kind === "section") : -1;
+  const sectionEnd = kind === "entry" ? lines.findIndex((line, at) => at > index && (line.kind === "section" || line.kind === "name")) : -1;
+  const peers = lines.flatMap((line, at) => line.kind === kind && (kind === "section" || (at > sectionStart && (sectionEnd < 0 || at < sectionEnd))) ? [at] : []);
+  const at = peers.indexOf(index);
+  const other = peers[at + direction];
+  if (other === undefined) return lines;
+  const first = Math.min(index, other);
+  const second = Math.max(index, other);
+  const firstEnd = groupEnd(lines, first) + 1;
+  const secondEnd = groupEnd(lines, second) + 1;
+  return [...lines.slice(0, first), ...lines.slice(second, secondEnd), ...lines.slice(firstEnd, second), ...lines.slice(first, firstEnd), ...lines.slice(secondEnd)];
+}

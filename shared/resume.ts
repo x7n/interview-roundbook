@@ -15,11 +15,9 @@ email · phone · city · link
 ### Title, Company | Start–End
 - 
 
-## Projects
+## Education
 
 ## Skills
-
-## Education
 `;
 
 export function parseResume(body: string): ResumeBlock[] {
