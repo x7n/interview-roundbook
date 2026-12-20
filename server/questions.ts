@@ -1,10 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
-import { ANY_ROLE, DESIGN_LISTS, DESIGN_PARTS, QUESTION_TYPES, legacyQuestionType, type DesignPart, type QuestionDetail, type QuestionSummary, type QuestionType, type Stage } from "../shared/types.ts";
+import { BEHAVIORAL_CATEGORIES, type BehavioralCategory, ANY_ROLE, DESIGN_LISTS, DESIGN_PARTS, QUESTION_TYPES, legacyQuestionType, type DesignPart, type QuestionDetail, type QuestionSummary, type QuestionType, type Stage } from "../shared/types.ts";
 import { all, get, HAS_ANSWER, HAS_DIAGRAM, newId, now, run } from "./db.ts";
 import { AppError, notFound } from "./errors.ts";
 import { checkStage } from "./rounds.ts";
 
 interface QuestionRow {
+  category: BehavioralCategory | null;
   id: string;
   origin: "catalog" | "private";
   type: QuestionType;
@@ -21,7 +22,7 @@ interface QuestionRow {
 }
 
 const QUESTIONS = `
-  SELECT q.*, ${HAS_ANSWER} AS has_answer, ${HAS_DIAGRAM} AS has_diagram
+  SELECT q.*, CASE WHEN q.type='behavioral' THEN (SELECT category FROM behavioral_categories WHERE question_id=q.id) END AS category, ${HAS_ANSWER} AS has_answer, ${HAS_DIAGRAM} AS has_diagram
   FROM questions q`;
 
 type Held = Omit<QuestionSummary["heldBy"][number], "rounds"> & { question_id: string; rounds?: QuestionSummary["heldBy"][number]["rounds"] };
@@ -58,7 +59,7 @@ function withRounds(held: Held[], placed: Placed[]): Held[] {
 
 function summary(row: QuestionRow, uses: Use[], held: Held[]): QuestionSummary {
   return {
-    id: row.id, origin: row.origin, type: row.type, prompt: row.prompt,
+    id: row.id, ...(row.category ? {category: row.category} : {}), origin: row.origin, type: row.type, prompt: row.prompt,
     roles: JSON.parse(row.roles), topics: JSON.parse(row.topics), stages: JSON.parse(row.stages), companies: JSON.parse(row.companies),
     source: row.source ? JSON.parse(row.source) : null, license: row.license, retired: row.retired === 1,
     hasAnswer: row.has_answer === 1, hasDiagram: row.has_diagram === 1,
@@ -94,7 +95,23 @@ export function questionDetail(db: DatabaseSync, id: string): QuestionDetail {
   };
 }
 
+// Personal metadata applies to catalog and private questions alike. Changing type
+// hides a prior assignment until the question returns to Behavioral.
+export function assignCategory(db: DatabaseSync, id: string, category: unknown) {
+  const question = get<{ type: string }>(db, "SELECT type FROM questions WHERE id=?", id);
+  if (!question) throw notFound("This question");
+  if (question.type !== "behavioral") throw new AppError(400, "Only behavioral questions can have a category.");
+  if (category === null) {
+    run(db, "DELETE FROM behavioral_categories WHERE question_id=?", id);
+  } else {
+    if (typeof category !== "string" || !BEHAVIORAL_CATEGORIES.some(label => label === category))
+      throw new AppError(400, "Choose a behavioral category or Uncategorized.");
+    run(db, "INSERT OR REPLACE INTO behavioral_categories(question_id, category) VALUES (?, ?)", id, category);
+  }
+}
+
 export interface QuestionInput {
+  category?: unknown;
   prompt: string;
   roles: string[];
   topics: string[];

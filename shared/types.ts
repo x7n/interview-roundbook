@@ -11,6 +11,17 @@ export const STAGES = {
 } as const;
 export type Stage = keyof typeof STAGES;
 
+export const BEHAVIORAL_CATEGORIES = [
+  "Leadership & Ownership",
+  "Collaboration & Influence",
+  "Problem Solving & Judgment",
+  "Execution & Results",
+  "Failure & Growth",
+  "Innovation & Strategy",
+  "Values & Motivation",
+] as const;
+export type BehavioralCategory = typeof BEHAVIORAL_CATEGORIES[number];
+
 export const QUESTION_TYPES = {
   behavioral: "Behavioral",
   "system-design": "System Design",
@@ -61,6 +72,7 @@ export interface Catalog {
 export type RoundOrigin = "employer" | "suggested" | "own";
 
 export interface QuestionSummary {
+  category?: BehavioralCategory | null;
   id: string;
   origin: "catalog" | "private";
   type: QuestionType;
@@ -102,6 +114,7 @@ export interface QuestionDetail extends QuestionSummary {
 }
 
 export interface RoundQuestion {
+  category?: BehavioralCategory | null;
   type?: QuestionType;
   id: string;
   prompt: string;

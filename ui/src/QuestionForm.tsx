@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { ROLE_FAMILIES } from "../../shared/roles.ts";
-import { ANY_ROLE, QUESTION_TYPES, STAGES, type QuestionDetail, type QuestionType, type Stage } from "../../shared/types.ts";
+import { BEHAVIORAL_CATEGORIES, ANY_ROLE, QUESTION_TYPES, STAGES, type QuestionDetail, type QuestionType, type Stage } from "../../shared/types.ts";
 import { api } from "./api.ts";
 import { CompanyPicker, resolvePicked, type Picked } from "./CompanyPicker.tsx";
 import { Button, Field, Select } from "./ui.tsx";
@@ -14,6 +14,8 @@ export function QuestionForm({ existing, stage = "behavioral", role = ANY_ROLE, 
   const [prompt, setPrompt] = useState(existing?.prompt ?? "");
   const [chosenStage, setStage] = useState<string>(existing?.stages[0] ?? stage);
   const [chosenType, setType] = useState<string>(existing?.type ?? bankType ?? "");
+  const behavioral = (existing || bankType !== undefined ? chosenType : chosenStage) === "behavioral";
+  const [category, setCategory] = useState<string>(existing?.category ?? "");
   const [chosenRole, setRole] = useState(existing?.roles[0] ?? role);
   const [topics, setTopics] = useState(existing?.topics.join(", ") ?? "");
   const [companies, setCompanies] = useState<Picked[]>([]);
@@ -31,7 +33,9 @@ export function QuestionForm({ existing, stage = "behavioral", role = ANY_ROLE, 
     setError("");
     try {
       if (bankType !== undefined && (!chosenType || !chosenStage)) throw new Error(!chosenType ? "Choose a question type." : "Choose an interview stage.");
-      const input = { prompt, stages: [chosenStage], roles: [chosenRole], topics: topics.split(","), ...(bankType === undefined ? {} : { type: chosenType }) };
+      const input = { prompt, ...(behavioral && category !== (existing?.category ?? "") ? {category: category || null} : {}), stages: existing?.stages[0] === chosenStage ? existing.stages : [chosenStage],
+        roles: existing?.roles[0] === chosenRole ? existing.roles : [chosenRole],
+        topics: existing?.topics.join(", ") === topics ? existing.topics : topics.split(","), ...(bankType === undefined ? {} : { type: chosenType }) };
       if (existing) saved.current = await api<QuestionDetail>("PUT", `/api/questions/${existing.id}`, input);
       else if (!saved.current) {
         saved.current = await api<QuestionDetail>("POST", "/api/questions", input);
@@ -61,6 +65,7 @@ export function QuestionForm({ existing, stage = "behavioral", role = ANY_ROLE, 
       <fieldset className="stack bare" disabled={busy}>
       <Field label="Question">{(id) => <textarea id={id} rows={3} value={prompt} required autoFocus disabled={lock} onChange={(event) => setPrompt(event.target.value)} />}</Field>
       {bankType !== undefined && <Select label="Question type" value={chosenType} onChange={setType} options={[["", "Choose a type"], ...Object.entries(QUESTION_TYPES).filter(([key]) => key !== "unclassified")] as [string, string][]} disabled={lock} />}
+      {behavioral && <Select label="Primary category" value={category} onChange={setCategory} options={[["","Uncategorized"], ...BEHAVIORAL_CATEGORIES]} disabled={lock} />}
       <div className="grid-2">
         <Select label="Interview stage" value={chosenStage} onChange={setStage} options={bankType !== undefined ? [["", "Choose a stage"], ...STAGE_OPTIONS] : STAGE_OPTIONS} disabled={lock} />
         <Select label="Role" value={chosenRole} onChange={setRole} options={roles} disabled={lock} />

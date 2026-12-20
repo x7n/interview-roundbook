@@ -341,6 +341,10 @@ export function openDatabase(db: DatabaseSync): void {
   openCore(db);
   // Additive side tables keep older clients able to open the same workspace.
   db.exec(`
+    CREATE TABLE IF NOT EXISTS behavioral_categories (
+      question_id TEXT PRIMARY KEY REFERENCES questions(id) ON DELETE CASCADE,
+      category TEXT NOT NULL
+    ) STRICT;
     CREATE TABLE IF NOT EXISTS stage_prep (
       id TEXT PRIMARY KEY REFERENCES process_rounds(id) ON DELETE CASCADE,
       parallel TEXT NOT NULL, done INTEGER NOT NULL, minutes INTEGER NOT NULL, notes TEXT NOT NULL

@@ -39,7 +39,7 @@ import {
   saveAsCompanyProcess, saveNote, setPracticed, setResult, setStage, undoMove, unlinkQuestion, updatePosition, updateRound,
 } from "./positions.ts";
 import {
-  addQuestion, listQuestions, questionDetail, readDiagram, reclassifyQuestion, removeQuestion, saveAnswer, saveDesignPart, saveDiagram, updateQuestion, type QuestionInput,
+  addQuestion, assignCategory, listQuestions, questionDetail, readDiagram, reclassifyQuestion, removeQuestion, saveAnswer, saveDesignPart, saveDiagram, updateQuestion, type QuestionInput,
 } from "./questions.ts";
 import {
   addVersion, createResume, isMarkdownName, listResumes, readFile, readMarkdown, recordSubmission, renameResume, saveTailored, storeMarkdown, storePdf,
@@ -359,13 +359,29 @@ export function createApp(workspace: AppWorkspace, client = new PublicClient(), 
   // Questions
   const questionInput = async (json: () => Promise<Record<string, unknown>>): Promise<QuestionInput> => {
     const body = await json();
-    return { prompt: str(body.prompt, 4_000), roles: strings(body.roles ?? []), topics: strings(body.topics ?? []), stages: strings(body.stages ?? []), ...(body.type === undefined ? {} : { type: str(body.type) }) };
+    return { category: body.category, prompt: str(body.prompt, 4_000), roles: strings(body.roles ?? []), topics: strings(body.topics ?? []), stages: strings(body.stages ?? []), ...(body.type === undefined ? {} : { type: str(body.type) }) };
   };
   router.on("GET /api/questions", () => listQuestions(workspace.db));
-  router.on("POST /api/questions", async ({ json }) => questionDetail(workspace.db, addQuestion(workspace.db, await questionInput(json))));
+  router.on("POST /api/questions", async ({ json }) => {
+    const input = await questionInput(json);
+    return tx(workspace.db, () => {
+      const id = addQuestion(workspace.db, input);
+      if (input.category !== undefined) assignCategory(workspace.db, id, input.category);
+      return questionDetail(workspace.db, id);
+    });
+  });
   router.on("GET /api/questions/:id", ({ params }) => questionDetail(workspace.db, params.id!));
   router.on("PUT /api/questions/:id", async ({ params, json }) => {
-    updateQuestion(workspace.db, params.id!, await questionInput(json));
+    const input = await questionInput(json);
+    tx(workspace.db, () => {
+      updateQuestion(workspace.db, params.id!, input);
+      if (input.category !== undefined) assignCategory(workspace.db, params.id!, input.category);
+    });
+    return questionDetail(workspace.db, params.id!);
+  });
+  router.on("PUT /api/questions/:id/category", async ({params,json}) => {
+    const body = await json();
+    assignCategory(workspace.db, params.id!, body.category);
     return questionDetail(workspace.db, params.id!);
   });
   router.on("PUT /api/questions/:id/type", async ({ params, json }) => {

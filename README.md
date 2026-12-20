@@ -79,6 +79,9 @@ names.
   leaving the company page or reloading clears the draft. Links and provenance are kept in the workspace backup.
 - **Question bank**: browse one question type at a time, or search across types and narrow the search with the scope
   switch. Open a question to edit its answer across the workspace; Back, Previous and Next keep the result context.
+  Behavioral questions are grouped by one optional primary category. Filter by category or Uncategorized,
+  and use the selector beside a question to reassign it. Categories stay private, including for catalog
+  questions. Changing type hides the assignment until the question returns to Behavioral.
   A private question's type can be changed without changing its stage, ID or saved work. Add a question and link it
   to as many companies as you like. Find them by typing, or type a new name to add that company. Companies, Goal and the question bank offer saved names and a [directory of 1,000 tech employers](US-TECH.md)
   ranked by active participants in US 401(k) plans, plus six additional connected-board names. These suggestions work offline and typing does not search the web or create a company. Choose a name or type your own,
