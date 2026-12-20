@@ -81,6 +81,7 @@ test("missing and unsupported Codex versions offer installation or update guidan
   await expect(panel.getByRole("alert")).toContainText("Update the Codex CLI");
   await expect(panel.getByRole("alert")).toContainText("try connecting again");
   await panel.getByRole("button", { name: "Check again" }).click();
+  await expect(panel.getByRole("button", { name: "Check again" })).toBeEnabled();
   await expect(panel.getByRole("alert")).toContainText("try connecting again");
   expect(urls).toEqual([]);
   expect(codex.ran().filter((run) => run.args[0] === "exec")).toEqual([]);
