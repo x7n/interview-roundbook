@@ -17,18 +17,18 @@ export const draftKey = (resumeId: string): string => `resume:${resumeId}`;
  * The page for one version of one résumé. Only the newest version can be edited, and only as a draft of the next
  * one; every other version reads as it was saved and offers "Start from this one".
  */
-export function ResumeWorkbench({ resume, version, reload, go }: { resume: Resume; version: ResumeVersionSummary; reload: () => Promise<void>; go: (path: string) => void }) {
+export function ResumeWorkbench({ resume, version, preview, reload, go }: { resume: Resume; version: ResumeVersionSummary; preview: boolean; reload: () => Promise<void>; go: (path: string) => void }) {
   const latest = resume.versions.at(-1)!;
   const latestBody = useApi<{ body: string }>(`/api/versions/${latest.id}`);
   const shownBody = useApi<{ body: string; sentTo: SentTo[] }>(`/api/versions/${version.id}`);
   const error = latestBody.error || shownBody.error;
   if (error) return <Failed message={error} />;
   if (!latestBody.data || !shownBody.data) return null;
-  return <Loaded resume={resume} version={version} latest={latest} latestText={latestBody.data.body} shownText={shownBody.data.body} sentTo={shownBody.data.sentTo} reload={reload} go={go} />;
+  return <Loaded resume={resume} version={version} latest={latest} latestText={latestBody.data.body} shownText={shownBody.data.body} sentTo={shownBody.data.sentTo} preview={preview} reload={reload} go={go} />;
 }
 
-function Loaded({ resume, version, latest, latestText, shownText, sentTo, reload, go }: {
-  resume: Resume; version: ResumeVersionSummary; latest: ResumeVersionSummary; latestText: string; shownText: string; sentTo: SentTo[]; reload: () => Promise<void>; go: (path: string) => void;
+function Loaded({ resume, version, latest, latestText, shownText, sentTo, preview, reload, go }: {
+  resume: Resume; version: ResumeVersionSummary; latest: ResumeVersionSummary; latestText: string; shownText: string; sentTo: SentTo[]; preview: boolean; reload: () => Promise<void>; go: (path: string) => void;
 }) {
   const key = draftKey(resume.id);
   const draft = useDraft(key, latestText);
@@ -122,12 +122,12 @@ function Loaded({ resume, version, latest, latestText, shownText, sentTo, reload
           {upload}
         </div>
         {replacing}
-        <ResumeSheet body={shownText} />
+        {preview && <ResumeSheet body={shownText} />}
       </div>
     );
   }
   return (
-    <div className="editor">
+    <div className={preview ? "editor editor-preview" : undefined}>
       <fieldset className="editor-text" disabled={!!busy}>
         <div className="row between">
           <Segmented label="Edit as" value={mode} onChange={setMode} options={[["lines", "Line by line"], ["text", "As text"]]} />
@@ -158,7 +158,7 @@ function Loaded({ resume, version, latest, latestText, shownText, sentTo, reload
           {(unsaved || started) && <Button tone="quiet" onClick={forget}>Discard edits</Button>}
         </div>
       </fieldset>
-      <ResumeSheet body={saved} />
+      {preview && <ResumeSheet body={saved} />}
       {assist && <Assistant resume={draft.value} positionId={resume.positionId ?? undefined} onAccept={(edit) => draft.set(draft.value.replace(edit.find, () => edit.replace))} onClose={() => setAssist(false)} />}
     </div>
   );

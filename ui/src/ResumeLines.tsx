@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { blankLine, groupEnd, insertAfter, isEmpty, parseLines, removeLines, replaceLine, textOf, type Line } from "../../shared/lines.ts";
+import { readJob, writeJob } from "../../shared/resumeJobs.ts";
+import { ResumeJobFields } from "./ResumeJobFields.tsx";
 import { Button, ConfirmButton } from "./ui.tsx";
 
 type Field = "main" | "aside";
@@ -12,6 +14,7 @@ interface Place { line: number; field: Field; end?: boolean }
  */
 export function ResumeLines({ value, onChange }: { value: string; onChange: (next: string) => void }) {
   const [lines, setLines] = useState(() => parseLines(value));
+  const [openJob, setOpenJob] = useState<number | null>(() => parseLines(value).findIndex((line) => line.kind === "entry"));
   const emitted = useRef(value);
   // Text that changed elsewhere (the text box, an upload, Discard) replaces the lines; text this editor wrote does not.
   if (value !== emitted.current) {
@@ -44,7 +47,8 @@ export function ResumeLines({ value, onChange }: { value: string; onChange: (nex
   const add = (after: number, kind: Line["kind"]) => commit(insertAfter(lines, after, [blankLine(kind)]), { line: after + 1, field: "main" });
   const addJob = (section: number) => {
     const end = groupEnd(lines, section);
-    commit(insertAfter(lines, end, [blankLine("entry"), blankLine("bullet")]), { line: end + 1, field: "main" });
+    setOpenJob(end + 1);
+    commit(insertAfter(lines, end, [blankLine("entry"), blankLine("bullet")]));
   };
   const addSection = () => {
     const last = lines.findLastIndex((line) => line.kind !== "blank");
@@ -77,7 +81,22 @@ export function ResumeLines({ value, onChange }: { value: string; onChange: (nex
   });
   let section = "";
   let job = "";
+  let jobEnd = -1;
   const rows = lines.map((line, index) => {
+    if (index <= jobEnd) return null;
+    if (line.kind === "entry" && /experience|employment|work history/i.test(section)) {
+      jobEnd = groupEnd(lines, index);
+      const fields = readJob(lines, index);
+      const count = lines.slice(index + 1, jobEnd + 1).filter((item) => item.kind === "bullet").length;
+      return <div className="resume-job" key={index}>
+        <button type="button" className="resume-job-summary" aria-expanded={openJob === index} onClick={() => setOpenJob(openJob === index ? null : index)}>
+          <span>{line.text || "New job"}</span><span>{line.aside} · {count} {count === 1 ? "bullet" : "bullets"}</span>
+        </button>
+        {openJob === index && <ResumeJobFields job={fields} onChange={(next) => commit(writeJob(lines, index, next))} />}
+        <ConfirmButton ask={`Remove ${line.text || "this job"} and its bullets?`} onConfirm={() => removeGroup(index)}>Remove job</ConfirmButton>
+        {(endsAt.get(jobEnd) ?? []).filter((header) => lines[header]?.kind === "section").map((header) => <Button key={header} small tone="quiet" onClick={() => addJob(header)} aria-label={`Add job to ${lines[header]!.text || "this section"}`}>+ Add job</Button>)}
+      </div>;
+    }
     if (line.kind === "section") { section = line.text || "this section"; job = ""; }
     if (line.kind === "entry") job = line.text || "this job";
     const closing = (endsAt.get(index) ?? []).map((header) => {
@@ -95,10 +114,7 @@ export function ResumeLines({ value, onChange }: { value: string; onChange: (nex
       <div key={index} className={line.kind === "blank" ? undefined : `line-row line-${line.kind}`}>
         {lineBox(line, index, section, job, edit, keys(index, line))}
         {(line.kind === "section" || line.kind === "entry") && (
-          <ConfirmButton
-            ask={line.kind === "entry" ? `Remove ${line.text || "this job"} and its bullets?` : `Remove ${line.text || "this section"} and everything under it?`}
-            onConfirm={() => removeGroup(index)}
-          >Remove{line.kind === "entry" ? " job" : " section"}</ConfirmButton>
+          <ConfirmButton ask={line.kind === "entry" ? `Remove ${line.text || "this entry"} and its lines?` : `Remove ${line.text || "this section"} and everything under it?`} onConfirm={() => removeGroup(index)}>Remove {line.kind === "entry" ? "entry" : "section"}</ConfirmButton>
         )}
         {closing}
       </div>

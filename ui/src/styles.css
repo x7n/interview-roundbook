@@ -189,6 +189,13 @@ blockquote { padding: 2px 0 2px 12px; border-left: 2px solid var(--chosen-line);
 .editor-text { display: grid; gap: 14px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .editor-text textarea { min-height: min(620px, 68vh); }
 .editor-text .save-bar { position: sticky; bottom: 0; padding: 12px 0; background: var(--bg); border-top: 1px solid var(--line); }
+.resume-job { border: 1px solid var(--line); border-radius: 8px; padding: 12px; display: grid; gap: 10px; }
+.resume-job-summary { display: flex; justify-content: space-between; gap: 12px; width: 100%; text-align: left; }
+.resume-job-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.resume-job-fields label { display: grid; gap: 4px; }
+.resume-job-fields input:not([type="checkbox"]) { width: 100%; min-width: 0; }
+.resume-job-fields .resume-achievements { grid-column: 1 / -1; }
+.editor-text .resume-achievements textarea { min-height: 12em; overflow-y: hidden; resize: vertical; }
 .lines { display: grid; gap: 6px; }
 .lines textarea, .lines input { min-height: 36px; }
 .lines textarea { min-height: 36px; field-sizing: content; resize: none; }
@@ -314,7 +321,7 @@ dd { overflow-wrap: anywhere; }
 @media (max-width: 1120px) {
   .board-layout, .two-columns, .openings, .editor, .library { grid-template-columns: minmax(0, 1fr); }
   .focus, .sheet, .opening-detail { position: static; max-height: none; }
-  .opening-detail { order: -1; }
+  .opening-detail, .editor-preview > .sheet { order: -1; }
 }
 @media (max-width: 800px) {
   .line-entry-fields { grid-template-columns: minmax(0, 1fr); }

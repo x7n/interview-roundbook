@@ -9,6 +9,7 @@ import { Button, day, Dialog, Failed, Field, useAction } from "./ui.tsx";
 export function Resumes({ versionId, go }: { versionId: string | undefined; go: (path: string) => void }) {
   const resumes = useApi<Resume[]>("/api/resumes");
   const [creating, setCreating] = useState(false);
+  const [preview, setPreview] = useState(false);
   const list = resumes.data;
   if (resumes.error) return <Failed message={resumes.error} />;
   if (!list) return null;
@@ -54,8 +55,8 @@ export function Resumes({ versionId, go }: { versionId: string | undefined; go: 
             ))}
           </nav>
           <div className="stack">
-            <ResumeHeader resume={current} versionId={version.id} fileId={version.fileId} label={version.label} reload={resumes.reload} />
-            <ResumeWorkbench key={version.id} resume={current} version={version} reload={resumes.reload} go={go} />
+            <ResumeHeader resume={current} versionId={version.id} fileId={version.fileId} label={version.label} preview={preview} setPreview={setPreview} reload={resumes.reload} />
+            <ResumeWorkbench key={version.id} resume={current} version={version} preview={preview} reload={resumes.reload} go={go} />
           </div>
         </div>
       )}
@@ -64,7 +65,7 @@ export function Resumes({ versionId, go }: { versionId: string | undefined; go: 
   );
 }
 
-function ResumeHeader({ resume, versionId, fileId, label, reload }: { resume: Resume; versionId: string; fileId: string | null; label: string; reload: () => Promise<void> }) {
+function ResumeHeader({ resume, versionId, fileId, label, preview, setPreview, reload }: { resume: Resume; versionId: string; fileId: string | null; label: string; preview: boolean; setPreview: (value: boolean) => void; reload: () => Promise<void> }) {
   const [name, setName] = useState<string | null>(null);
   const { act } = useAction();
   return (
@@ -78,6 +79,7 @@ function ResumeHeader({ resume, versionId, fileId, label, reload }: { resume: Re
         </form>
       )}
       <div className="row">
+        <Button small aria-expanded={preview} onClick={() => setPreview(!preview)}>{preview ? "Hide preview" : "Preview"}</Button>
         {fileId && <a className="btn btn-small" href={`/api/files/${fileId}`}>Original file</a>}
         <a className="btn btn-small" href={`/api/versions/${versionId}/pdf`}>Download PDF</a>
       </div>
