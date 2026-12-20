@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp, listen } from "../server/app.ts";
+import { CodexCli, type AgentProvider } from "../server/codex.ts";
 import { PublicClient, type Response as PageResponse, type Transport } from "../server/discovery/client.ts";
 import { Workspace } from "../server/workspace.ts";
 import { GOAL_CLIENT, GOAL_CLIENT_HEADER } from "../shared/goal.ts";
@@ -69,9 +70,9 @@ export interface App {
   stop: () => Promise<void>;
 }
 
-export async function startApp(t: Cleanup, options: { home?: string; profile?: string; transport?: Transport } = {}): Promise<App> {
+export async function startApp(t: Cleanup, options: { home?: string; profile?: string; transport?: Transport; agent?: AgentProvider } = {}): Promise<App> {
   const workspace = new Workspace(options.home ?? tempHome(t), options.profile ?? "default");
-  const server = createApp(workspace, new PublicClient(options.transport ?? recordedWeb().transport, 0));
+  const server = createApp(workspace, new PublicClient(options.transport ?? recordedWeb().transport, 0), undefined, options.agent ?? new CodexCli({}, []));
   const base = `http://127.0.0.1:${await listen(server, 0)}`;
   const raw: App["raw"] = (method, path, init) => fetch(base + path, { method, ...init });
   let stopped = false;
