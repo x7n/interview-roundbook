@@ -22,6 +22,8 @@ export function Bank({ questionId, go }: { questionId: string | undefined; go: (
   const [origin, setOrigin] = useState<"all" | "catalog" | "private">("all");
   const [dialog, setDialog] = useState<"add" | "edit" | "type" | null>(null);
   const dialogEpoch = useRef(0);
+  // A later form's fallback must not be replaced by an older save of the same question.
+  const fallbackVersions = useRef(new Map<string, number>());
   const dialogRoute = useRef(questionId);
   const route = useRef(questionId);
   route.current = questionId;
@@ -88,8 +90,11 @@ export function Bank({ questionId, go }: { questionId: string | undefined; go: (
   const finishSave = async (saved: QuestionDetail, epoch: number, from: string | undefined, kind: "add" | "type" | "edit") => {
     const result = await questions.reconcile((previous, newer) => {
       const rows = previous ?? [];
-      if (newer) return rows;
-      return rows.some((q) => q.id === saved.id) ? rows.map((q) => q.id === saved.id ? saved : q) : kind === "add" ? [...rows, saved] : rows;
+      if (newer || (fallbackVersions.current.get(saved.id) ?? -1) > epoch) return rows;
+      const exists = rows.some((q) => q.id === saved.id);
+      if (!exists && kind !== "add") return rows;
+      fallbackVersions.current.set(saved.id, epoch);
+      return exists ? rows.map((q) => q.id === saved.id ? saved : q) : [...rows, saved];
     });
     if (!result.applied || dialogEpoch.current !== epoch || route.current !== from) return;
     const current = result.data?.find((q) => q.id === saved.id);

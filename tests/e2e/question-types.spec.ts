@@ -345,3 +345,46 @@ for (const [order, failNewer] of [["newer-first", false], ["older-first", false]
     expect(typeWrites).toBe(1);
   });
 }
+
+for (const target of ["same", "different"] as const) {
+  test(`an older failed-read fallback preserves a newer ${target} question save`, async ({ page, t }) => {
+    const app = await startApp(t);
+    const first = await app.api<QuestionDetail>("POST", "/api/questions", { prompt: "Describe the first handoff", stages: ["behavioral"], type: "behavioral" });
+    const second = target === "same" ? first : await app.api<QuestionDetail>("POST", "/api/questions", { prompt: "Describe the second handoff", stages: ["behavioral"], type: "behavioral" });
+    await page.goto(`${app.base}/#/questions/${encodeURIComponent(first.id)}`);
+    let release = () => {};
+    let captured = () => {};
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    const started = new Promise<void>((resolve) => { captured = resolve; });
+    let reads = 0;
+    await page.route("**/api/questions", async (route) => {
+      if (route.request().method() !== "GET") { await route.continue(); return; }
+      reads++;
+      if (reads === 1) { const snapshot = await route.fetch(); captured(); await hold; await route.fulfill({ response: snapshot }); }
+      else await route.fulfill({ status: 503, json: { error: "List unavailable" } });
+    });
+    await page.getByRole("button", { name: "Edit type" }).click();
+    const dialog = page.getByRole("dialog", { name: "Change question type" });
+    await dialog.getByLabel("Question type", { exact: true }).selectOption("coding");
+    await dialog.getByRole("button", { name: "Save type" }).click();
+    await started;
+    await dialog.getByRole("button", { name: "Close" }).click();
+    if (target === "different") {
+      await page.goto(`${app.base}/#/questions/${encodeURIComponent(second.id)}`);
+    }
+    await page.getByRole("button", { name: "Edit type" }).click();
+    await dialog.getByLabel("Question type", { exact: true }).selectOption("ai-coding");
+    await dialog.getByRole("button", { name: "Save type" }).click();
+    await expect(page.getByLabel("Review notes")).toBeVisible();
+    const completed = page.waitForResponse((response) => response.request().method() === "GET" && response.url().endsWith("/api/questions"));
+    release();
+    await completed;
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await page.getByRole("button", { name: "Back to questions" }).click();
+    await expect(page.getByRole("link", { name: new RegExp(target === "same" ? "Describe the first handoff" : "Describe the second handoff") })).toBeVisible();
+    if (target === "different") {
+      await page.getByRole("button", { name: /^Coding \d+$/ }).click();
+      await expect(page.getByRole("link", { name: /Describe the first handoff/ })).toBeVisible();
+    }
+  });
+}
