@@ -1,8 +1,8 @@
 import { forgetNotes } from "./QuestionWork.tsx";
 import { useState, type ReactNode } from "react";
-import type { AgentStatus, AiStatus, Prompt, Workspace } from "../../shared/types.ts";
+import type { AgentStatus, Prompt, Workspace } from "../../shared/types.ts";
 import { api, settleSaves, useApi } from "./api.ts";
-import { Button, ConfirmButton, Field, Select, useAction, useNotify } from "./ui.tsx";
+import { Button, ConfirmButton, Field, useAction, useNotify } from "./ui.tsx";
 
 export function WorkspacePage({ info, reload }: { info: Workspace | null; reload: () => Promise<void> }) {
   const [restored, setRestored] = useState(0);
@@ -28,7 +28,6 @@ export function WorkspacePage({ info, reload }: { info: Workspace | null; reload
         </section>
         <Backup onRestored={async () => { forgetNotes(); await reload(); setRestored(restored + 1); }} />
         <ConnectAgent key={`agent-${restored}`} />
-        <LocalModel key={`model-${restored}`} />
         <Prompts key={`prompts-${restored}`} />
       </div>
     </section>
@@ -99,40 +98,6 @@ function ConnectAgent() {
           {status.added && <p className="muted small">Disconnect removes Codex from this workspace only. You stay logged in to the Codex CLI.</p>}
         </>
       )}
-    </section>
-  );
-}
-
-const SIZE = (bytes: number) => `${(bytes / 1e9).toFixed(1)} GB`;
-
-function LocalModel() {
-  const ai = useApi<AiStatus>("/api/ai");
-  const [port, setPort] = useState<string | null>(null);
-  const { busy, act } = useAction();
-  const status = ai.data;
-  if (!status) return <section className="panel" />;
-  const save = (change: { port?: string; model?: string }) => act("save", async () => ai.set(await api("PUT", "/api/ai", { port: Number(change.port ?? status.port), model: change.model ?? "" })));
-  return (
-    <section className="panel stack">
-      <h2>Local model</h2>
-      <p>Optional. It scores a match and suggests résumé edits. Requests go only to this computer.</p>
-      <p className="row">
-        <span className={`tag ${status.state === "ready" ? "tag-lit" : ""}`}>{{ ready: "Ready", "no-model": "No model downloaded", "not-running": "Not running" }[status.state]}</span>
-        {status.state === "ready" && <span>{status.model}</span>}
-      </p>
-      {status.state !== "ready" && (
-        <ol className="setup">
-          <li>Install Ollama from <a href="https://ollama.com/download" target="_blank" rel="noreferrer">ollama.com</a>.</li>
-          <li>Turn off its cloud features in Ollama's settings.</li>
-          <li>Download the recommended model, about 5.2 GB: <code>ollama pull {status.recommended}</code></li>
-        </ol>
-      )}
-      {status.models.length > 0 && <Select label="Model" value={status.model ?? ""} onChange={(model) => save({ model })} options={status.models.map((model) => [model.name, `${model.name} · ${SIZE(model.size)}`] as [string, string])} />}
-      {status.hosted.length > 0 && <p className="muted small">Not offered, because Ollama would send your text to its hosted service: {status.hosted.join(", ")}.</p>}
-      <form className="save-bar" onSubmit={(event) => { event.preventDefault(); void save({ port: port ?? String(status.port) }); }}>
-        <Field label="Port on this computer">{(id) => <input id={id} inputMode="numeric" value={port ?? status.port} onChange={(event) => setPort(event.target.value)} />}</Field>
-        <Button type="submit" disabled={!!busy}>{port !== null && port !== String(status.port) ? "Save port" : "Check again"}</Button>
-      </form>
     </section>
   );
 }
