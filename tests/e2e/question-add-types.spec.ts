@@ -25,4 +25,26 @@ test("add uses a visible type and requires type and stage in cross-type search",
   await expect(page.getByLabel("Solution notes")).toBeVisible();
   await page.reload();
   await expect(page.getByRole("heading", { name: "Explain how to recover from a retry storm" })).toBeVisible();
+  await page.getByRole("button", { name: "Back to questions" }).click();
+  await page.getByRole("button", { name: /Unclassified/ }).click();
+  await page.getByRole("button", { name: "Add a question" }).click();
+  await expect(dialog.getByLabel("Question type", { exact: true })).toHaveValue("");
+  await dialog.getByLabel("Question", { exact: true }).fill("An unfinished draft");
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("link", { name: /An unfinished draft/ })).toHaveCount(0);
+});
+
+test("adding a private question clears an incompatible catalog-only filter", async ({ page, t }) => {
+  const app = await startApp(t);
+  await page.goto(`${app.base}/#/questions`);
+  await page.getByRole("group", { name: "Origin" }).getByRole("button", { name: "Catalog" }).click();
+  await page.getByRole("button", { name: "Add a question" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add a question" });
+  await dialog.getByLabel("Question", { exact: true }).fill("Describe a release rollback");
+  await dialog.getByLabel("Interview stage").selectOption("behavioral");
+  await dialog.getByRole("button", { name: "Add question" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Filters cleared" })).toBeVisible();
+  await page.getByRole("button", { name: "Back to questions" }).click();
+  await expect(page.getByRole("group", { name: "Origin" }).getByRole("button", { name: "All", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("link", { name: /Describe a release rollback/ })).toBeVisible();
 });

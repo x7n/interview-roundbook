@@ -77,7 +77,7 @@ export function QuestionWork({ id, actions, children, onChanged, culture, focusT
   return (
     <article className="work">
       <header>
-        <p className="eyebrow">{QUESTION_TYPES[q.type]} · {q.stages.map((stage) => STAGES[stage]).join(" · ")}{q.topics.length > 0 && ` · ${q.topics.join(", ")}`}</p>
+        <p className="eyebrow">Type: {QUESTION_TYPES[q.type]} · Interview {q.stages.length === 1 ? "stage" : "stages"}: {q.stages.map((stage) => STAGES[stage]).join(", ")}{q.topics.length > 0 && ` · ${q.topics.join(", ")}`}</p>
         <div className="row between top-aligned">
           <h2 ref={title} tabIndex={focusTitle ? -1 : undefined}>{q.prompt}</h2>
           {actions}

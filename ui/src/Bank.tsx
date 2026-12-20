@@ -22,6 +22,8 @@ export function Bank({ questionId, go }: { questionId: string | undefined; go: (
   const [origin, setOrigin] = useState<"all" | "catalog" | "private">("all");
   const [dialog, setDialog] = useState<"add" | "edit" | "type" | null>(null);
   const [chosenType, setChosenType] = useState<QuestionType>("unclassified");
+  const [typeError, setTypeError] = useState("");
+  const [typeSaving, setTypeSaving] = useState(false);
   const returnPosition = useRef<{ top: number; id: string } | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const { busy, act } = useAction();
@@ -33,11 +35,12 @@ export function Bank({ questionId, go }: { questionId: string | undefined; go: (
     companies: unique(all.flatMap(companiesOf)),
   }), [all]);
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
-  const matching = all.filter((q) =>
+  const matchesFilters = (q: QuestionSummary) =>
     (origin === "all" || q.origin === origin) &&
     (!role || q.roles.includes(role) || q.roles.includes(ANY_ROLE)) &&
     (!company || companiesOf(q).includes(company)) &&
-    (!stage || q.stages.includes(stage as Stage)) &&
+    (!stage || q.stages.includes(stage as Stage));
+  const matching = all.filter((q) => matchesFilters(q) &&
     words.every((word) => `${q.prompt} ${q.topics.join(" ")}`.toLowerCase().includes(word)));
   const mixed = words.length > 0 && scope === "all";
   const shown = mixed ? matching : matching.filter((q) => q.type === type);
@@ -48,7 +51,12 @@ export function Bank({ questionId, go }: { questionId: string | undefined; go: (
     const position = returnPosition.current;
     requestAnimationFrame(() => {
       window.scrollTo(0, position.top);
-      listRef.current?.querySelector<HTMLAnchorElement>(`[data-question-id="${CSS.escape(position.id)}"]`)?.focus({ preventScroll: true });
+      const row = listRef.current?.querySelector<HTMLAnchorElement>(`[data-question-id="${CSS.escape(position.id)}"]`);
+      const target = row ?? listRef.current?.querySelector<HTMLElement>("h2");
+      if (!target) return;
+      const bounds = target.getBoundingClientRect();
+      if (bounds.top < 0 || bounds.bottom > window.innerHeight) target.scrollIntoView({ block: "nearest" });
+      target.focus({ preventScroll: true });
     });
     returnPosition.current = null;
   }, [questionId, questions.data]);
@@ -59,6 +67,14 @@ export function Bank({ questionId, go }: { questionId: string | undefined; go: (
   };
   const move = (id: string) => { go(`/questions/${encodeURIComponent(id)}`); window.scrollTo(0, 0); };
   const clearFilters = () => { setText(""); setScope("all"); setRole(ALL); setCompany(ALL); setStage(ALL); setOrigin("all"); };
+  const showSaved = (question: QuestionSummary) => {
+    const matches = matchesFilters(question);
+    setType(question.type);
+    setText("");
+    setScope("all");
+    if (!matches) { setRole(ALL); setCompany(ALL); setStage(ALL); setOrigin("all"); }
+    return !matches;
+  };
   if (questions.error) return <Failed message={questions.error} />;
   if (!questions.data) return null;
   return (
@@ -86,16 +102,17 @@ export function Bank({ questionId, go }: { questionId: string | undefined; go: (
         </div>
         {words.length > 0 && <div className="row"><span className="muted">Searching {mixed ? "all types" : QUESTION_TYPES[type]}.</span><Button small onClick={() => setScope(mixed ? "current" : "all")}>{mixed ? `Search ${QUESTION_TYPES[type]}` : "Search all types"}</Button></div>}
         <div className="bank-list" ref={listRef}>
+          <h2 tabIndex={-1}>{words.length ? "Search results" : QUESTION_TYPES[type]}</h2>
           <p className="muted" role="status">{shown.length} {shown.length === 1 ? "question" : "questions"}</p>
-          {shown.length ? <ul>{shown.map((q) => <li key={q.id}><a href={`#/questions/${encodeURIComponent(q.id)}`} data-question-id={q.id} onClick={(event) => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && event.button === 0) { event.preventDefault(); open(q.id); } }}><span>{q.prompt}</span><small>{mixed && <span className="bank-type-badge">{QUESTION_TYPES[q.type]}</span>}{[q.stages.map((s) => STAGES[s]).join(", "), q.origin === "private" && "Yours", q.hasAnswer && "Answer", q.hasDiagram && "Diagram", q.retired && "Retired"].filter(Boolean).join(" · ")}</small></a></li>)}</ul> : <Empty title="No questions match"><Button onClick={clearFilters}>Clear search and filters</Button></Empty>}
+          {shown.length ? <ul>{shown.map((q) => <li key={q.id}><a href={`#/questions/${encodeURIComponent(q.id)}`} data-question-id={q.id} onClick={(event) => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && event.button === 0) { event.preventDefault(); open(q.id); } }}><span>{q.prompt}</span><small>{mixed && <span className="bank-type-badge">{QUESTION_TYPES[q.type]}</span>}{[`Stage: ${q.stages.map((s) => STAGES[s]).join(", ")}`, q.origin === "private" && "Yours", q.hasAnswer && "Answer", q.hasDiagram && "Diagram", q.retired && "Retired"].filter(Boolean).join(" · ")}</small></a></li>)}</ul> : <Empty title="No questions match"><Button onClick={clearFilters}>Clear search and filters</Button></Empty>}
         </div>
       </> : selected ? <>
         <nav className="row between" aria-label="Question navigation">
-          <Button onClick={() => { if (returnPosition.current) returnPosition.current.id = selected.id; go("/questions"); }}>Back to questions</Button>
+          <Button onClick={() => { returnPosition.current = { top: returnPosition.current?.top ?? 0, id: selected.id }; go("/questions"); }}>Back to questions</Button>
           {index >= 0 && <div className="row"><Button disabled={index === 0} onClick={() => move(shown[index - 1]!.id)}>Previous</Button><span>{index + 1} of {shown.length}</span><Button disabled={index === shown.length - 1} onClick={() => move(shown[index + 1]!.id)}>Next</Button></div>}
         </nav>
         <QuestionWork key={JSON.stringify([selected.id, selected.prompt, selected.stages, selected.type, selected.topics, selected.retired])} id={selected.id} focusTitle onChanged={() => void questions.reload()}
-          actions={selected.origin === "private" && <div className="row"><Button small onClick={() => { setChosenType(selected.type); setDialog("type"); }}>{selected.type === "unclassified" ? "Choose type" : "Edit type"}</Button><Button small onClick={() => setDialog("edit")}>Edit question</Button><ConfirmButton ask="This deletes the question with its answer, design steps, diagrams and practice history, and takes it out of every company and job, with their notes and practiced marks for it." onConfirm={() => act("delete", async () => { await api("DELETE", `/api/questions/${encodeURIComponent(selected.id)}`); await questions.reload(); go("/questions"); })}>Delete</ConfirmButton></div>}>
+          actions={selected.origin === "private" && <div className="row"><Button small onClick={() => { setChosenType(selected.type); setTypeError(""); setDialog("type"); }}>{selected.type === "unclassified" ? "Choose type" : "Edit type"}</Button><Button small onClick={() => setDialog("edit")}>Edit question</Button><ConfirmButton ask="This deletes the question with its answer, design steps, diagrams and practice history, and takes it out of every company and job, with their notes and practiced marks for it." onConfirm={() => act("delete", async () => { await api("DELETE", `/api/questions/${encodeURIComponent(selected.id)}`); await questions.reload(); go("/questions"); })}>Delete</ConfirmButton></div>}>
           <QuestionCompanies key={selected.id} question={selected} reload={() => questions.reload()} />
           <QuestionPrep key={`prep-${selected.id}`} question={selected} reload={() => questions.reload()} />
           {(selected.usedIn.length > 0 || selected.heldBy.length > 0 || selected.companies.length > 0) && <div><h3>Where it comes up</h3><ul className="plain">
@@ -105,9 +122,9 @@ export function Bank({ questionId, go }: { questionId: string | undefined; go: (
           </ul></div>}
         </QuestionWork>
       </> : <Empty title="Question not found"><Button onClick={() => go("/questions")}>Back to questions</Button></Empty>}
-      {dialog === "add" && <Dialog title="Add a question" onClose={() => setDialog(null)}><QuestionForm linkCompanies bankType={mixed || type === "unclassified" ? "" : type} stage={(stage || "") as Stage | ""} role={role || ANY_ROLE} onSaved={async (question) => { await questions.reload(); setDialog(null); setType(question.type); clearFilters(); go(`/questions/${encodeURIComponent(question.id)}`); notify(`Added to ${QUESTION_TYPES[question.type]}. Filters cleared to show the question.`); }} /></Dialog>}
+      {dialog === "add" && <Dialog title="Add a question" onClose={() => setDialog(null)}><QuestionForm linkCompanies bankType={mixed || type === "unclassified" ? "" : type} stage={(stage || "") as Stage | ""} role={role || ANY_ROLE} onSaved={async (question) => { const saved = await api<QuestionDetail>("GET", `/api/questions/${encodeURIComponent(question.id)}`); await questions.reload(); setDialog(null); const cleared = showSaved(saved); go(`/questions/${encodeURIComponent(question.id)}`); notify(`Added to ${QUESTION_TYPES[question.type]}.${cleared ? " Filters cleared to show the question." : ""}`); }} /></Dialog>}
       {dialog === "edit" && selected && <EditQuestion id={selected.id} onClose={() => setDialog(null)} onSaved={async () => { await questions.reload(); setDialog(null); notify("Question saved."); }} />}
-      {dialog === "type" && selected && <Dialog title="Change question type" onClose={() => setDialog(null)}><div className="stack"><p>{selected.prompt}</p><Select label="Question type" value={chosenType} onChange={(value) => setChosenType(value as QuestionType)} options={types} /><p className="muted">The ID, interview stages, links and saved work stay the same.</p><Button tone="primary" disabled={!!busy} onClick={() => act("type", async () => { await api("PUT", `/api/questions/${encodeURIComponent(selected.id)}/type`, { type: chosenType }); await questions.reload(); setType(chosenType); clearFilters(); setDialog(null); notify(`Moved to ${QUESTION_TYPES[chosenType]}. Filters cleared to show the question.`); })}>Save type</Button></div></Dialog>}
+      {dialog === "type" && selected && <Dialog title="Change question type" onClose={() => setDialog(null)}><div className="stack"><p>{selected.prompt}</p><Select label="Question type" value={chosenType} onChange={(value) => setChosenType(value as QuestionType)} options={types} disabled={typeSaving} /><p className="muted">The ID, interview stages, links and saved work stay the same.</p>{typeError && <p className="failed" role="alert">{typeError}</p>}<Button tone="primary" disabled={typeSaving} onClick={async () => { if (typeSaving) return; setTypeSaving(true); setTypeError(""); try { const saved = await api<QuestionDetail>("PUT", `/api/questions/${encodeURIComponent(selected.id)}/type`, { type: chosenType }); await questions.reload(); const cleared = showSaved(saved); setDialog(null); notify(`Moved to ${QUESTION_TYPES[chosenType]}.${cleared ? " Filters cleared to show the question." : ""}`); } catch (error) { setTypeError((error as Error).message); } finally { setTypeSaving(false); } }}>Save type</Button></div></Dialog>}
     </section>
   );
 }

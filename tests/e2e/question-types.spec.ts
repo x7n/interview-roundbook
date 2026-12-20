@@ -8,7 +8,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     const app = await startApp(t);
     const first = await app.api<QuestionDetail>("POST", "/api/questions", { prompt: "Explain a retry incident", stages: ["behavioral"], type: "behavioral" });
     await app.api("POST", "/api/questions", { prompt: "Describe retry feedback", stages: ["behavioral"], type: "behavioral" });
-    await app.api("POST", "/api/questions", { prompt: "Implement retry backoff", stages: ["coding"], type: "coding" });
+    await app.api("POST", "/api/questions", { prompt: "Implement retry backoff", stages: ["take-home"], type: "coding" });
     await page.setViewportSize(viewport);
     await page.goto(`${app.base}/#/questions`);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
@@ -21,9 +21,12 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     }
     await expect(page.getByRole("link", { name: /Implement retry backoff/ })).toHaveCount(0);
     await page.getByLabel("Search", { exact: true }).fill("retry");
-    await expect(page.getByRole("link", { name: /Implement retry backoff/ })).toContainText("Coding");
+    const codingRow = page.getByRole("link", { name: /Implement retry backoff/ });
+    await expect(codingRow.locator(".bank-type-badge")).toHaveText("Coding");
+    await expect(codingRow).toContainText("Stage: Take-home");
     await page.getByRole("button", { name: "Search Behavioral" }).click();
-    await expect(page.getByRole("link", { name: /Implement retry backoff/ })).toHaveCount(0);
+    await expect(codingRow).toHaveCount(0);
+    await expect(page.locator(".bank-type-badge")).toHaveCount(0);
     const row = page.getByRole("link", { name: /Explain a retry incident/ });
     await row.focus();
     await page.keyboard.press("Enter");
@@ -44,6 +47,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     await page.getByLabel("Question type", { exact: true }).selectOption("coding");
     await page.getByRole("button", { name: "Save type" }).click();
     await expect(page.getByLabel("Solution notes")).toHaveValue("I traced the duplicate and fixed the retry policy.");
+    await expect(page.getByText("Type: Coding · Interview stage: Behavioral")).toBeVisible();
     await page.reload();
     await expect(page.getByLabel("Solution notes")).toHaveValue("I traced the duplicate and fixed the retry policy.");
     expect((await app.api<QuestionDetail>("GET", `/api/questions/${encodeURIComponent(first.id)}`)).stages).toEqual(["behavioral"]);
@@ -72,4 +76,77 @@ test("company, role, stage and origin filters stay together when returning to se
   await expect(page.getByLabel("Interview stage")).toHaveValue("behavioral");
   await expect(page.getByRole("group", { name: "Origin" }).getByRole("button", { name: "Yours" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByLabel("Search", { exact: true })).toHaveValue("retry");
+});
+
+for (const width of [1440, 390]) {
+  test(`empty results recover by pointer and keyboard at ${width}px`, async ({ page, t }) => {
+    const app = await startApp(t);
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`${app.base}/#/questions`);
+    const search = page.getByLabel("Search", { exact: true });
+    await search.fill("a question that does not exist");
+    const clear = page.getByRole("button", { name: "Clear search and filters" });
+    await clear.click();
+    await expect(search).toHaveValue("");
+    await search.fill("a question that does not exist");
+    await clear.focus();
+    await page.keyboard.press("Enter");
+    await expect(search).toHaveValue("");
+    await expect(page.getByRole("link", { name: /Describe a disagreement with a colleague/ })).toBeVisible();
+  });
+}
+
+test("Back reveals the last result and falls back to the list heading for a hidden deep link", async ({ page, t }) => {
+  const app = await startApp(t);
+  const ids: string[] = [];
+  for (let n = 1; n <= 12; n++) ids.push((await app.api<QuestionDetail>("POST", "/api/questions", { prompt: `Describe ownership example ${n}`, stages: ["behavioral"], type: "behavioral" })).id);
+  const coding = await app.api<QuestionDetail>("POST", "/api/questions", { prompt: "Implement a retry queue", stages: ["take-home"], type: "coding" });
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto(`${app.base}/#/questions`);
+  await page.getByRole("link", { name: /Describe ownership example 1\b/ }).click();
+  for (let n = 1; n < 12; n++) await page.getByRole("button", { name: "Next", exact: true }).click();
+  await page.getByRole("button", { name: "Back to questions" }).click();
+  const last = page.getByRole("link", { name: /Describe ownership example 12\b/ });
+  await expect(last).toBeFocused();
+  await expect(last).toBeInViewport();
+  await page.goto(`${app.base}/#/questions/${encodeURIComponent(coding.id)}`);
+  await page.getByRole("button", { name: "Back to questions" }).click();
+  await expect(page.getByRole("heading", { name: "Behavioral", exact: true })).toBeFocused();
+});
+
+test("compatible filters survive adding and reclassification, and a failed type save is retryable", async ({ page, t }) => {
+  const app = await startApp(t);
+  const company = await app.api<{ id: string }>("POST", "/api/companies", { name: "Alder Labs" });
+  await app.api("PUT", `/api/companies/${company.id}/questions/behavioral-disagreement`);
+  await page.goto(`${app.base}/#/questions`);
+  await page.getByLabel("Company", { exact: true }).selectOption({ label: "Alder Labs" });
+  await page.getByLabel("Interview stage").selectOption("behavioral");
+  await page.getByRole("group", { name: "Origin" }).getByRole("button", { name: "Yours" }).click();
+  await page.getByRole("button", { name: "Add a question" }).click();
+  const add = page.getByRole("dialog", { name: "Add a question" });
+  await add.getByLabel("Question", { exact: true }).fill("Describe a recovery plan");
+  await add.getByLabel("Find a company").fill("Alder Labs");
+  await add.getByLabel("Find a company").press("Enter");
+  await add.getByRole("button", { name: "Add question" }).click();
+  await expect(page.getByRole("heading", { name: "Describe a recovery plan" })).toBeVisible();
+  await page.getByRole("button", { name: "Edit type" }).click();
+  const dialog = page.getByRole("dialog", { name: "Change question type" });
+  await dialog.getByLabel("Question type", { exact: true }).selectOption("coding");
+  let release = () => {};
+  const hold = new Promise<void>((resolve) => { release = resolve; });
+  const request = page.waitForRequest((r) => r.method() === "PUT" && r.url().endsWith("/type"));
+  await page.route("**/api/questions/*/type", async (route) => { await hold; await route.fulfill({ status: 500, json: { error: "Type could not be saved." } }); });
+  await dialog.getByRole("button", { name: "Save type" }).click();
+  await request;
+  await expect(dialog.getByLabel("Question type", { exact: true })).toBeDisabled();
+  release();
+  await expect(dialog.getByRole("alert")).toHaveText("Type could not be saved.");
+  await page.unroute("**/api/questions/*/type");
+  await dialog.getByRole("button", { name: "Save type" }).click();
+  await expect(page.getByLabel("Solution notes")).toBeVisible();
+  await page.getByRole("button", { name: "Back to questions" }).click();
+  await expect(page.getByLabel("Company", { exact: true })).toHaveValue("Alder Labs");
+  await expect(page.getByLabel("Interview stage")).toHaveValue("behavioral");
+  await expect(page.getByRole("group", { name: "Origin" }).getByRole("button", { name: "Yours" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("link", { name: /Describe a recovery plan/ })).toBeVisible();
 });

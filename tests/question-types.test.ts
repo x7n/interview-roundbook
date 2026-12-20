@@ -14,6 +14,7 @@ test("legacy upgrades and catalog refresh preserve question identity and work wh
     db.exec("ALTER TABLE questions DROP COLUMN type; PRAGMA user_version = 7;");
     const insert = db.prepare("INSERT INTO questions (id, origin, prompt, roles, topics, stages, created_at) VALUES (?, 'private', ?, '[\"Any role\"]', '[]', ?, '2026-01-01')");
     insert.run("own:design", "Design a delivery service", '["system-design"]');
+    insert.run("own:broad", "Discuss an engineering tradeoff", '["screen"]');
     insert.run("own:ambiguous", "Discuss a difficult tradeoff", '["screen","behavioral"]');
     db.prepare("INSERT INTO answers VALUES (?, ?, ?)").run("own:ambiguous", "Earlier answer", "2026-01-01");
     db.prepare("INSERT INTO diagrams VALUES (?, ?, ?)").run("own:ambiguous", '{"type":"excalidraw","elements":[]}', "2026-01-01");
@@ -23,7 +24,7 @@ test("legacy upgrades and catalog refresh preserve question identity and work wh
     db.prepare("INSERT INTO company_questions (company_id, question_id, ord, practiced_at, note) VALUES (?, ?, ?, ?, ?)").run("company:alder", "own:ambiguous", 0, "2026-01-01", "Discuss recovery");
     db.prepare("INSERT INTO practice_log (question_id, company, round, at) VALUES (?, ?, ?, ?)").run("own:ambiguous", "Alder Labs", "Screen", "2026-01-01");
     openDatabase(db);
-    assert.deepEqual(listQuestions(db).map(({ id, type }) => [id, type]), [["own:design", "system-design"], ["own:ambiguous", "unclassified"]]);
+    assert.deepEqual(listQuestions(db).map(({ id, type }) => [id, type]), [["own:design", "system-design"], ["own:broad", "unclassified"], ["own:ambiguous", "unclassified"]]);
     reclassifyQuestion(db, "own:ambiguous", "ai-coding");
     assert.equal(questionDetail(db, "own:ambiguous").answer, "Earlier answer");
     assert.deepEqual(questionDetail(db, "own:ambiguous").stages, ["screen", "behavioral"]);
@@ -58,8 +59,9 @@ test("a backup restores a reclassified question with both drawings and its earli
   const base = `/api/questions/${encodeURIComponent(made.id)}`;
   await source.api("PUT", `${base}/answer`, { body: "Write events before sending them." });
   await source.api("PUT", `${base}/design/api`, { body: "POST /events" });
+  const flow = { ...SCENE, elements: [{ ...SCENE.elements[0]!, id: "flow" }] };
   await source.api("PUT", `${base}/diagram`, SCENE);
-  await source.api("PUT", `${base}/flow-diagram`, SCENE);
+  await source.api("PUT", `${base}/flow-diagram`, flow);
   await source.api("PUT", `${base}/type`, { type: "coding" });
   const bytes = await (await source.raw("GET", "/api/backup")).arrayBuffer();
   const target = await startApp(t);
@@ -72,5 +74,5 @@ test("a backup restores a reclassified question with both drawings and its earli
   assert.equal(restored.answer, "Write events before sending them.");
   assert.equal(restored.design.api, "POST /events");
   assert.deepEqual(await target.api("GET", `${base}/diagram`), SCENE);
-  assert.deepEqual(await target.api("GET", `${base}/flow-diagram`), SCENE);
+  assert.deepEqual(await target.api("GET", `${base}/flow-diagram`), flow);
 });
