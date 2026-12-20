@@ -196,6 +196,15 @@ Roundbook uses the network only when you ask it to:
 | Refresh the question catalog | This repository | The page address |
 | Check for updates, or enable personal Mac notices | GitHub's release API | A metadata request and ordinary connection information; no workspace data or credentials |
 | Use the local model | Ollama on this computer | Your résumé and the posting, to this computer only |
+| Connect Codex | OpenAI, through your Codex CLI | One short test message with none of your work |
+
+## Optional Codex connection
+
+The Workspace page can connect the [Codex CLI](https://developers.openai.com/codex/cli) you have installed and signed
+in with your ChatGPT subscription (`codex login`). Connecting runs one short `codex exec` test, with
+`OPENAI_API_KEY` and `CODEX_API_KEY` removed so it cannot bill an API key. Roundbook never reads or stores Codex's
+sign-in. **Disconnect** removes the choice from the workspace and leaves the CLI logged in. Nothing else is sent to
+Codex yet.
 
 ## Where openings come from
 

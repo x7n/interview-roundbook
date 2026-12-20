@@ -9,9 +9,10 @@ import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import { GOAL_CLIENT, GOAL_CLIENT_HEADER } from "../shared/goal.ts";
 import { MarkdownRefused, markdownToResume } from "../shared/resume.ts";
-import type { Prompt, SearchQuery, Triage } from "../shared/types.ts";
+import type { AgentStatus, Prompt, SearchQuery, Triage } from "../shared/types.ts";
 import { DEFAULT_PORT, LocalModel } from "./ai.ts";
 import { catalogVersion, parseCatalog, syncCatalog } from "./catalog.ts";
+import { CodexCli, type AgentProvider } from "./codex.ts";
 import {
   addCompany, addCompanyQuestion, addProcessRound, addRole, companyDetail, linkProcessQuestion, listCompanies, orderProcessRounds, removeCompany,
   removeCompanyQuestion, removeProcessRound, removeRole, renameRole, saveCompanyNote, separateRole, setCompanyPracticed, setPrepared, shareRole,
@@ -76,7 +77,7 @@ export type AppWorkspace = Pick<Workspace, "profile" | "dir" | "db" | "backup" |
   restore: (path: string) => { keptAs: string } | Promise<{ keptAs: string }>;
 };
 
-export function createApp(workspace: AppWorkspace, client = new PublicClient(), desktopCredential?: string): Server {
+export function createApp(workspace: AppWorkspace, client = new PublicClient(), desktopCredential?: string, agent: AgentProvider = new CodexCli()): Server {
   const router = new Router();
   let restoring = false;
   let activeApi = 0;
@@ -571,6 +572,25 @@ export function createApp(workspace: AppWorkspace, client = new PublicClient(), 
   });
   router.on("DELETE /api/prompts/:id", ({ params }) => {
     if (run(workspace.db, "DELETE FROM prompts WHERE id = ?", params.id!) === 0) throw notFound("This prompt");
+  });
+
+  // Connected agent: only the choice of provider is saved, never anything about its sign-in
+  const agentStatus = async (): Promise<AgentStatus> => {
+    const signIn = await agent.detect();
+    return { signIn, added: getMeta(workspace.db, "agent_provider") === agent.id };
+  };
+  router.on("GET /api/agent", agentStatus);
+  router.on("POST /api/agent", async () => {
+    const checked = workspace.db;
+    if ((await agent.detect()) !== "logged-in") throw new AppError(409, "Codex is not signed in with ChatGPT. Nothing was sent.");
+    await agent.test();
+    if (workspace.db !== checked) throw new AppError(409, "The workspace was restored during the test. Connect Codex again.");
+    setMeta(checked, "agent_provider", agent.id);
+    return agentStatus();
+  });
+  router.on("DELETE /api/agent", () => {
+    run(workspace.db, "DELETE FROM meta WHERE key = 'agent_provider'");
+    return agentStatus();
   });
 
   // Backup and restore

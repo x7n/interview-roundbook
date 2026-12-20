@@ -1,0 +1,50 @@
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { CodexCli } from "../server/codex.ts";
+import { tempHome, type Cleanup } from "./support.ts";
+
+/** What `codex login status` prints for each kind of sign-in; the key is invented. */
+export const SIGN_IN = {
+  chatgpt: { exit: 0, text: "Logged in using ChatGPT\n" },
+  apiKey: { exit: 0, text: "Logged in using an API key - sk-proj-***FAKE0\n" },
+  none: { exit: 1, text: "Not logged in\n" },
+};
+
+export interface Ran {
+  args: string[];
+  cwd: string;
+  files: string[];
+  env: Record<string, string>;
+}
+
+const SCRIPT = `
+const { appendFileSync, readFileSync, readdirSync } = require("node:fs");
+const { join } = require("node:path");
+const args = process.argv.slice(2);
+appendFileSync(join(__dirname, "ran.jsonl"), JSON.stringify({ args, cwd: process.cwd(), files: readdirSync("."), env: process.env }) + "\\n");
+const state = JSON.parse(readFileSync(join(__dirname, "state.json"), "utf8"));
+if (args[0] === "login") {
+  process.stderr.write(state.signIn.text);
+  process.exit(state.signIn.exit);
+}
+// Like the real CLI, exec reads piped input to its end before answering.
+process.stdin.resume().on("end", () => process.exit(state.exec));
+`;
+
+/** A stand-in `codex` executable in its own folder, and the adapter that looks only there. */
+export function fakeCodex(t: Cleanup, env: NodeJS.ProcessEnv = {}) {
+  const dir = tempHome(t);
+  const state = { signIn: SIGN_IN.chatgpt, exec: 0 };
+  const save = () => writeFileSync(join(dir, "state.json"), JSON.stringify(state));
+  save();
+  writeFileSync(join(dir, "codex.cjs"), SCRIPT);
+  writeFileSync(join(dir, "codex"), `#!/bin/sh\nexec "${process.execPath}" "${join(dir, "codex.cjs")}" "$@"\n`);
+  chmodSync(join(dir, "codex"), 0o755);
+  const log = join(dir, "ran.jsonl");
+  return {
+    dir,
+    agent: new CodexCli({ ...env, PATH: dir }, []),
+    set: (change: Partial<typeof state>) => { Object.assign(state, change); save(); },
+    ran: (): Ran[] => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line) as Ran) : []),
+  };
+}

@@ -6,6 +6,7 @@
     "browser-manifest.test.ts",
     "catalog.test.ts",
     "cli-isolation.test.ts",
+    "codex.test.ts",
     "company-autocomplete.test.ts",
     "company-identity.test.ts",
     "company-research.test.ts",
