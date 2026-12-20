@@ -111,6 +111,14 @@ export function ResumeLines({ value, onChange, readOnly = false }: { value: stri
         </section>;
       }
     }
+    if ((line.kind === "text" || line.kind === "bullet") && /education/i.test(section)) {
+      return <div className="resume-unplaced" key={index}>
+        <p>Unplaced education text</p>
+        <fieldset className="resume-job-locked" disabled={readOnly}>{lineBox(line, index, section, job, edit, keys(index, line))}</fieldset>
+        {!readOnly && line.kind === "text" && <Button small onClick={() => commit(lines.map((item, at) => at === index ? { ...item, kind: "entry", raw: undefined } : item))}>Place as education</Button>}
+        {!readOnly && (endsAt.get(index) ?? []).some((header) => lines[header]?.kind === "section") && <Button small onClick={() => addJob(lines.findLastIndex((item, at) => at < index && item.kind === "section"))}>+ Add education</Button>}
+      </div>;
+    }
     if ((line.kind === "text" || line.kind === "bullet") && /skills/i.test(section)) {
       const skill = readSkill(line);
       return <div className="resume-skill" key={index}>

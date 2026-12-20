@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ambiguous, cleaned, parseLines, unnamed } from "../../shared/lines.ts";
+import { orderImportedSections } from "../../shared/resumeImportOrder.ts";
 import type { Resume, ResumeVersionSummary, SentTo } from "../../shared/types.ts";
 import { api, sendPdf, useApi } from "./api.ts";
 import { Assistant, peekDraft, useDraft } from "./ResumeEditor.tsx";
@@ -74,9 +75,11 @@ function Loaded({ resume, version, latest, latestText, shownText, sentTo, previe
         notify(`${file.name} was read, but you changed the draft meanwhile, so it was not applied. Upload it again.`, "error");
         return;
       }
-      origins.set(key, { parentId: latest.id, file: result });
-      if (result.kind === "markdown") glyphs.seed(cleaned(result.text), result.missing);
-      draft.set(result.text);
+      const ordered = orderImportedSections(result.text);
+      const imported = { ...result, notes: [...result.notes, ...(ordered.moved.length ? [`Moved ${ordered.moved.join(", ")} to the standard section order.`] : [])] };
+      origins.set(key, { parentId: latest.id, file: imported });
+      if (result.kind === "markdown") glyphs.seed(cleaned(ordered.text), result.missing);
+      draft.set(ordered.text);
       setWaiting(null);
       redraw((n) => n + 1);
       if (!isLatest && here()) go(`/resume/${latest.id}`);

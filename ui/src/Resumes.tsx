@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { BLANK_RESUME } from "../../shared/resume.ts";
+import { orderImportedSections } from "../../shared/resumeImportOrder.ts";
 import type { Resume } from "../../shared/types.ts";
 import { api, sendPdf, useApi } from "./api.ts";
 import { ResumeWorkbench } from "./ResumeWorkbench.tsx";
@@ -91,9 +92,10 @@ function NewResume({ onCreated }: { onCreated: (versionId: string) => Promise<vo
   const importFile = (file: File) =>
     act("import", async () => {
       const result = await sendPdf<Imported>("/api/resumes/import", file);
-      setImported(result);
-      setBody(result.text);
-      if (result.kind === "markdown") glyphs.seed(result.text, result.missing);
+      const ordered = orderImportedSections(result.text);
+      setImported({ ...result, notes: [...result.notes, ...(ordered.moved.length ? [`Moved ${ordered.moved.join(", ")} to the standard section order.`] : [])] });
+      setBody(ordered.text);
+      if (result.kind === "markdown") glyphs.seed(ordered.text, result.missing);
     });
   return (
     <form
