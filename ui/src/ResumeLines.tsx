@@ -144,7 +144,7 @@ function lineBox(
   switch (line.kind) {
     case "blank": return null;
     case "name": return <input {...common} data-field="main" aria-label="Name" className="line-name" value={line.text} onChange={(event) => edit(index, { text: event.target.value })} />;
-    case "section": return <input {...common} data-field="main" aria-label="Section heading" className="line-section" value={line.text} onChange={(event) => edit(index, { text: event.target.value })} />;
+    case "section": return <input {...common} data-field="main" aria-label="Section heading" className="line-section" placeholder="Certifications" value={line.text} onChange={(event) => edit(index, { text: event.target.value })} />;
     case "entry":
       return (
         <div className="line-entry-fields">

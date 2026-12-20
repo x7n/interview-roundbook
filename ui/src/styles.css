@@ -302,7 +302,8 @@ blockquote { padding: 2px 0 2px 12px; border-left: 2px solid var(--chosen-line);
 /* Résumés and workspace */
 .library { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 28px; align-items: start; }
 .library-list { display: grid; gap: 20px; }
-.resume-version-menu { position: relative; }
+.resume-version-menu, .resume-more { position: relative; }
+.resume-more-menu { position: absolute; z-index: 4; right: 0; top: 100%; display: grid; gap: 8px; width: max-content; max-width: 85vw; padding: 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--card); box-shadow: 0 6px 18px #0002; }
 .resume-version-menu > summary { cursor: pointer; }
 .resume-version-menu > summary h2 { display: inline; }
 .resume-version-list { position: absolute; z-index: 4; top: 100%; left: 0; width: min(320px, 85vw); max-height: 60vh; overflow: auto; padding: 12px; background: var(--card); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: 0 6px 18px #0002; }

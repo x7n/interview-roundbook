@@ -133,11 +133,14 @@ function Loaded({ resume, version, latest, latestText, shownText, sentTo, previe
     <div className={preview ? "editor editor-preview" : undefined}>
       <fieldset className="editor-text" disabled={!!busy}>
         <div className="row between">
-          <Segmented label="Edit as" value={mode} onChange={setMode} options={[["lines", "Line by line"], ["text", "As text"]]} />
-          <div className="row">
-            {upload}
-            <Button small onClick={() => setAssist(true)}>Suggest edits with the local model</Button>
-          </div>
+          {upload}
+          <details className="resume-more">
+            <summary className="btn btn-small">More</summary>
+            <div className="resume-more-menu">
+              <Segmented label="Edit as" value={mode} onChange={setMode} options={[["lines", "Structured"], ["text", "As text"]]} />
+              <Button small onClick={() => setAssist(true)}>Suggest edits with the local model</Button>
+            </div>
+          </details>
         </div>
         {replacing}
         {unsaved && <p className="muted small" role="status">{origin.parentId && origin.parentId !== latest.id ? "A draft that started from an earlier version." : "Unsaved edits."} Saving makes version {next}; {latest.label} stays as it is.</p>}
