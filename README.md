@@ -230,7 +230,7 @@ you accept it.
 2. Turn off its cloud features: set `"disable_ollama_cloud": true` in `~/.ollama/server.json`, then restart it.
 3. Run `ollama pull qwen3:8b`. The download is about 5.2 GB.
 
-The Workspace page then shows the model as ready. Roundbook talks to `127.0.0.1` only and never offers a model
+When you reopen the scoring or editing tool, it shows the model as ready. Roundbook talks to `127.0.0.1` only and never offers a model
 that Ollama would run on its hosted service. There is no cloud fallback.
 
 ## Add a question to the catalog

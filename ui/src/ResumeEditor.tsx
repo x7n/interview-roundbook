@@ -165,7 +165,7 @@ export function LocalModelNeeded({ status }: { status: AiStatus | null }) {
   if (status.state === "ready") return <p className="muted small">Runs on this computer with {status.model}. Nothing is sent anywhere else.</p>;
   return (
     <p className="note">
-      <b>Local model required.</b> {status.state === "not-running" ? "No model is running on this computer." : "Ollama is running without a downloaded model."} Everything else works without one. <a href="#/workspace">Set up a local model</a>
+      <b>Local model required.</b> {status.state === "not-running" ? "Install or start Ollama on this computer, then reopen this tool." : <>Download a local model, for example with <code>ollama pull {status.recommended}</code>, then reopen this tool.</>} Everything else works without one.
     </p>
   );
 }
