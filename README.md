@@ -91,12 +91,12 @@ names.
 
 ## The seven steps
 
-1. **General résumé** (Résumé). The page opens on the latest version, and every line is edited where it stands: the
-   name, a section, a job, a bullet. Enter adds a bullet, Backspace on an empty one removes it, and buttons add a job or a
-   section. Edits stay a draft until **Save as version N**; **Discard edits** returns to the saved version. Upload a PDF or
-   a Markdown file (`.md` or `.markdown`) onto the same page as a draft of the next version, or switch to **As text**
-   to paste. Older, sent and tailored versions are read-only and offer **Start from this one**. See
-   [Markdown résumés](#markdown-résumés).
+1. **Résumé**. Edit basic information, jobs, education and skills in fields, and use one achievements and responsibilities
+   box for each job. Enter starts a bullet; Enter on an empty bullet removes it. Use the version menu to switch versions,
+   **Preview** to show the live PDF-style view, and **More** to edit the saved text directly or request local-model
+   suggestions. Edits stay a draft until **Save as version N**; **Discard edits** returns to the saved version. Upload a PDF
+   or Markdown file (`.md` or `.markdown`) as a draft of the next version. Older, sent and tailored versions show locked
+   fields and offer **Start from this one**. See [Markdown résumés](#markdown-résumés).
 2. **Find openings** (Openings in the menu, or the button on Applications). Search one company or your editable company list by role, place and keyword. Use the separate discovery action for supported job feeds, or preview one posting by address or text. Results are temporary until you save them or mark them Interested.
 3. **Interest.** Mark an opening Interested to add it to the position board with a set of interview rounds.
 4. **Match.** Give points for each thing the posting asks for, backed by passages quoted from your résumé.
