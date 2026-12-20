@@ -5,6 +5,7 @@ const { join, resolve } = require("node:path");
 const { fixtureHome } = require("./fixture-home.cjs");
 const { personalHome, personalElectronData } = require("./personal-home.cjs");
 const { readFolded, writeFolded } = require("./preferences.cjs");
+const { handleAuthOpen } = require("./auth-bridge.cjs");
 const personal = app.isPackaged && require("../package.json").roundbookFlavor === "personal";
 
 let helper;
@@ -24,6 +25,10 @@ async function start(home, selection) {
   const credential = randomBytes(32).toString("hex");
   const isolated = session.fromPartition(`roundbook-${randomBytes(16).toString("hex")}`);
   helper = utilityProcess.fork(join(__dirname, "utility.mjs"), [], { serviceName: personal ? "Roundbook server" : "Roundbook fixture server", stdio: "ignore" });
+  const ownedHelper = helper;
+  ownedHelper.on("message", (message) => {
+    void handleAuthOpen(message, (url) => shell.openExternal(url), (result) => { if (helper === ownedHelper) ownedHelper.postMessage(result); });
+  });
   let launched = false;
   helper.on("exit", (code) => {
     helper = undefined;

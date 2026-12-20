@@ -1,4 +1,5 @@
-import { createApp, listen } from "../server/app.ts";
+import { createApp, listen, stopAgentConnection } from "../server/app.ts";
+import authBridge from "./auth-bridge.cjs";
 import { openProfile, UpdateRequired } from "./profile.ts";
 import { recoverProfile } from "./recover.ts";
 import { updateProfile } from "./update.ts";
@@ -7,8 +8,10 @@ import { switchGeneration } from "./switch-generation.ts";
 
 let opened;
 let server;
+const browser = authBridge.createUtilityAuthBridge(process.parentPort);
 
 process.parentPort.on("message", async ({ data }) => {
+  browser.receive(data);
   if (data?.type === "start" && !server) {
     try {
       if (data.mode === "new") await createEmptyProfile(data.home, data.profile);
@@ -23,7 +26,7 @@ process.parentPort.on("message", async ({ data }) => {
         await updateProfile(data.home, data.profile);
         opened = openProfile(data.home, data.profile);
       }
-      server = createApp(opened.workspace, undefined, data.credential);
+      server = createApp(opened.workspace, undefined, data.credential, undefined, browser.open);
       const port = await listen(server, 0);
       process.parentPort.postMessage({ type: "ready", port });
     } catch (error) {
@@ -33,6 +36,8 @@ process.parentPort.on("message", async ({ data }) => {
     }
   } else if (data?.type === "stop") {
     if (server) {
+      await stopAgentConnection(server);
+      browser.stop();
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
     }

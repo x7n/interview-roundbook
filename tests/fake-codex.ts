@@ -18,7 +18,7 @@ export interface Ran {
 }
 
 const SCRIPT = `
-const { appendFileSync, readFileSync, readdirSync } = require("node:fs");
+const { appendFileSync, readFileSync, readdirSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const args = process.argv.slice(2);
 appendFileSync(join(__dirname, "ran.jsonl"), JSON.stringify({ args, cwd: process.cwd(), files: readdirSync("."), env: process.env }) + "\\n");
@@ -37,7 +37,11 @@ if (args[0] === "app-server") {
       if (state.loginMode !== "stall") send({ id: message.id, result: { userAgent: "codex-fixture" } });
     } else if (message.method === "account/login/start") {
       send({ id: message.id, result: { type: "chatgpt", loginId: "fixture-login", authUrl: state.authUrl } });
-      if (state.loginMode === "success") send({ method: "account/login/completed", params: { loginId: "fixture-login", success: true } });
+      if (state.loginMode === "success") {
+        state.signIn = { exit: 0, text: "Logged in using ChatGPT\\n" };
+        writeFileSync(join(__dirname, "state.json"), JSON.stringify(state));
+        send({ method: "account/login/completed", params: { loginId: "fixture-login", success: true } });
+      }
       if (state.loginMode === "mismatch") {
         send({ method: "account/login/completed", params: { loginId: "older-login", success: true } });
         send({ method: "account/login/completed", params: { loginId: "fixture-login", success: false, error: "private provider output" } });
@@ -50,14 +54,14 @@ if (args[0] === "app-server") {
   });
 } else {
 // Like the real CLI, exec reads piped input to its end before answering.
-process.stdin.resume().on("end", () => process.exit(state.exec));
+process.stdin.resume().on("end", () => { if (state.holdExec) setInterval(() => {}, 60_000); else process.exit(state.exec); });
 }
 `;
 
 /** A stand-in `codex` executable in its own folder, and the adapter that looks only there. */
 export function fakeCodex(t: Cleanup, env: NodeJS.ProcessEnv = {}) {
   const dir = tempHome(t);
-  const state = { signIn: SIGN_IN.chatgpt, exec: 0, loginMode: "wait", authUrl: "https://auth.openai.com/oauth/authorize?client_id=fixture" };
+  const state = { signIn: SIGN_IN.chatgpt, exec: 0, holdExec: false, loginMode: "wait", authUrl: "https://auth.openai.com/oauth/authorize?client_id=fixture" };
   const save = () => writeFileSync(join(dir, "state.json"), JSON.stringify(state));
   save();
   writeFileSync(join(dir, "codex.cjs"), SCRIPT);
