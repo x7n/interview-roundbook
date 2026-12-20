@@ -24,8 +24,9 @@ export function ResumeJobFields({ job, onChange }: { job: JobFields; onChange: (
     const line = before.slice(lineStart);
     event.preventDefault();
     if (/^\s*[•*\-]\s*$/.test(line) && start === end) {
-      const next = input.value.slice(0, lineStart) + input.value.slice(end);
-      caret.current = lineStart;
+      const removeFrom = lineStart > 0 ? lineStart - 1 : lineStart;
+      const next = input.value.slice(0, removeFrom) + input.value.slice(end);
+      caret.current = removeFrom;
       update({ achievements: next });
       return;
     }
@@ -52,6 +53,6 @@ export function ResumeJobFields({ job, onChange }: { job: JobFields; onChange: (
     <label>Start<input value={job.start} onChange={(event) => update({ start: event.target.value })} /></label>
     <label>End<input value={job.end === "Present" ? "" : job.end} disabled={job.end === "Present"} onChange={(event) => update({ end: event.target.value })} /></label>
     <label><input type="checkbox" checked={job.end === "Present"} onChange={(event) => update({ end: event.target.checked ? "Present" : "" })} /> I work here now</label>
-    <label className="resume-achievements">Achievements and responsibilities<textarea ref={box} rows={7} value={job.achievements} onChange={(event) => achievements(event.target.value)} onKeyDown={key} onPaste={paste} /></label>
+    <label className="resume-achievements">Achievements and responsibilities<textarea ref={box} rows={7} value={job.achievements} onFocus={(event) => { if (/^•\s*$/.test(event.currentTarget.value)) event.currentTarget.setSelectionRange(event.currentTarget.value.length, event.currentTarget.value.length); }} onChange={(event) => achievements(event.target.value)} onKeyDown={key} onPaste={paste} /></label>
   </div>;
 }

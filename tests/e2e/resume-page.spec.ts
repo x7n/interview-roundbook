@@ -13,36 +13,47 @@ const bodyOf = async (page: Page, base: string, number: number) => {
   return (await (await page.request.get(`${base}/api/versions/${id}`)).json()).body as string;
 };
 const BULLET = "Maintained checkout; built webhook retries and failure logs.";
+const openVersions = async (page: Page) => { await page.locator(".resume-version-menu > summary").click(); };
+const editFirstBullet = async (page: Page, value: string) => {
+  const box = page.getByLabel("Achievements and responsibilities");
+  const lines = (await box.inputValue()).split("\n");
+  lines[0] = `• ${value}`;
+  await box.fill(lines.join("\n"));
+};
 
 test("a bullet is edited where it stands and saved as version 2, leaving version 1 as it was", async ({ page, t }) => {
   const app = await startApp(t);
   await generalResume(app);
   await page.goto(`${app.base}/#/resume`);
   await expect(page.getByRole("heading", { name: "General v1" })).toBeVisible();
-  const bullet = page.getByRole("textbox", { name: "Bullet under Senior Engineer, Northwind Checkout" }).first();
-  await expect(bullet).toHaveValue(BULLET);
+  const bullet = page.getByLabel("Achievements and responsibilities");
+  await expect(bullet).toHaveValue(new RegExp(BULLET.replaceAll(".", "\\.")));
   await expect(page.getByRole("button", { name: "Save as version 2" })).toBeDisabled();
 
-  await bullet.fill("Built webhook retries and failure logs.");
+  await editFirstBullet(page, "Built webhook retries and failure logs.");
   await expect(page.getByRole("button", { name: "Save as version 2" })).toBeEnabled();
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
   await expect(page.locator(".sheet")).toContainText("Built webhook retries and failure logs.");
 
   await page.getByRole("link", { name: "Companies" }).click();
   await page.getByRole("link", { name: "Résumé" }).click();
-  await expect(bullet).toHaveValue("Built webhook retries and failure logs.");
+  await expect(bullet).toHaveValue(/Built webhook retries and failure logs/);
   await page.getByRole("button", { name: "Discard edits" }).click();
-  await expect(bullet).toHaveValue(BULLET);
+  await expect(bullet).toHaveValue(new RegExp(BULLET.replaceAll(".", "\\.")));
 
-  await bullet.fill("Built webhook retries and failure logs.");
+  await editFirstBullet(page, "Built webhook retries and failure logs.");
   await page.getByLabel("What changed").fill("Lead with delivery");
   await page.getByRole("button", { name: "Save as version 2" }).click();
   await expect(page.getByRole("heading", { name: "General v2" })).toBeVisible();
   expect(await bodyOf(page, app.base, 2)).toBe(RESUME.trimEnd().replace("Maintained checkout; built", "Built"));
   expect(await bodyOf(page, app.base, 1)).toBe(RESUME.trimEnd());
 
+  await openVersions(page);
   await page.getByRole("link", { name: /^v1/ }).click();
   await expect(page.getByRole("heading", { name: "General v1" })).toBeVisible();
-  await expect(page.getByRole("textbox")).toHaveCount(0);
+  await expect(page.getByLabel("Achievements and responsibilities")).toBeDisabled();
+  await expect(page.locator(".sheet")).toHaveCount(0);
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
   await expect(page.locator(".sheet")).toContainText(BULLET);
 });
 
@@ -51,31 +62,23 @@ test("a job and its bullets are added by keyboard, and lines left empty are not 
   await generalResume(app);
   await page.goto(`${app.base}/#/resume`);
   await page.getByRole("button", { name: "Add job to Experience" }).click();
-  await expect(page.getByRole("textbox", { name: "Job title and company" }).nth(1)).toBeFocused();
-  await page.keyboard.type("Lead, Alder Labs");
+  await expect(page.getByLabel("Role", { exact: true })).toBeFocused();
+  await page.keyboard.type("Lead");
   await page.keyboard.press("Tab");
-  await expect(page.getByRole("textbox", { name: "Job dates" }).nth(1)).toBeFocused();
-  await page.keyboard.type("2026–");
-  await page.keyboard.press("Enter");
+  await expect(page.getByLabel("Company", { exact: true })).toBeFocused();
+  await page.keyboard.type("Alder Labs");
+  await page.getByLabel("Start", { exact: true }).fill("2026");
+  const box = page.getByLabel("Achievements and responsibilities");
+  await box.focus();
   await page.keyboard.type("Ran the migration.");
   await page.keyboard.press("Enter");
-  await page.keyboard.type("Typo");
-  await page.keyboard.press("Backspace");
-  await page.keyboard.press("Backspace");
-  await page.keyboard.press("Backspace");
-  await page.keyboard.press("Backspace");
-  await expect(page.getByRole("textbox", { name: "Bullet under Lead, Alder Labs" })).toHaveCount(3);
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("textbox", { name: "Bullet under Lead, Alder Labs" })).toHaveCount(4);
-  await page.keyboard.press("Backspace");
-  await expect(page.getByRole("textbox", { name: "Bullet under Lead, Alder Labs" })).toHaveCount(3);
-  await expect(page.getByRole("textbox", { name: "Bullet under Lead, Alder Labs" }).nth(1)).toBeFocused();
-  await page.getByRole("button", { name: "Add bullet to Senior Engineer, Northwind Checkout" }).click();
+  await expect(box).toHaveValue("• Ran the migration.");
   await page.getByRole("button", { name: "Add section" }).click();
   await page.getByRole("button", { name: "Save as version 2" }).click();
   await expect(page.getByRole("heading", { name: "General v2" })).toBeVisible();
   expect(await bodyOf(page, app.base, 2)).toBe(
-    RESUME.trimEnd().replace("\n\n## Skills", "\n### Lead, Alder Labs | 2026–\n- Ran the migration.\n\n## Skills"),
+    RESUME.trimEnd().replace("\n\n## Skills", "\n### Lead, Alder Labs | 2026\n- Ran the migration.\n\n## Skills"),
   );
   expect(await bodyOf(page, app.base, 1)).toBe(RESUME.trimEnd());
 });
@@ -84,17 +87,17 @@ test("a Markdown file is uploaded onto the page as a draft and saved as the next
   const app = await startApp(t);
   await generalResume(app);
   await page.goto(`${app.base}/#/resume`);
-  await page.getByRole("textbox", { name: "Bullet under Senior Engineer, Northwind Checkout" }).first().fill("Unsaved edit.");
+  await editFirstBullet(page, "Unsaved edit.");
   await page.locator('input[type="file"]').setInputFiles({ name: "maya.md", mimeType: "", buffer: MAYA });
   await expect(page.getByRole("alert")).toContainText("Replace your unsaved edits with the text of maya.md?");
   await page.getByRole("button", { name: "Keep my edits" }).click();
-  await expect(page.getByRole("textbox", { name: "Bullet under Senior Engineer, Northwind Checkout" }).first()).toHaveValue("Unsaved edit.");
+  await expect(page.getByLabel("Achievements and responsibilities")).toHaveValue(/Unsaved edit\./);
   await expect(page.getByText("Converted maya.md")).toHaveCount(0);
 
   await page.locator('input[type="file"]').setInputFiles({ name: "maya.md", mimeType: "", buffer: MAYA });
   await page.getByRole("button", { name: "Replace", exact: true }).click();
   await expect(page.getByText("Converted maya.md on this computer.")).toBeVisible();
-  await expect(page.getByRole("textbox", { name: "Contact line" }).first()).toHaveValue("Senior Backend Engineer");
+  await expect(page.getByLabel("Headline")).toHaveValue("Senior Backend Engineer");
   await page.getByRole("button", { name: "Save as version 2" }).click();
   await expect(page.getByRole("heading", { name: "General v2" })).toBeVisible();
 
@@ -102,6 +105,7 @@ test("a Markdown file is uploaded onto the page as a draft and saved as the next
   await page.getByRole("link", { name: "Original file" }).click();
   expect(readFileSync(await (await download).path()).equals(MAYA)).toBe(true);
   expect(await bodyOf(page, app.base, 1)).toBe(RESUME.trimEnd());
+  await openVersions(page);
   await page.getByRole("link", { name: /^v1/ }).click();
   await expect(page.getByRole("link", { name: "Original file" })).toHaveCount(0);
 });

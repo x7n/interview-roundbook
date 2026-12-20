@@ -29,9 +29,14 @@ export function ResumeLines({ value, onChange, readOnly = false }: { value: stri
     setOpenJob(incoming.findIndex((line) => line.kind === "entry"));
   }
   const root = useRef<HTMLDivElement>(null);
+  const focusNewJob = useRef(false);
   const focus = useRef<Place | null>(null);
   // The new line exists only after the page has drawn it.
   useEffect(() => {
+    if (focusNewJob.current) {
+      focusNewJob.current = false;
+      root.current?.querySelector('.resume-job-summary[aria-expanded="true"]')?.parentElement?.querySelector<HTMLInputElement>(".resume-job-fields input")?.focus();
+    }
     const target = focus.current;
     focus.current = null;
     if (!target) return;
@@ -55,6 +60,7 @@ export function ResumeLines({ value, onChange, readOnly = false }: { value: stri
   const addJob = (section: number) => {
     const end = groupEnd(lines, section);
     setOpenJob(end + 1);
+    focusNewJob.current = true;
     commit(insertAfter(lines, end, [blankLine("entry"), blankLine("bullet")]));
   };
   const addSection = () => {
