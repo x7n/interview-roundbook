@@ -3,6 +3,7 @@ import { blankLine, groupEnd, insertAfter, isEmpty, moveGroup, parseLines, remov
 import { readJob, writeJob } from "../../shared/resumeJobs.ts";
 import { readBasic, writeBasic } from "../../shared/resumeBasic.ts";
 import { readSectionText, writeSectionText } from "../../shared/resumeSection.ts";
+import { readSkill, writeSkill } from "../../shared/resumeSkills.ts";
 import { ResumeBasicFields } from "./ResumeBasicFields.tsx";
 import { ResumeJobFields } from "./ResumeJobFields.tsx";
 import { ResumeEducationFields } from "./ResumeEducationFields.tsx";
@@ -110,6 +111,17 @@ export function ResumeLines({ value, onChange, readOnly = false }: { value: stri
         </section>;
       }
     }
+    if ((line.kind === "text" || line.kind === "bullet") && /skills/i.test(section)) {
+      const skill = readSkill(line);
+      return <div className="resume-skill" key={index}>
+        <fieldset className="resume-job-locked resume-job-fields" disabled={readOnly}>
+          <label>Group<input data-line={index} data-field="main" value={skill.group} onChange={(event) => commit(lines.map((item, at) => at === index ? writeSkill(item, { ...skill, group: event.target.value }) : item))} /></label>
+          <label>Skills<input value={skill.skills} onChange={(event) => commit(lines.map((item, at) => at === index ? writeSkill(item, { ...skill, skills: event.target.value }) : item))} /></label>
+        </fieldset>
+        {!readOnly && <ConfirmButton ask={`Remove ${skill.group || "this skill group"}?`} onConfirm={() => commit(removeLines(lines, index))}>Remove skill group</ConfirmButton>}
+        {!readOnly && (endsAt.get(index) ?? []).some((header) => lines[header]?.kind === "section") && <Button small onClick={() => add(index, "text")}>+ Add skill group</Button>}
+      </div>;
+    }
     if (line.kind === "entry" && /education/i.test(section)) {
       jobEnd = groupEnd(lines, index);
       const fields = readJob(lines, index);
@@ -138,6 +150,7 @@ export function ResumeLines({ value, onChange, readOnly = false }: { value: stri
     if (line.kind === "entry") job = line.text || "this job";
     const closing = (endsAt.get(index) ?? []).map((header) => {
       const head = lines[header]!;
+      if (head.kind === "section" && /skills/i.test(head.text)) return <Button key={`s${header}`} small onClick={() => add(index, "text")}>+ Add skill group</Button>;
       if (head.kind === "entry") return <Button key={`b${header}`} small tone="quiet" onClick={() => add(index, "bullet")} aria-label={`Add bullet to ${head.text || "this job"}`}>+ Add bullet</Button>;
       const hasJob = lines.slice(header + 1, index + 1).some((other) => other.kind === "entry");
       return (
