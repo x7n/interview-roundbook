@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { blankLine, groupEnd, insertAfter, isEmpty, moveGroup, parseLines, removeLines, replaceLine, textOf, type Line } from "../../shared/lines.ts";
 import { readJob, writeJob } from "../../shared/resumeJobs.ts";
 import { readBasic, writeBasic } from "../../shared/resumeBasic.ts";
+import { readSectionText, writeSectionText } from "../../shared/resumeSection.ts";
 import { ResumeBasicFields } from "./ResumeBasicFields.tsx";
 import { ResumeJobFields } from "./ResumeJobFields.tsx";
 import { ResumeEducationFields } from "./ResumeEducationFields.tsx";
@@ -92,6 +93,23 @@ export function ResumeLines({ value, onChange, readOnly = false }: { value: stri
   let jobEnd = -1;
   const rows = lines.map((line, index) => {
     if (index <= jobEnd || line.kind === "name" || line.kind === "contact") return null;
+    if (line.kind === "section") {
+      section = line.text || "this section";
+      job = "";
+      const end = groupEnd(lines, index);
+      const hasEntries = lines.slice(index + 1, end + 1).some((item) => item.kind === "entry");
+      if (!hasEntries && !/experience|employment|work history|education|skills/i.test(section)) {
+        jobEnd = end;
+        return <section className="resume-section" key={index}>
+          <fieldset className="resume-job-locked" disabled={readOnly}>
+            {lineBox(line, index, section, job, edit, keys(index, line))}
+            <label>{section.toLowerCase() === "summary" ? "Summary" : "Section text"}<textarea rows={5} value={readSectionText(lines, index)} onChange={(event) => commit(writeSectionText(lines, index, event.target.value))} /></label>
+          </fieldset>
+          {!readOnly && moveButtons(index, line.text || "this section")}
+          {!readOnly && <ConfirmButton ask={`Remove ${line.text || "this section"} and everything under it?`} onConfirm={() => removeGroup(index)}>Remove section</ConfirmButton>}
+        </section>;
+      }
+    }
     if (line.kind === "entry" && /education/i.test(section)) {
       jobEnd = groupEnd(lines, index);
       const fields = readJob(lines, index);
