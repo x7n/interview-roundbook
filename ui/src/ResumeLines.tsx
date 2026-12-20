@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { blankLine, groupEnd, insertAfter, isEmpty, moveGroup, parseLines, removeLines, replaceLine, textOf, type Line } from "../../shared/lines.ts";
 import { readJob, writeJob } from "../../shared/resumeJobs.ts";
 import { ResumeJobFields } from "./ResumeJobFields.tsx";
+import { ResumeEducationFields } from "./ResumeEducationFields.tsx";
 import { Button, ConfirmButton } from "./ui.tsx";
 
 type Field = "main" | "aside";
@@ -89,6 +90,16 @@ export function ResumeLines({ value, onChange, readOnly = false }: { value: stri
   let jobEnd = -1;
   const rows = lines.map((line, index) => {
     if (index <= jobEnd) return null;
+    if (line.kind === "entry" && /education/i.test(section)) {
+      jobEnd = groupEnd(lines, index);
+      const fields = readJob(lines, index);
+      return <div className="resume-job" key={index}>
+        <fieldset className="resume-job-locked" disabled={readOnly}><ResumeEducationFields entry={fields} onChange={(next) => commit(writeJob(lines, index, next))} /></fieldset>
+        {!readOnly && moveButtons(index, line.text || "this education")}
+        {!readOnly && <ConfirmButton ask={`Remove ${line.text || "this education"} and its details?`} onConfirm={() => removeGroup(index)}>Remove education</ConfirmButton>}
+        {!readOnly && (endsAt.get(jobEnd) ?? []).filter((header) => lines[header]?.kind === "section").map((header) => <Button key={header} small tone="quiet" onClick={() => addJob(header)}>+ Add education</Button>)}
+      </div>;
+    }
     if (line.kind === "entry" && /experience|employment|work history/i.test(section)) {
       jobEnd = groupEnd(lines, index);
       const fields = readJob(lines, index);
@@ -112,7 +123,7 @@ export function ResumeLines({ value, onChange, readOnly = false }: { value: stri
       return (
         <div className="line-add" key={`s${header}`}>
           {!hasJob && <Button small tone="quiet" onClick={() => add(index, "bullet")} aria-label={`Add bullet to ${head.text || "this section"}`}>+ Add bullet</Button>}
-          <Button small tone="quiet" onClick={() => addJob(header)} aria-label={`Add job to ${head.text || "this section"}`}>+ Add job</Button>
+          <Button small tone="quiet" onClick={() => addJob(header)} aria-label={/education/i.test(head.text) ? "Add education" : `Add job to ${head.text || "this section"}`}>{/education/i.test(head.text) ? "+ Add education" : "+ Add job"}</Button>
         </div>
       );
     });
