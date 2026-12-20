@@ -102,6 +102,7 @@ export interface QuestionDetail extends QuestionSummary {
 }
 
 export interface RoundQuestion {
+  type?: QuestionType;
   id: string;
   prompt: string;
   origin: "catalog" | "private";
@@ -129,7 +130,9 @@ export interface Round {
   questions: RoundQuestion[];
 }
 
+export interface StagePrep { parallel: string; done: boolean; minutes: number; notes: string }
 export interface CompanyRound {
+  prep?: StagePrep;
   id: string;
   name: string;
   stage: Stage;
@@ -147,6 +150,7 @@ export interface CompanyProcess {
 }
 
 export interface CompanyRole {
+  check?: { excerpt: string; feedback: string };
   id: string;
   name: string;
   processId: string;

@@ -80,3 +80,18 @@ test("company suggestions stay local across Companies, Goal and question linking
   await page.getByRole("button", { name: /^Link to 1 company/ }).click();
   await expect(page.getByRole("list", { name: "Companies that hold this question" }).getByRole("link", { name: "Google" })).toBeVisible();
 });
+
+test("new directory suggestions and saved aliases select locally", async ({ page, t }) => {
+  const app = await startApp(t);
+  const saved = await app.api<CompanyDetail>("POST", "/api/companies", { name: "Facebook" });
+  await page.goto(`${app.base}/#/companies`);
+  const input = page.getByRole("combobox", { name: "Add a company" });
+  await input.fill("Advanced Micro Devices");
+  await page.getByRole("option", { name: "AMD Suggested", exact: true }).click();
+  await expect(input).toHaveValue("AMD");
+  await input.fill("meta");
+  await page.getByRole("option", { name: "Facebook Saved" }).click();
+  await page.getByRole("button", { name: "Add a company", exact: true }).click();
+  await expect(page).toHaveURL(`${app.base}/#/companies/${saved.id}`);
+  expect((await app.api<CompanyDetail[]>("GET", "/api/companies")).map(({ id }) => id)).toEqual([saved.id]);
+});

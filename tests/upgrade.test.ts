@@ -413,7 +413,8 @@ test("a version 4 workspace keeps its design answer and drawing exactly, with a 
 
   new Workspace(home, "default").close();
 
-  const { design_parts: added, company_research: research, company_research_holds: holds, goal, ...kept } = everyRow(file);
+  const { design_parts: added, company_research: research, company_research_holds: holds, goal, stage_prep, role_checks, application_changes, ...kept } = everyRow(file);
+  assert.deepEqual([stage_prep, role_checks, application_changes], [[], [], []]);
   const { goal: savedGoal, ...others } = before;
   assert.deepEqual(kept, others);
   // The goal was set on Dec 16 with an offer date 75 days on, so version 6 showed its steps every 15 days.

@@ -60,7 +60,13 @@ if (args[0] === "app-server") {
   });
 } else {
 // Like the real CLI, exec reads piped input to its end before answering.
-process.stdin.resume().on("end", () => { if (state.holdExec) setInterval(() => {}, 60_000); else process.exit(state.exec); });
+let input = "";
+process.stdin.setEncoding("utf8").on("data", chunk => input += chunk).on("end", () => {
+  if (args.at(-1) === "-") {
+    process.stderr.write("private diagnostics");
+    process.stdout.write(input);
+  }
+  if (state.holdExec) setInterval(() => {}, 60_000); else process.exit(state.exec); });
 }
 `;
 

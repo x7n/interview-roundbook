@@ -60,6 +60,7 @@ test("requirements are added, edited, ticked off and removed, and every view of 
     await page.goto(`${app.base}/#/companies/${alder.companyId}`);
     await page.reload();
     await page.getByRole("button", { name: `${company.processes[0]!.rounds.indexOf(round) + 1}. ${round.name}` }).click();
+    await page.getByRole("button", { name: "Design a webhook delivery service. · Practice", exact: true }).click();
   };
   const jobRound = alder.rounds.find((r) => r.stage === "system-design")!;
   const openInJob = async () => {

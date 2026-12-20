@@ -28,11 +28,10 @@ test("from an empty workspace a company is prepared with no job, and a question 
   await page.getByLabel("Culture and core values").fill("Ownership, plain writing, small teams.");
   await expect(page.getByText("Saved on this computer")).toBeVisible();
 
-  await page.getByRole("button", { name: "Next", exact: true }).click();
   for (const role of ["Backend Engineer", "Platform Engineer", "Product Designer"]) {
     await page.getByLabel("Add a role").fill(role);
     await page.getByRole("button", { name: "Add a role" }).click();
-    await expect(page.getByText(role).first()).toBeVisible();
+    await expect(page.locator(".role-row > summary", {hasText:role})).toBeVisible();
   }
   const detail = () => app.api<CompanyDetail>("GET", `/api/companies/${new URL(page.url().split("#")[1]!, app.base).pathname.split("/")[2]}`);
   expect((await detail()).processes).toHaveLength(3);
@@ -52,6 +51,7 @@ test("from an empty workspace a company is prepared with no job, and a question 
   await page.getByRole("dialog").getByRole("button", { name: "Write a new question" }).click();
   await page.getByLabel("Question", { exact: true }).fill("Tell me about a time you owned a hard outcome.");
   await page.getByRole("button", { name: "Add question" }).click();
+  await page.getByRole("button", { name: /Tell me about a time you owned/ }).click();
   await expect(page.getByLabel("Northwind culture")).toContainText("Ownership, plain writing, small teams.");
   await page.getByRole("button", { name: "Mark practiced" }).click();
   await expect(page.getByRole("button", { name: "✓ Practiced" })).toBeVisible();
@@ -234,7 +234,7 @@ test("every round of a process is prepared by keyboard at phone width, and saved
     await page.getByRole("button", { name: "Add question" }).focus();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: new RegExp(`Prepared for ${round.name}`) })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("button", { name: new RegExp(`Prepared for ${round.name}`) })).toBeVisible();
     expect(await flush()).toBeLessThanOrEqual(0);
   }
   const after = await app.api<CompanyDetail>("GET", `/api/companies/${id}`);
@@ -244,18 +244,22 @@ test("every round of a process is prepared by keyboard at phone width, and saved
   const behavioral = rounds.findIndex((r) => r.stage === "behavioral");
   expect(behavioral).toBeGreaterThanOrEqual(0);
   await page.getByRole("group", { name: "Interview rounds" }).getByRole("button", { name: `${behavioral + 1}. ${rounds[behavioral]!.name}` }).click();
+  await page.getByRole("button", { name: /Prepared for/ }).click();
   await expect(page.getByLabel("Northwind culture")).toContainText("Write it down before you build it.");
   // A question's own note is still there after the page's data is refreshed.
   await page.getByLabel("Note for Northwind").fill("Ask about design docs.");
   await expect(page.locator("article").getByText("Saved on this computer")).toBeVisible();
   const roundButton = (i: number) => page.getByRole("group", { name: "Interview rounds" }).getByRole("button", { name: `${i + 1}. ${rounds[i]!.name}` });
   // Leaving the question and coming back, with and without leaving the page, shows the note just saved.
+  await page.getByRole("button", { name: "← Back to Northwind" }).click();
   await roundButton(0).click();
   await roundButton(behavioral).click();
+  await page.getByRole("button", { name: /Prepared for/ }).click();
   await expect(page.getByLabel("Note for Northwind")).toHaveValue("Ask about design docs.");
   await page.getByRole("link", { name: "Companies", exact: true }).click();
   await page.getByRole("link", { name: /Northwind/ }).click();
   await roundButton(behavioral).click();
+  await page.getByRole("button", { name: /Prepared for/ }).click();
   await expect(page.getByLabel("Note for Northwind")).toHaveValue("Ask about design docs.");
 });
 
@@ -393,6 +397,7 @@ test("a company note reopened while its refresh is still pending shows the saved
   const own = await app.api<{ id: string }>("POST", "/api/questions", { prompt: "Walk me through a launch.", stages: [rounds[0]!.stage], roles: [], topics: [] });
   await app.api("PUT", `/api/process-rounds/${rounds[0]!.id}/questions/${encodeURIComponent(own.id)}`);
   await page.goto(`${app.base}/#/companies/${id}`);
+  await page.getByRole("button", { name: /Walk me through a launch/ }).click();
   await expect(page.getByRole("heading", { name: "Walk me through a launch." })).toBeVisible();
   // Hold the page's refresh back so the question is reopened with the older note.
   let release = () => {};
@@ -403,8 +408,10 @@ test("a company note reopened while its refresh is still pending shows the saved
   });
   await page.getByLabel("Note for Northwind").fill("Name the metric.");
   await expect(page.locator("article").getByText("Saved on this computer")).toBeVisible();
+  await page.getByRole("button", { name: "← Back to Northwind" }).click();
   await page.getByRole("button", { name: `2. ${rounds[1]!.name}` }).click();
   await page.getByRole("button", { name: `1. ${rounds[0]!.name}` }).click();
+  await page.getByRole("button", { name: /Walk me through a launch/ }).click();
   await expect(page.getByLabel("Note for Northwind")).toHaveValue("Name the metric.");
   release();
   await expect(page.getByLabel("Note for Northwind")).toHaveValue("Name the metric.");
@@ -421,9 +428,9 @@ test("culture saved on the page reaches the behavioral guide at once, with nothi
   await page.goto(`${app.base}/#/companies/${id}`);
   await expect(page.getByRole("heading", { name: "Northwind", level: 1 })).toBeVisible();
   await page.getByRole("button", { name: new RegExp(`${detail.processes[0]!.rounds.indexOf(round) + 1}\\. ${round.name}`) }).click();
-  await expect(page.getByRole("heading", { name: "Describe a conflict." })).toBeVisible();
   await page.getByLabel("Culture and core values").fill("Disagree and commit.");
   await expect(page.getByText("Saved on this computer").first()).toBeVisible();
+  await page.getByRole("button", { name: /Describe a conflict/ }).click();
   await expect(page.getByLabel("Northwind culture")).toContainText("Disagree and commit.");
   const guide = (await page.getByLabel("Northwind culture").boundingBox())!;
   const answer = (await page.getByLabel("Your answer").boundingBox())!;
@@ -434,6 +441,7 @@ test("an older page refresh that arrives after a newer one does not replace the 
   const app = await startApp(t);
   const { id } = await northwind(app);
   await page.goto(`${app.base}/#/companies/${id}`);
+  await page.getByRole("button", { name: /Walk me through a launch/ }).click();
   await expect(page.getByRole("heading", { name: "Walk me through a launch." })).toBeVisible();
   // The first refresh reads the server, then waits; the second one finishes before it is let go.
   let release = () => {};
@@ -501,6 +509,7 @@ test("edits made while the first save is held, across a round switch, end as the
   const app = await startApp(t);
   const { id, rounds } = await northwind(app);
   await page.goto(`${app.base}/#/companies/${id}`);
+  await page.getByRole("button", { name: /Walk me through a launch/ }).click();
   await expect(page.getByRole("heading", { name: "Walk me through a launch." })).toBeVisible();
   // Hold the first save of the note on its way to the server.
   let release = () => {};
@@ -516,8 +525,10 @@ test("edits made while the first save is held, across a round switch, end as the
   await note.fill("one");
   await first;
   await note.fill("two");
+  await page.getByRole("button", { name: "← Back to Northwind" }).click();
   await page.getByRole("button", { name: `2. ${rounds[1]!.name}` }).click();
   await page.getByRole("button", { name: `1. ${rounds[0]!.name}` }).click();
+  await page.getByRole("button", { name: /Walk me through a launch/ }).click();
   // Reads wait for saves on their way, so the reopened editor appears once the held save ends.
   release();
   await expect(note).toHaveValue("two");
@@ -527,7 +538,6 @@ test("edits made while the first save is held, across a round switch, end as the
   expect(JSON.stringify(saved)).toContain("three");
   expect(JSON.stringify(saved)).not.toContain('"note":"two"');
   await page.reload();
-  await page.getByRole("button", { name: "Walk me through a launch." }).click();
   await expect(page.getByLabel("Note for Northwind")).toHaveValue("three");
 });
 
@@ -535,6 +545,7 @@ test("a note removed with its company link does not come back when the link is a
   const app = await startApp(t);
   const { id, rounds, question } = await northwind(app);
   await page.goto(`${app.base}/#/companies/${id}`);
+  await page.getByRole("button", { name: /Walk me through a launch/ }).click();
   await expect(page.getByRole("heading", { name: "Walk me through a launch." })).toBeVisible();
   // Hold the page's refresh so the remembered text is still waiting for the server when the link is removed.
   let release = () => {};
@@ -553,6 +564,7 @@ test("a note removed with its company link does not come back when the link is a
   await app.api("PUT", `/api/process-rounds/${rounds[0]!.id}/questions/${encodeURIComponent(question)}`);
   await page.goto(`${app.base}/#/questions`);
   await page.goto(`${app.base}/#/companies/${id}`);
+  await page.getByRole("button", { name: /Walk me through a launch/ }).click();
   await expect(page.getByRole("heading", { name: "Walk me through a launch." })).toBeVisible();
   await expect(page.getByLabel("Note for Northwind")).toHaveValue("");
 });
@@ -673,6 +685,7 @@ test("a company with no job keeps its question findable in the bank, its answer 
   from = loaded.length;
   await page.goto(`${app.base}/#/companies/${id}`);
   await page.getByRole("button", { name: `${detail.processes[0]!.rounds.indexOf(design) + 1}. ${design.name}` }).click();
+  await page.getByRole("button", {name:/Design a rate limiter/}).click();
   await expect(page.getByLabel("Your earlier answer")).toHaveValue("Token bucket per key.");
   await expect(page.getByLabel("Architecture diagram")).toBeVisible();
   await diagramLoaded(from);
@@ -710,11 +723,11 @@ test("Delete company and Remove role say when a position is a target of the save
 
   await page.goto(`${app.base}/#/companies/${id}`);
   // Each role's process panel starts closed and only an open panel shows its Remove role button.
-  const panel = (role: string) => page.locator("details", { has: page.locator("summary", { hasText: role }) });
+  const panel = (role: string) => page.locator("details.role-row", { has: page.locator("summary", { hasText: role }) });
   // The confirmation is found by its own prompt, since the panel's group of interview rounds is also a group.
   const confirmation = (role: string) => page.getByRole("group", { name: new RegExp(`^Remove ${role}\\?`) });
   const asking = async (role: string) => {
-    if (!(await panel(role).getByRole("button", { name: "Remove role" }).isVisible())) await panel(role).locator("summary").click();
+    if (!(await panel(role).getByRole("button", { name: "Remove role" }).isVisible())) await panel(role).locator(":scope > summary").click();
     await panel(role).getByRole("button", { name: "Remove role" }).click();
   };
 

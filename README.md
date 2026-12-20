@@ -65,12 +65,13 @@ A menu on the left, at every width, has seven places: **Goal**, **Openings**, **
 **Résumé** and **Workspace**. It never lists company names. On a narrow window it becomes a slim column of icons and
 names.
 
-- **Companies** lists every company from A to Z with a box to find one by name or role. Adding a new company opens
-  guided setup for culture and core values, interview process, and remaining setup, with progress, Back, Next and
-  Finish setup. An existing name opens its normal page. A company needs no job: open its page to write its culture and
-  core values, give each role an interview process (roles with the same
-  process share one row) and prepare questions for each round. Behavioral questions show the company's culture
-  above your answer, from the company page and from a job. Optional company research previews browser searches before
+- **Companies** lists every company from A to Z with a box to find one by name or role. Each company opens on one page.
+  Readiness counts distinct practiced questions for all interests or one role. Add roles to generate editable
+  suggested stages, group interviews that can happen in any order, and check a résumé excerpt for each role.
+  Stage completion is separate from question practice. Open a question to practice and return with Back or
+  Complete practice. Search connected boards in Openings, save a listing, then choose Mark applied to track
+  an application locally. The application cards include status, stage, next action and dated history.
+  Optional company research previews browser searches before
   opening them; it does not fetch publisher pages. Review official value labels, reference links and your own or
   permitted questions locally, then import only what you select. Sourced values stay separate from typed culture;
   newly linked research questions wait outside rounds until you place them. Remove a saved research record without
@@ -79,8 +80,8 @@ names.
 - **Question bank**: browse one question type at a time, or search across types and narrow the search with the scope
   switch. Open a question to edit its answer across the workspace; Back, Previous and Next keep the result context.
   A private question's type can be changed without changing its stage, ID or saved work. Add a question and link it
-  to as many companies as you like. Find them by typing, or type a new name to add that company. Companies, Goal and the question bank offer saved names and a bundled list of tech
-  employers as local suggestions; typing does not search the web or create a company. Choose a name or type your own,
+  to as many companies as you like. Find them by typing, or type a new name to add that company. Companies, Goal and the question bank offer saved names and a [directory of 1,000 tech employers](US-TECH.md)
+  ranked by active participants in US 401(k) plans, plus six additional connected-board names. These suggestions work offline and typing does not search the web or create a company. Choose a name or type your own,
   then save explicitly.
 - **Applications** follows every job from the first match to the offer. Four counts (Applied, Past the first screen,
   Still going, Offers) sit above one row per kind of round with how many jobs moved on, are there now and ended
@@ -174,7 +175,7 @@ the PDF you sent.
 
 ## What is private and what is public
 
-| Private, only on your computer | Public, in this repository |
+| Private, saved locally unless you choose to share | Public, in this repository |
 | --- | --- |
 | Answers, design steps, diagrams, notes and your own questions | The question catalog in [`catalog/`](catalog/README.md) |
 | Résumés, sent PDFs, match scores and prompts | The app's code |
@@ -201,6 +202,7 @@ Roundbook uses the network only when you ask it to:
 | Check for updates, or enable personal Mac notices | GitHub's release API | A metadata request and ordinary connection information; no workspace data or credentials |
 | Use the local model | Ollama on this computer | Your résumé and the posting, to this computer only |
 | Connect Codex | OpenAI sign-in in your browser, then OpenAI through your Codex CLI | Browser and sign-in information for authentication, then one short test message with none of your work |
+| Request research, a résumé check or answer evaluation | OpenAI through Codex, with web search for company research | The fields shown beside the action, detailed below |
 
 ## Agent connection
 
@@ -214,7 +216,11 @@ After sign-in, connecting runs one short `codex exec` test, with `OPENAI_API_KEY
 cannot bill an API key. The test contains none of your workspace's work. Roundbook never reads or stores Codex's
 sign-in. Switching from another sign-in can change the CLI's shared session. **Cancel** stops the workspace connection
 but cannot undo sign-in already completed in the browser. **Disconnect** removes the choice from the workspace and
-leaves the CLI logged in. Nothing else is sent to Codex yet.
+leaves the CLI logged in. Company research sends the company name for public web research only when requested.
+Review and edit the preview before appending to the runbook. Résumé checks send the selected excerpt, role,
+stage names and runbook. Answer evaluation sends question and answer text with relevant runbooks and, for design,
+saved design text. Behavioral evaluation uses all linked companies, falling back to general STAR, ownership,
+impact and reflection criteria where values are missing. Evaluating never marks a question practiced.
 
 ## Where openings come from
 

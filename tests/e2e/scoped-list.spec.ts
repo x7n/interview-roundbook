@@ -12,6 +12,8 @@ test("remove a board and preview pasted text without saving", async ({ page, t }
   const list = page.getByRole("dialog", { name: "My company list" });
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await expect(list.locator('#suggested-search-companies option[value="AMD"]')).toHaveCount(1);
+  await expect(list.locator('#suggested-search-companies option[value="Stripe"]')).toHaveCount(0);
   const stripe = list.locator('li:has(> span:text-is("Stripe"))');
   await stripe.getByRole("button", { name: "Remove from list" }).click();
   await expect(stripe).toHaveCount(0);

@@ -159,7 +159,7 @@ export function Bank({ questionId, go }: { questionId: string | undefined; go: (
   );
 }
 
-function EditQuestion({ id, onSaved, onClose }: { id: string; onSaved: (question: QuestionDetail) => Promise<void>; onClose: () => void }) {
+export function EditQuestion({ id, onSaved, onClose }: { id: string; onSaved: (question: QuestionDetail) => Promise<void>; onClose: () => void }) {
   const question = useApi<QuestionDetail>(`/api/questions/${encodeURIComponent(id)}`);
   return <Dialog title="Edit question" onClose={onClose}>{question.data && <QuestionForm existing={question.data} onSaved={onSaved} />}</Dialog>;
 }

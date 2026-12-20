@@ -110,7 +110,7 @@ type QuestionRow = Omit<RoundQuestion, "stages" | "retired" | "hasAnswer" | "has
 function companyQuestions(db: DatabaseSync, companyId: string): (RoundQuestion & { ord: number })[] {
   return all<QuestionRow & { ord: number }>(
     db,
-    `SELECT q.id, q.prompt, q.origin, q.stages, q.retired, cq.practiced_at AS practicedAt, cq.note AS note, cq.ord AS ord,
+    `SELECT q.id, q.prompt, q.type, q.origin, q.stages, q.retired, cq.practiced_at AS practicedAt, cq.note AS note, cq.ord AS ord,
        ${HAS_ANSWER} AS hasAnswer, ${HAS_DIAGRAM} AS hasDiagram
      FROM company_questions cq JOIN questions q ON q.id = cq.question_id
      WHERE cq.company_id = ? ORDER BY cq.ord`,
@@ -142,12 +142,15 @@ export function companyDetail(db: DatabaseSync, id: string): CompanyDetail {
   const questions = companyQuestions(db, id).map(({ ord: _, ...q }) => q);
   const byId = new Map(questions.map((q) => [q.id, q]));
   const roles = all<RoleRow>(db, "SELECT * FROM company_roles WHERE company_id = ? ORDER BY rowid", id);
+  const prep = new Map(all<{ id: string; parallel: string; minutes: number; done: number; notes: string }>(db,
+    "SELECT s.* FROM stage_prep s JOIN process_rounds r ON s.id=r.id JOIN processes p ON p.id=r.process_id WHERE p.company_id=?", id)
+    .map(({ id, done, ...rest }) => [id, { ...rest, done: !!done }]));
   const processes: CompanyProcess[] = all<{ id: string; prepared: number }>(db, "SELECT id, prepared FROM processes WHERE company_id = ? ORDER BY rowid", id).map((p) => ({
     id: p.id,
     prepared: p.prepared === 1,
     roleIds: roles.filter((r) => r.process_id === p.id).map((r) => r.id),
     rounds: processRounds(db, p.id).map((round) => ({
-      ...round,
+      ...round, prep: prep.get(round.id),
       questions: all<{ question_id: string }>(db, "SELECT question_id FROM process_round_questions WHERE process_round_id = ? ORDER BY ord", round.id)
         .map((q) => byId.get(q.question_id)!),
     })),
@@ -157,6 +160,7 @@ export function companyDetail(db: DatabaseSync, id: string): CompanyDetail {
   const companyRoles: CompanyRole[] = roles.map((role) => {
     const mine = processes.find((p) => p.id === role.process_id)!;
     return {
+      check: get<{ excerpt: string; feedback: string }>(db, "SELECT excerpt, feedback FROM role_checks WHERE id=?", role.id),
       id: role.id, name: role.name, processId: role.process_id, inGoal: targeted.has(role.id),
       sameRoundsAs: roles
         .filter((other) => other.id !== role.id && other.process_id !== role.process_id)
@@ -398,9 +402,13 @@ export function removeRole(db: DatabaseSync, id: string): void {
  * questions on both sides and the roles that use them. If any of it changes
  * before the person confirms, the code no longer matches and they are asked again.
  */
+function stageSettings(db: DatabaseSync, processId: string) {
+  return all(db, "SELECT r.ord, s.parallel, s.done, s.minutes, s.notes FROM stage_prep s JOIN process_rounds r ON r.id=s.id WHERE r.process_id=? ORDER BY r.ord", processId);
+}
+
 function fingerprint(db: DatabaseSync, ...processIds: string[]): string {
   const state = processIds.map((id) => ({
-    plan: processPlan(db, id),
+    plan: processPlan(db, id), settings: stageSettings(db, id),
     prepared: get<{ prepared: number }>(db, "SELECT prepared FROM processes WHERE id = ?", id)?.prepared,
     roles: all<{ id: string; name: string }>(db, "SELECT id, name FROM company_roles WHERE process_id = ? ORDER BY id", id),
   }));
@@ -420,7 +428,8 @@ export function shareRole(db: DatabaseSync, id: string, withId: string, keep?: "
     if (role.process_id === other.process_id) throw new AppError(409, `${role.name} and ${other.name} already share one process.`);
     const mine = processPlan(db, role.process_id);
     const theirs = processPlan(db, other.process_id);
-    if (!sameContent(mine, theirs)) {
+    const identical = sameContent(mine, theirs) && JSON.stringify(stageSettings(db, role.process_id)) === JSON.stringify(stageSettings(db, other.process_id));
+    if (!identical) {
       const code = fingerprint(db, role.process_id, other.process_id);
       if (keep === undefined || confirm !== code) {
         const named = (processId: string) => all<{ name: string }>(db, "SELECT name FROM company_roles WHERE process_id = ? ORDER BY rowid", processId).map((r) => r.name).join(", ");
@@ -429,7 +438,7 @@ export function shareRole(db: DatabaseSync, id: string, withId: string, keep?: "
     }
     const [moved, kept] = keep === "this" ? [other, role] : [role, other];
     // Only identical processes pool their Prepared mark; a chosen process keeps its own.
-    if (sameContent(mine, theirs) && get<{ prepared: number }>(db, "SELECT prepared FROM processes WHERE id = ?", moved.process_id)!.prepared === 1) setPrepared(db, kept.process_id, true);
+    if (identical && get<{ prepared: number }>(db, "SELECT prepared FROM processes WHERE id = ?", moved.process_id)!.prepared === 1) setPrepared(db, kept.process_id, true);
     run(db, "UPDATE company_roles SET process_id = ? WHERE id = ?", kept.process_id, moved.id);
     dropIfUnused(db, moved.process_id);
   });
@@ -442,7 +451,11 @@ export function separateRole(db: DatabaseSync, id: string): void {
     const sharing = get<{ n: number }>(db, "SELECT count(*) AS n FROM company_roles WHERE process_id = ?", role.process_id)!.n;
     if (sharing < 2) throw new AppError(409, `${role.name} already has a process of its own.`);
     const prepared = get<{ prepared: number }>(db, "SELECT prepared FROM processes WHERE id = ?", role.process_id)!.prepared === 1;
-    run(db, "UPDATE company_roles SET process_id = ? WHERE id = ?", newProcess(db, role.company_id, processPlan(db, role.process_id), prepared), id);
+    const copy = newProcess(db, role.company_id, processPlan(db, role.process_id), prepared);
+    run(db, `INSERT INTO stage_prep SELECT b.id, s.parallel, s.done, s.minutes, s.notes
+      FROM stage_prep s JOIN process_rounds a ON a.id=s.id JOIN process_rounds b ON b.ord=a.ord
+      WHERE a.process_id=? AND b.process_id=?`, role.process_id, copy);
+    run(db, "UPDATE company_roles SET process_id = ? WHERE id = ?", copy, id);
   });
 }
 
@@ -470,7 +483,11 @@ export function replaceRoleRounds(db: DatabaseSync, companyId: string, name: str
       run(db, "INSERT INTO company_roles (id, company_id, name, process_id) VALUES (?, ?, ?, ?)", newId(), companyId, name, newProcess(db, companyId, rounds, true));
       return;
     }
-    if (!untouched(db, role.process_id) && !sameContent(processPlan(db, role.process_id), rounds)) {
+    if (sameContent(processPlan(db, role.process_id), rounds)) {
+      setPrepared(db, role.process_id, true);
+      return;
+    }
+    if (!untouched(db, role.process_id) || stageSettings(db, role.process_id).length) {
       const code = createHash("sha256").update(fingerprint(db, role.process_id) + JSON.stringify(rounds)).digest("hex").slice(0, 24);
       if (confirm !== code) {
         const sharing = all<{ name: string }>(db, "SELECT name FROM company_roles WHERE process_id = ? ORDER BY rowid", role.process_id).map((r) => r.name);

@@ -7,7 +7,7 @@ import {
 import { wasApplied } from "../shared/applications.ts";
 import { roleFromTitle } from "../shared/roles.ts";
 import { all, get, HAS_ANSWER, HAS_DIAGRAM, newId, now, run, touchPosition, tx } from "./db.ts";
-import { companyNotes, preparedFor, replaceRoleRounds, roundsForRole } from "./companies.ts";
+import { companyNotes, matchingCompanies, preparedFor, replaceRoleRounds, roundsForRole } from "./companies.ts";
 import { AppError, notFound } from "./errors.ts";
 import { suggestQuestions, type NewRound } from "./rounds.ts";
 import { postingRow } from "./discovery/search.ts";
@@ -73,7 +73,9 @@ export function markInterested(db: DatabaseSync, postingId: string): string {
     if (existing) return existing.id;
     if (posting.availability === "closed") throw new AppError(409, "This posting is closed and cannot be marked Interested.");
 
-    let company = get<{ id: string }>(db, "SELECT id FROM companies WHERE name = ?", posting.company);
+    const matches = matchingCompanies(db, posting.company);
+    let company: {id: string} | undefined = matches.length === 1 ? matches[0] : matches.find(c => c.name === posting.company);
+    if (!company && matches.length) throw new AppError(409, "Multiple saved companies match this opening. Resolve their names before applying.");
     if (!company) {
       company = { id: newId() };
       run(db, "INSERT INTO companies (id, name, created_at) VALUES (?, ?, ?)", company.id, posting.company, now());
@@ -298,6 +300,8 @@ export function setStage(db: DatabaseSync, positionId: string, roundId: string |
     if (get(db, "SELECT 1 FROM rounds WHERE position_id = ? AND result IS NOT NULL", positionId)) {
       throw new AppError(409, "A round already has a result, so the next round without one is where this job is. Clear a result to move it back.");
     }
+    const stage = roundId ? get<{ name: string }>(db, "SELECT name FROM rounds WHERE id=?", roundId)!.name : "Stage cleared";
+    run(db, "INSERT INTO application_changes(position_id, at, kind, detail, due) VALUES (?, ?, 'Stage', ?, '')", positionId, now(), stage);
     run(db, "UPDATE positions SET at_round = ? WHERE id = ?", roundId, positionId);
     touch(db, positionId);
   });
