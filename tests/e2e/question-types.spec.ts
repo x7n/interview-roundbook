@@ -293,3 +293,54 @@ test("a failed refresh after a late save cannot restore an already deleted quest
   await page.getByRole("button", { name: /^Coding \d+$/ }).click();
   await expect(page.getByRole("link", { name: /Describe a delayed change/ })).toHaveCount(0);
 });
+
+for (const order of ["newer-first", "older-first"] as const) {
+  test(`a superseded type-save refresh completes from the newer autosave read (${order})`, async ({ page, t }) => {
+    const app = await startApp(t);
+    const question = await app.api<QuestionDetail>("POST", "/api/questions", { prompt: "Describe an autosave handoff", stages: ["behavioral"], type: "behavioral" });
+    await page.goto(`${app.base}/#/questions/${encodeURIComponent(question.id)}`);
+    let releaseFirst = () => {};
+    let releaseSecond = () => {};
+    let firstSeen = () => {};
+    let secondSeen = () => {};
+    const firstHold = new Promise<void>((resolve) => { releaseFirst = resolve; });
+    const secondHold = new Promise<void>((resolve) => { releaseSecond = resolve; });
+    const first = new Promise<void>((resolve) => { firstSeen = resolve; });
+    const second = new Promise<void>((resolve) => { secondSeen = resolve; });
+    let reads = 0;
+    let typeWrites = 0;
+    page.on("request", (request) => { if (request.method() === "PUT" && request.url().endsWith("/type")) typeWrites++; });
+    await page.route("**/api/questions", async (route) => {
+      if (route.request().method() !== "GET") { await route.continue(); return; }
+      reads++;
+      if (reads === 1) { const snapshot = await route.fetch(); firstSeen(); await firstHold; await route.fulfill({ response: snapshot }); }
+      else if (reads === 2) { const snapshot = await route.fetch(); secondSeen(); await secondHold; await route.fulfill({ response: snapshot }); }
+      else await route.continue();
+    });
+    await page.getByRole("button", { name: "Edit type" }).click();
+    const dialog = page.getByRole("dialog", { name: "Change question type" });
+    await dialog.getByLabel("Question type", { exact: true }).selectOption("coding");
+    await dialog.getByRole("button", { name: "Save type" }).click();
+    await first;
+    await page.locator('textarea[id$="/answer"]').evaluate((element: HTMLTextAreaElement) => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(element, "Record the handoff before retrying.");
+      element.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await second;
+    if (order === "newer-first") {
+      const response = page.waitForResponse((r) => r.request().method() === "GET" && r.url().endsWith("/api/questions"));
+      releaseSecond();
+      await response;
+      releaseFirst();
+    } else {
+      const response = page.waitForResponse((r) => r.request().method() === "GET" && r.url().endsWith("/api/questions"));
+      releaseFirst();
+      await response;
+      await expect(dialog).toBeVisible();
+      releaseSecond();
+    }
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByLabel("Solution notes")).toHaveValue("Record the handoff before retrying.");
+    expect(typeWrites).toBe(1);
+  });
+}
