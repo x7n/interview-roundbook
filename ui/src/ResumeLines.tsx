@@ -24,7 +24,9 @@ export function ResumeLines({ value, onChange, readOnly = false }: { value: stri
   // Text that changed elsewhere (the text box, an upload, Discard) replaces the lines; text this editor wrote does not.
   if (value !== emitted.current) {
     emitted.current = value;
-    setLines(parseLines(value));
+    const incoming = parseLines(value);
+    setLines(incoming);
+    setOpenJob(incoming.findIndex((line) => line.kind === "entry"));
   }
   const root = useRef<HTMLDivElement>(null);
   const focus = useRef<Place | null>(null);

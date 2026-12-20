@@ -12,13 +12,18 @@ function classify(text: string, alone: boolean): ContactField {
   return "location";
 }
 
+function splitContact(text: string): string[] {
+  return text.replace(/^(.+?)\s+(\S+@\S+)(?= · |$)/, (match, prefix: string, email: string) => prefix.includes(" ·") ? match : `${prefix} · ${email}`).split(" · ");
+}
+
 function partsOf(lines: Line[]): Part[] {
   const end = lines.findIndex((line) => line.kind === "section" || line.kind === "entry");
   const parts: Part[] = [];
   lines.slice(0, end < 0 ? lines.length : end).forEach((line, index) => {
     if (line.kind !== "contact") return;
-    const items = line.text.split(" · ");
-    items.forEach((value, part) => parts.push({ line: index, part, field: classify(value, items.length === 1), value }));
+    const items = splitContact(line.text);
+    const beginsWithHeadline = items.length > 1 && items.some((value) => /\b[^\s@]+@[^\s@]+\.[^\s@]+\b/.test(value));
+    items.forEach((value, part) => parts.push({ line: index, part, field: classify(value, items.length === 1 || (beginsWithHeadline && part === 0)), value }));
   });
   return parts;
 }
@@ -40,7 +45,7 @@ export function writeBasic(lines: Line[], next: BasicFields): Line[] {
     if (line.kind === "name" && changed.includes("name")) return { ...line, text: next.name, raw: undefined };
     const at = parts.filter((part) => part.line === index);
     if (!at.some((part) => contactChanges.includes(part.field))) return line;
-    const rows = line.text.split(" · ");
+    const rows = splitContact(line.text);
     for (const part of at) {
       if (!contactChanges.includes(part.field)) continue;
       rows[part.part] = remaining.has(part.field) ? next[part.field] : "";
