@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { blankLine, groupEnd, insertAfter, isEmpty, moveGroup, parseLines, removeLines, replaceLine, textOf, type Line } from "../../shared/lines.ts";
 import { readJob, writeJob } from "../../shared/resumeJobs.ts";
 import { readBasic, writeBasic } from "../../shared/resumeBasic.ts";
@@ -70,6 +70,17 @@ export function ResumeLines({ value, onChange, readOnly = false }: { value: stri
   const removeGroup = (from: number) => commit(removeLines(lines, from, groupEnd(lines, from) - from + 1), before(from));
   const nothingUnder = (index: number) => lines.slice(index, groupEnd(lines, index) + 1).every((line) => line.kind === "blank" || isEmpty(line));
   const move = (index: number, direction: -1 | 1) => { setOpenJob(null); commit(moveGroup(lines, index, direction)); };
+  const place = (index: number, target: number) => {
+    const end = groupEnd(lines, target);
+    const count = lines[index]?.kind === "entry" ? groupEnd(lines, index) - index + 1 : 1;
+    const remaining = removeLines(lines, index, count);
+    const after = end - (index <= end ? count : 0);
+    setOpenJob(null);
+    commit(insertAfter(remaining, after, lines.slice(index, index + count)));
+  };
+  const destinations = lines.flatMap((item, index) => item.kind === "section" || item.kind === "entry"
+    ? [{ index, label: `${item.kind === "section" ? "Section" : "Entry"}: ${item.text || "Untitled"}` }]
+    : []);
   const moveButtons = (index: number, label: string) => <div className="row">
     <Button small disabled={moveGroup(lines, index, -1) === lines} aria-label={`Move ${label} up`} onClick={() => move(index, -1)}>Move up</Button>
     <Button small disabled={moveGroup(lines, index, 1) === lines} aria-label={`Move ${label} down`} onClick={() => move(index, 1)}>Move down</Button>
@@ -120,12 +131,11 @@ export function ResumeLines({ value, onChange, readOnly = false }: { value: stri
       }
     }
     if ((line.kind === "text" || line.kind === "bullet") && /education/i.test(section)) {
-      return <div className="resume-unplaced" key={index}>
-        <p>Unplaced education text</p>
+      return <UnplacedLine key={index} label="Unplaced education text" readOnly={readOnly} destinations={destinations} onPlace={(target) => place(index, target)}>
         <fieldset className="resume-job-locked" disabled={readOnly}>{lineBox(line, index, section, job, edit, keys(index, line))}</fieldset>
         {!readOnly && line.kind === "text" && <Button small onClick={() => commit(lines.map((item, at) => at === index ? { ...item, kind: "entry", raw: undefined } : item))}>Place as education</Button>}
         {!readOnly && (endsAt.get(index) ?? []).some((header) => lines[header]?.kind === "section") && <Button small onClick={() => addJob(lines.findLastIndex((item, at) => at < index && item.kind === "section"))}>+ Add education</Button>}
-      </div>;
+      </UnplacedLine>;
     }
     if ((line.kind === "text" || line.kind === "bullet") && /skills/i.test(section)) {
       const skill = readSkill(line);
@@ -164,6 +174,11 @@ export function ResumeLines({ value, onChange, readOnly = false }: { value: stri
     }
     if (line.kind === "section") { section = line.text || "this section"; job = ""; }
     if (line.kind === "entry") job = line.text || "this job";
+    const unplaced = line.kind === "text" || line.kind === "bullet" || line.kind === "entry";
+    if (unplaced) return <UnplacedLine key={index} label="Unplaced text" readOnly={readOnly} destinations={destinations.filter((destination) => (line.kind !== "entry" || lines[destination.index]?.kind === "section") && (destination.index < index || destination.index > (line.kind === "entry" ? groupEnd(lines, index) : index)))} onPlace={(target) => place(index, target)}>
+      <fieldset className="resume-job-locked" disabled={readOnly}>{lineBox(line, index, section, job, edit, keys(index, line))}</fieldset>
+      {!readOnly && /experience|employment|work history/i.test(section) && (endsAt.get(index) ?? []).filter((header) => lines[header]?.kind === "section").map((header) => <Button key={header} small onClick={() => addJob(header)} aria-label={`Add job to ${lines[header]!.text || "this section"}`}>+ Add job</Button>)}
+    </UnplacedLine>;
     const closing = (endsAt.get(index) ?? []).map((header) => {
       const head = lines[header]!;
       if (head.kind === "section" && /skills/i.test(head.text)) return <Button key={`s${header}`} small onClick={() => add(index, "text")}>+ Add skill group</Button>;
@@ -194,6 +209,21 @@ export function ResumeLines({ value, onChange, readOnly = false }: { value: stri
       {!readOnly && <div><Button small onClick={addSection}>+ Add section</Button></div>}
     </div>
   );
+}
+
+function UnplacedLine({ label, readOnly, destinations, onPlace, children }: { label: string; readOnly: boolean; destinations: { index: number; label: string }[]; onPlace: (target: number) => void; children: ReactNode }) {
+  const [target, setTarget] = useState("");
+  return <div className="resume-unplaced">
+    <p>{label}</p>
+    {children}
+    {!readOnly && destinations.length > 0 && <div className="row">
+      <label>Place in <select value={target} onChange={(event) => setTarget(event.target.value)}>
+        <option value="">Choose a section or entry</option>
+        {destinations.map((destination) => <option key={destination.index} value={destination.index}>{destination.label}</option>)}
+      </select></label>
+      <Button small disabled={target === ""} onClick={() => { onPlace(Number(target)); setTarget(""); }}>Place text</Button>
+    </div>}
+  </div>;
 }
 
 function lineBox(
