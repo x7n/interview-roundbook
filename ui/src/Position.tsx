@@ -142,7 +142,7 @@ function Tailor({ position, reload, go }: { position: PositionDetail; reload: ()
   const latest = position.tailored.at(-1);
   const options = versionOptions(resumes.data ?? [], position.id);
   const [chosen, setChosen] = useState("");
-  const startId = chosen || latest?.id || position.reviews[0]?.resumeVersionId || options[0]?.[0] || "";
+  const startId = [chosen, latest?.id, position.reviews[0]?.resumeVersionId].find(id => options.some(([value]) => value === id)) ?? options[0]?.[0] ?? "";
   const start = useApi<{ body: string; label: string }>(startId ? `/api/versions/${startId}` : null);
   const notify = useNotify();
   if (!resumes.data) return null;

@@ -19,6 +19,9 @@ for (const width of [390, 1280])
     await expect(primary.locator("option")).toHaveText(["Uncategorized", ...BEHAVIORAL_CATEGORIES]);
     await primary.selectOption("Leadership & Ownership");
     await button("Add question").click();
+    // The open form already has the expected category before the new question exists.
+    await expect(dialog).toHaveCount(0);
+    await expect(page).toHaveURL(/#\/questions\/[^/]+$/);
     await expect(primary).toHaveValue("Leadership & Ownership");
     const id = decodeURIComponent(page.url().split("/").at(-1)!);
     await app.api("PUT", "/api/companies/" + company.id + "/questions/" + id);

@@ -1,3 +1,4 @@
+import { prepareAssignments } from "../shared/resumeAssignments.ts";
 import { timingSafeEqual } from "node:crypto";
 import { createWriteStream, rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
@@ -42,7 +43,7 @@ import {
   addQuestion, assignCategory, listQuestions, questionDetail, readDiagram, reclassifyQuestion, removeQuestion, saveAnswer, saveDesignPart, saveDiagram, updateQuestion, type QuestionInput,
 } from "./questions.ts";
 import {
-  addVersion, createResume, isMarkdownName, listResumes, readFile, readMarkdown, recordSubmission, renameResume, saveTailored, storeMarkdown, storePdf,
+  addVersion, removeVersion, createResume, isMarkdownName, listResumes, readFile, readMarkdown, recordSubmission, renameResume, saveTailored, storeMarkdown, storePdf,
   versionLabel, versionPdf, versionRow, versionSentTo,
 } from "./resumes.ts";
 import type { Workspace } from "./workspace.ts";
@@ -474,7 +475,7 @@ export function createApp(workspace: AppWorkspace, client = new PublicClient(), 
   router.on("GET /api/resumes", () => listResumes(workspace.db));
   router.on("POST /api/resumes", async ({ json }) => {
     const body = await json();
-    const id = createResume(workspace.db, { name: line(body.name), body: str(body.body), fileId: line(body.fileId) || null, note: line(body.note) });
+    const id = createResume(workspace.db, { name: line(body.name), role:line(body.role), body: str(body.body), fileId: line(body.fileId) || null, note: line(body.note) });
     return { versionId: id };
   });
   router.on("POST /api/resumes/import", async ({ req, bytes }) => {
@@ -482,26 +483,33 @@ export function createApp(workspace: AppWorkspace, client = new PublicClient(), 
     const file = await bytes(25 * MB);
     const name = decodeURIComponent(String(req.headers["x-file-name"] ?? ""));
     if (isMarkdownName(name)) {
+      const original=readMarkdown(file);
       let converted: ReturnType<typeof markdownToResume>;
       try {
-        converted = markdownToResume(readMarkdown(file));
+        const prepared = prepareAssignments(original);
+        converted = markdownToResume(prepared.text);
+        converted.notes.push(...prepared.notes);
       } catch (error) {
         throw error instanceof MarkdownRefused ? new AppError(422, error.message) : error;
       }
       const { text, notes } = converted;
       if (!text) throw new AppError(422, "That file has no résumé text in it once comments and images are set aside.");
-      return { kind: "markdown", text, notes, missing: undrawable(text), pages: 0, name, fileId: storeMarkdown(sameWorkspace(checked), name, file) };
+      return { kind: "markdown", original, text, notes, missing: undrawable(text), pages: 0, name, fileId: storeMarkdown(sameWorkspace(checked), name, file) };
     }
     const looksPdf = Buffer.from(file.subarray(0, 1024)).indexOf("%PDF-") >= 0;
     if (!looksPdf && name && !/\.pdf$/i.test(name)) {
       throw new AppError(415, "That file is not a PDF or a Markdown file. Choose a .pdf, .md or .markdown file.");
     }
-    const { text, pages } = await readResumePdf(file);
+    const { text, pages, original, notes } = await readResumePdf(file);
     const pdfName = name || "Imported résumé.pdf";
-    return { kind: "pdf", text, notes: [], missing: [], pages, name: pdfName, fileId: storePdf(sameWorkspace(checked), pdfName, file) };
+    return { kind: "pdf", text, original, notes, missing: [], pages, name: pdfName, fileId: storePdf(sameWorkspace(checked), pdfName, file) };
   });
   router.on("POST /api/resumes/glyphs", async ({ json }) => ({ missing: undrawable(str((await json()).text)) }));
-  router.on("PATCH /api/resumes/:id", async ({ params, json }) => renameResume(workspace.db, params.id!, line((await json()).name)));
+  router.on("PATCH /api/resumes/:id", async ({ params, json }) => {
+    const body=await json();
+    renameResume(workspace.db,params.id!,line(body.name));
+    if(body.role!==undefined)setMeta(workspace.db,"resume-role:"+params.id!,line(body.role));
+  });
   router.on("POST /api/resumes/:id/versions", async ({ params, json }) => {
     const body = await json();
     const db = workspace.db;
@@ -510,6 +518,7 @@ export function createApp(workspace: AppWorkspace, client = new PublicClient(), 
     if (fileId) readFile(db, fileId);
     return { versionId: addVersion(db, params.id!, { body: str(body.body), parentId: line(body.parentId) || null, fileId, note: line(body.note) }) };
   });
+  router.on("DELETE /api/versions/:id", ({ params }) => removeVersion(workspace.db, params.id!));
   router.on("GET /api/versions/:id", ({ params }) => {
     const row = versionRow(workspace.db, params.id!);
     return { id: row.id, label: versionLabel(workspace.db, row.id), body: row.body, createdAt: row.created_at, sentTo: versionSentTo(workspace.db, row.id) };
@@ -524,6 +533,10 @@ export function createApp(workspace: AppWorkspace, client = new PublicClient(), 
       body: str(body.body), parentId: line(body.parentId), note: line(body.note),
     });
     return { versionId };
+  });
+  router.on("GET /api/files/:id/source", async ({params})=>{
+    const file=readFile(workspace.db,params.id!);
+    return {text:file.mime.startsWith("text/markdown")?readMarkdown(file.bytes):(await readResumePdf(file.bytes)).original};
   });
   router.on("GET /api/files/:id", ({ params, req, res }) => sendFile(res, readFile(workspace.db, params.id!), !req.url!.endsWith("?view")));
   router.on("POST /api/files", async ({ req, bytes }) => {

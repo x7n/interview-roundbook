@@ -1,3 +1,4 @@
+import { prepareAssignments } from "../shared/resumeAssignments.ts";
 import { createRequire } from "node:module";
 import PDFDocument from "pdfkit";
 import { create as readFont, type Font } from "fontkit";
@@ -82,6 +83,13 @@ export async function renderResume(body: string, title: string, savedAt: string)
     } else if (block.kind === "entry") {
       keepRoom(34);
       doc.y += 3;
+      // Long assignments need a second line. Never squeeze the title into
+      // the space left by a team, location and two dates.
+      if (block.aside.startsWith("Team: ") || doc.font("bold").fontSize(10.5).widthOfString(block.text) + doc.font("regular").fontSize(9.5).widthOfString(block.aside) > width - 15) {
+        doc.font("bold").fontSize(10.5).fillColor(INK).text(block.text, MARGIN, doc.y, {width});
+        if (block.aside) doc.font("regular").fontSize(9.5).fillColor(MUTED).text(block.aside, MARGIN, doc.y, {width});
+        continue;
+      }
       const top = doc.y;
       const asideWidth = block.aside ? doc.font("regular").fontSize(9.5).widthOfString(block.aside) + 2 : 0;
       // The title is written first so software that reads the file in order meets it before its dates.
@@ -137,7 +145,7 @@ export async function assertPdf(bytes: Uint8Array): Promise<void> {
 }
 
 /** Reads the text of a PDF back into résumé form. The result is a starting point the person checks before saving. */
-export async function readResumePdf(bytes: Uint8Array): Promise<{ text: string; pages: number }> {
+export async function readResumePdf(bytes: Uint8Array): Promise<{ text: string; pages: number; original:string; notes:string[] }> {
   if (Buffer.from(bytes.subarray(0, 1024)).indexOf("%PDF-") < 0) throw new AppError(415, "That file is not a PDF.");
   const loading = await openPdf(bytes);
   let pdf;
@@ -177,7 +185,9 @@ export async function readResumePdf(bytes: Uint8Array): Promise<{ text: string; 
   if (lines.join("").replace(/\s/g, "").length < 20) {
     throw new AppError(422, "That PDF has no selectable text, so it is probably a scan. Paste the résumé's text instead.");
   }
-  return { text: tidy(markResume(lines)), pages: numPages };
+  const original=lines.join("\n");
+  const prepared=prepareAssignments(original);
+  return { text: tidy(markResume(prepared.text.split("\n"))), pages: numPages, original, notes: prepared.notes };
 }
 
 function markResume(lines: string[]): string {
@@ -188,6 +198,8 @@ function markResume(lines: string[]): string {
     const bullet = /^[•●▪◦‣·*–-]\s*(.+)$/.exec(line)?.[1];
     const capitals = line.length <= 40 && /^[\p{Lu}\s&/]{4,}$/u.test(line);
     if (index === 0) marked.push(`# ${line}`);
+    else if(line.startsWith("## ")){marked.push("",line);inSection=true;}
+    else if(line.startsWith("### "))marked.push(line);
     else if (bullet) marked.push(`- ${bullet}`);
     else if (SECTION.test(line) || (capitals && index > 1)) {
       marked.push("", `## ${line.replace(/:$/, "")}`);

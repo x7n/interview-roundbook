@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type { Resume, ResumeVersionSummary, SentTo } from "../shared/types.ts";
-import { all, get, newId, now, run, touchPosition, tx } from "./db.ts";
+import { all, get, getMeta, setMeta, newId, now, run, touchPosition, tx } from "./db.ts";
 import { AppError, notFound } from "./errors.ts";
 import { assertPdf, renderResume } from "./pdf.ts";
 
@@ -19,14 +19,46 @@ export interface VersionRow {
 
 const VERSIONS = "SELECT v.*, r.name FROM resume_versions v JOIN resumes r ON r.id = v.resume_id";
 
-export function versionRow(db: DatabaseSync, id: string): VersionRow {
+function storedVersion(db: DatabaseSync, id: string): VersionRow {
   const row = get<VersionRow>(db, `${VERSIONS} WHERE v.id = ?`, id);
   if (!row) throw notFound("This résumé version");
   return row;
 }
 
+// Frozen submissions, reviews and descendants must retain their historical source.
+const active = "NOT EXISTS (SELECT 1 FROM meta WHERE key = 'removed-version:' || v.id)";
+export function versionRow(db: DatabaseSync, id: string): VersionRow {
+  if (getMeta(db, "removed-version:" + id)) throw notFound("This résumé version");
+  return storedVersion(db, id);
+}
+
+export function removeVersion(db: DatabaseSync, id: string) {
+  return tx(db, () => {
+    const row = versionRow(db, id);
+    const key = "resume-last-number:" + row.resume_id;
+    setMeta(db, key, String(Math.max(row.number, Number(getMeta(db, key) ?? 0))));
+    const retained = !!get(db, `SELECT 1 FROM submissions WHERE resume_version_id = ?
+      UNION ALL SELECT 1 FROM match_reviews WHERE resume_version_id = ?
+      UNION ALL SELECT 1 FROM resume_versions WHERE parent_id = ? LIMIT 1`, id, id, id);
+    if (retained) {
+      setMeta(db, "removed-version:" + id, "1");
+    } else {
+      run(db, "DELETE FROM resume_versions WHERE id = ?", id);
+      if (row.file_id) run(db, `DELETE FROM files WHERE id = ?
+        AND NOT EXISTS (SELECT 1 FROM resume_versions WHERE file_id = files.id)
+        AND NOT EXISTS (SELECT 1 FROM submissions WHERE file_id = files.id)`, row.file_id);
+    }
+    // An empty library entry must not retain a deleted name or target role.
+    if (!get(db, "SELECT 1 FROM resume_versions WHERE resume_id = ?", row.resume_id)) {
+      run(db, "DELETE FROM resumes WHERE id = ?", row.resume_id);
+      run(db, "DELETE FROM meta WHERE key IN (?, ?)", key, "resume-role:" + row.resume_id);
+    }
+    return { retained };
+  });
+}
+
 export const versionLabel = (db: DatabaseSync, id: string): string => {
-  const row = versionRow(db, id);
+  const row = storedVersion(db, id);
   return `${row.name} v${row.number}`;
 };
 
@@ -34,9 +66,9 @@ export function versionSummaries(db: DatabaseSync, where: string, ...params: SQL
   return all<VersionRow & { parent_label: string | null; submissions: number }>(
     db,
     `SELECT v.*, r.name,
-       (SELECT pr.name || ' v' || pv.number FROM resume_versions pv JOIN resumes pr ON pr.id = pv.resume_id WHERE pv.id = v.parent_id) AS parent_label,
+       (SELECT pr.name || ' v' || pv.number FROM resume_versions pv JOIN resumes pr ON pr.id = pv.resume_id WHERE pv.id = v.parent_id AND NOT EXISTS (SELECT 1 FROM meta WHERE key = 'removed-version:' || pv.id)) AS parent_label,
        (SELECT count(*) FROM submissions s WHERE s.resume_version_id = v.id) AS submissions
-     FROM resume_versions v JOIN resumes r ON r.id = v.resume_id WHERE ${where} ORDER BY v.number`,
+     FROM resume_versions v JOIN resumes r ON r.id = v.resume_id WHERE (${where}) AND ${active} ORDER BY v.number`,
     ...params,
   ).map((row) => ({
     id: row.id, resumeId: row.resume_id, number: row.number, label: `${row.name} v${row.number}`, note: row.note,
@@ -55,16 +87,17 @@ export function versionSentTo(db: DatabaseSync, versionId: string): SentTo[] {
 }
 
 export function listResumes(db: DatabaseSync): Resume[] {
-  return all<{ id: string; name: string; kind: "general" | "tailored"; position_id: string | null }>(
-    db, "SELECT * FROM resumes ORDER BY kind, created_at",
-  ).map((row) => ({ id: row.id, name: row.name, kind: row.kind, positionId: row.position_id, versions: versionSummaries(db, "r.id = ?", row.id) }));
+  return all<{ last: number; id: string; name: string; kind: "general" | "tailored"; position_id: string | null }>(
+    db, "SELECT r.*, (SELECT max(number) FROM resume_versions WHERE resume_id = r.id) AS last FROM resumes r ORDER BY kind, created_at",
+  ).map((row) => ({ nextNumber: Math.max(row.last, Number(getMeta(db, "resume-last-number:" + row.id) ?? 0)) + 1, id: row.id, name: row.name, role:getMeta(db,"resume-role:"+row.id), kind: row.kind, positionId: row.position_id, versions: versionSummaries(db, "r.id = ?", row.id) })).filter(resume => resume.versions.length > 0);
 }
 
-export function createResume(db: DatabaseSync, input: { name: string; body: string; fileId: string | null; note: string }): string {
+export function createResume(db: DatabaseSync, input: { name: string; role?:string; body: string; fileId: string | null; note: string }): string {
   if (!input.name) throw new AppError(400, "Name the résumé.");
   return tx(db, () => {
     const id = newId();
     run(db, "INSERT INTO resumes (id, name, kind, position_id, created_at) VALUES (?, ?, 'general', NULL, ?)", id, input.name, now());
+    if(input.role)setMeta(db,"resume-role:"+id,input.role);
     return addVersion(db, id, { body: input.body, parentId: null, fileId: input.fileId, note: input.note });
   });
 }
@@ -77,12 +110,13 @@ export function addVersion(
   if (!body) throw new AppError(400, "The résumé is empty.");
   return tx(db, () => {
     if (!get(db, "SELECT 1 FROM resumes WHERE id = ?", resumeId)) throw notFound("This résumé");
+    if (input.parentId) versionRow(db, input.parentId);
     const { last } = get<{ last: number }>(db, "SELECT coalesce(max(number), 0) AS last FROM resume_versions WHERE resume_id = ?", resumeId)!;
     const id = newId();
     run(
       db,
       "INSERT INTO resume_versions (id, resume_id, number, body, parent_id, file_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-      id, resumeId, last + 1, body, input.parentId, input.fileId ?? null, input.note, now(),
+      id, resumeId, Math.max(last, Number(getMeta(db, "resume-last-number:" + resumeId) ?? 0)) + 1, body, input.parentId, input.fileId ?? null, input.note, now(),
     );
     return id;
   });

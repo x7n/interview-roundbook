@@ -1,10 +1,26 @@
 import { useEffect, useState } from "react";
-import { api } from "./api.ts";
+import { api, useApi } from "./api.ts";
 import { Button } from "./ui.tsx";
+
+export function Original({fileId,source}:{fileId?:string|null;source?:string}){
+  const [open,setOpen]=useState(false);
+  const original=useApi<{text:string}>(open&&!source&&fileId?`/api/files/${fileId}/source`:null);
+  if(!fileId&&!source)return null;
+  return <div><Button small aria-expanded={open} onClick={()=>setOpen(!open)}>{open?"Hide original":"Show original"}</Button>
+    {open&&<pre className="resume-source">{source??original.data?.text??original.error??"Reading original…"}</pre>}</div>
+}
+
+export function exportMarkdown(text:string,name:string){
+  const link=document.createElement("a");
+  link.href=URL.createObjectURL(new Blob([text],{type:"text/markdown;charset=utf-8"}));
+  link.download=name+".md";
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+}
 
 export const SAVE_LIMIT = 100_000;
 
-export interface Imported { kind: "pdf" | "markdown"; text: string; pages: number; name: string; fileId: string; notes: string[]; missing: string[] }
+export interface Imported { original:string; kind: "pdf" | "markdown"; text: string; pages: number; name: string; fileId: string; notes: string[]; missing: string[] }
 
 /**
  * Checks the exact draft before it can be saved, since a replacement character can be as undrawable as the one it
