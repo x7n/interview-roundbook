@@ -234,6 +234,13 @@ export function ResumeLines({ value, onChange, readOnly = false }: { value: stri
   return (
     <div className="lines" ref={root} onFocusCapture={event=>{
       if(event.target.closest(".resume-jump"))return;
+      // Native tab scrolling only accounts for the viewport, not sticky controls.
+      if (event.target.matches(":focus-visible")) {
+        const bounds = event.target.getBoundingClientRect();
+        const top = root.current?.querySelector(".resume-jump")?.getBoundingClientRect().bottom ?? 0;
+        const bottom = root.current?.closest(".editor-text")?.querySelector(".save-bar")?.getBoundingClientRect().top ?? innerHeight;
+        if (bounds.bottom > bottom || bounds.top < top) event.target.scrollIntoView({ block: "center", inline: "nearest" });
+      }
       const anchors=Array.from(root.current?.querySelectorAll(".resume-basic,.line-section")??[]);
       setActive(Math.max(0,anchors.findLastIndex(el=>el===event.target||!!(el.compareDocumentPosition(event.target)&Node.DOCUMENT_POSITION_FOLLOWING))));
     }}>
