@@ -1,3 +1,4 @@
+import {orderedText} from "../../shared/resumeSchema.ts";
 // Intent: the approved résumé editor edits a job through separate fields and one achievements box.
 import { generalResume, RESUME, startApp } from "../support.ts";
 import { expect, test } from "./browser.ts";
@@ -18,7 +19,7 @@ test("edit a job and save its single achievements box without changing the previ
   const bodies = await Promise.all(resumes[0]!.versions.map(async (version) => (await (await page.request.get(`${app.base}/api/versions/${version.id}`)).json()).body));
   const original = `${RESUME}\n## Education\n### BSc Computer Science, Oregon State University | 2014–2018`;
   expect(bodies[0]).toBe(original);
-  expect(bodies[1]).toBe(original.replace("Maintained checkout; built", "Built"));
+  expect(bodies[1]).toBe(orderedText(original).text.trimEnd().replace("Maintained checkout; built", "Built"));
 });
 
 test("the achievements box starts bullets by keyboard and removes an empty bullet", async ({ page, t }) => {

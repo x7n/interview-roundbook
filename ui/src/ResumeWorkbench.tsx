@@ -1,3 +1,5 @@
+import {ResumeEvaluation} from "./ResumeEvaluation.tsx";
+import { ResumeRecovery } from "./ResumeRecovery.tsx";
 import { useEffect, useState, type ReactNode } from "react";
 import { ambiguous, cleaned, parseLines, unnamed } from "../../shared/lines.ts";
 import { orderImportedSections } from "../../shared/resumeImportOrder.ts";
@@ -5,7 +7,7 @@ import type { Resume, ResumeVersionSummary, SentTo } from "../../shared/types.ts
 import { api, sendPdf, useApi } from "./api.ts";
 import { Assistant, peekDraft, useDraft } from "./ResumeEditor.tsx";
 import { ResumeLines } from "./ResumeLines.tsx";
-import { Original, exportMarkdown, ImportNotes, useGlyphCheck, type Imported } from "./resumeImport.tsx";
+import { pasteDocument, PasteResume, Original, exportMarkdown, ImportNotes, useGlyphCheck, type Imported } from "./resumeImport.tsx";
 import { Button, ConfirmButton, day, Dialog, Failed, Field, ResumeSheet, Segmented, useAction, useNotify } from "./ui.tsx";
 
 /** What a draft carries besides its text: the version it started from and the file it was read from. */
@@ -99,7 +101,7 @@ function Loaded({ resume, version, latest, latestText, shownText, sentTo, previe
     act("save", async () => {
       const [saving, from] = [shared(), origins.get(key)];
       const { versionId } = await api("POST", `/api/resumes/${resume.id}/versions`, {
-        body: cleaned(saving), parentId: from?.parentId ?? latest.id, fileId: from?.file?.fileId??resume.versions.find(v=>v.id===(from?.parentId??latest.id))?.fileId,
+        body: orderImportedSections(cleaned(saving)).text, parentId: from?.parentId ?? latest.id, fileId: from?.file?.fileId??resume.versions.find(v=>v.id===(from?.parentId??latest.id))?.fileId,
         note: note || (from?.file ? `Imported from ${from.file.name}` : ""),
       });
       // Anything drafted since, here or on another version, is a draft of the version after this one.
@@ -109,11 +111,11 @@ function Loaded({ resume, version, latest, latestText, shownText, sentTo, previe
       notify(`Saved as ${resume.name} v${next}. ${version.label} is unchanged.`);
     });
 
-  const upload = (
+  const upload = (<>
     <label className="btn btn-small file-button">
       {busy === "import" ? "Reading the file…" : "Upload Markdown or PDF"}
       <input type="file" accept=".pdf,.md,.markdown,application/pdf,text/markdown" disabled={!!busy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) chosen(file); }} />
-    </label>
+    </label><PasteResume accept={chosen} disabled={!!busy}/></>
   );
   const replacing = waiting && (
     <p className="note" role="alert">
@@ -165,7 +167,7 @@ function Loaded({ resume, version, latest, latestText, shownText, sentTo, previe
         </div>
         {replacing}
         <div className={preview ? "editor editor-preview" : undefined}>
-          <div className="editor-text"><ResumeLines value={shownText} readOnly onChange={() => {}} /></div>
+          <div className="editor-text"><ResumeEvaluation version={"v"+version.number} body={shownText} target={resume.role} position={resume.positionId}><ResumeLines value={shownText} readOnly onChange={() => {}} /></ResumeEvaluation></div>
           {preview && <ResumeSheet body={shownText} />}
         </div>
       </div>
@@ -182,6 +184,7 @@ function Loaded({ resume, version, latest, latestText, shownText, sentTo, previe
     <div className="stack">
       {renderHeader(upload, <><Button small onClick={()=>exportMarkdown(saved,version.label)}>Download Markdown</Button>{more}{deletion}</>)}
       <div className="row between"><Original key={origin.file?.fileId??version.id} source={origin.file?.original} fileId={parentFile}/>
+      {parentFile && !origin.file && <ResumeRecovery key={parentFile} file={parentFile} body={draft.value} apply={draft.set}/>}
       <Button small disabled={!!busy||!saved||untitled||confusing||glyphs.blocked} onClick={()=>setCopy({name:resume.name+" copy",role:resume.role??""})}>Save as new version</Button></div>
       {copy&&<Dialog title="Save as new version" onClose={()=>setCopy(null)}>
         <div className="stack">
@@ -190,7 +193,7 @@ function Loaded({ resume, version, latest, latestText, shownText, sentTo, previe
           <Field label="Target role (optional)">{id=><input id={id} placeholder="Any role" value={copy.role} onChange={e=>setCopy({...copy,role:e.target.value})}/>}</Field>
           <Button tone="primary" disabled={!!busy||!copy.name.trim()} onClick={()=>void act("copy",async()=>{
             const snapshot=shared(),from=origins.get(key);
-            const {versionId}=await api("POST","/api/resumes",{...copy,body:saved,fileId:from?.file?.fileId??parentFile,note:"From "+version.label});
+            const {versionId}=await api("POST","/api/resumes",{...copy,body:orderImportedSections(saved).text,fileId:from?.file?.fileId??parentFile,note:"From "+version.label});
             if(shared()===snapshot&&origins.get(key)===from){origins.delete(key);draft.clear()}
             setCopy(null);await reload();if(here())go("/resume/"+versionId);
           })}>Save independent copy</Button>
@@ -211,9 +214,11 @@ function Loaded({ resume, version, latest, latestText, shownText, sentTo, previe
             A job or section has text under it but no title. Give it one before saving, or remove it. Without one, its lines would read as part of the one before.
           </p>
         )}
+        <ResumeEvaluation change={draft.set} save={save} blocked={!!busy || !changed || glyphs.blocked || untitled || confusing} version={origin.file?"Imported draft":(unsaved||started?"Draft based on v":"v")+(resume.versions.find(v=>v.id===origin.parentId)?.number??version.number)} body={draft.value} target={resume.role} position={resume.positionId}>
         {mode === "lines"
           ? <ResumeLines value={draft.value} onChange={draft.set} />
-          : <Field label="Résumé text" hint="# name, ## section, ### title | dates, - bullet, **bold**">{(id) => <textarea id={id} className="mono" spellCheck value={draft.value} onChange={(event) => draft.set(event.target.value)} />}</Field>}
+          : <Field label="Résumé text" hint="# name, ## section, ### title | dates, - bullet, **bold**">{(id) => <textarea id={id} className="mono" onPaste={pasteDocument(chosen)} spellCheck value={draft.value} onChange={(event) => draft.set(event.target.value)} />}</Field>}
+        </ResumeEvaluation>
         <div className="save-bar">
           <Field label="What changed" className="grow">{(id) => <input id={id} value={note} placeholder="Added the billing project" onChange={(event) => setNote(event.target.value)} />}</Field>
           <Button tone="primary" disabled={!!busy || !changed || glyphs.blocked || untitled || confusing} onClick={save}>{busy === "save" ? "Saving…" : `Save as version ${next}`}</Button>

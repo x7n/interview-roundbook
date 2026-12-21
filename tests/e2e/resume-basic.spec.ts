@@ -1,3 +1,4 @@
+import {orderedText} from "../../shared/resumeSchema.ts";
 // Intent: the approved résumé editor exposes basic information as structured fields while preserving the saved text.
 import { readFileSync } from "node:fs";
 import { markdownToResume } from "../../shared/resume.ts";
@@ -18,5 +19,5 @@ test("edit the email without changing the rest of the imported résumé", async 
   const resumes: Resume[] = await (await page.request.get(`${app.base}/api/resumes`)).json();
   const id = resumes[0]!.versions[1]!.id;
   const saved: string = (await (await page.request.get(`${app.base}/api/versions/${id}`)).json()).body;
-  expect(saved).toBe(original.trimEnd().replace("maya@example.com", "maya@alder.example"));
+  expect(saved).toBe(orderedText(original.trimEnd()).text.trimEnd().replace("maya@example.com", "maya@alder.example"));
 });

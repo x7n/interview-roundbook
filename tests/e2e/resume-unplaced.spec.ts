@@ -14,7 +14,7 @@ test("an uploaded experience line can be placed in a job and survives saving", a
   await unplaced.getByLabel("Place in").selectOption({ label: "Entry: Senior Engineer, Northwind Checkout" });
   await unplaced.getByRole("button", { name: "Place text" }).click();
   await expect(unplaced).toHaveCount(0);
-  await page.getByRole("button", { name: /^Senior Engineer, Northwind Checkout/ }).click();
+  await expect(page.getByLabel("Role",{exact:true})).toHaveValue("Senior Engineer");
   await expect(page.getByLabel("Achievements and responsibilities")).toHaveValue(/Worked across checkout and platform teams\./);
   await page.getByRole("button", { name: "Save as version 2" }).click();
   await expect(page.getByRole("heading", { name: "General v2" })).toBeVisible();

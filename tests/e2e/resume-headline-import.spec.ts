@@ -32,10 +32,10 @@ test("headline-first upload preserves structured and unmatched content after reo
     await expect(page.getByLabel("Email")).toHaveValue("jordan@example.com");
     await expect(page.getByLabel("Phone")).toHaveValue("+1 555 0100");
     await expect(page.getByRole("textbox", { name: "Summary", exact: true })).toHaveValue("Builds reliable systems.");
-    await expect(page.locator(".resume-job-summary")).toHaveCount(1);
-    await expect(page.locator(".resume-job-summary")).toContainText("Engineering Lead, Harbor Labs");
+    await expect(page.getByLabel("Role",{exact:true})).toHaveCount(1);
+    await expect(page.getByLabel("Role",{exact:true})).toHaveValue("Engineering Lead");
     await expect(page.locator(".resume-skill")).toHaveCount(1);
-    await expect(page.getByText("Unplaced text", { exact: true }).first()).toBeVisible();
+    await expect(page.getByLabel("Team",{exact:true})).toHaveValue("Platform initiative");
     await expect(page.getByRole("textbox", { name: "Section text", exact: true })).toHaveValue("Organized workshops.");
   };
   await check();

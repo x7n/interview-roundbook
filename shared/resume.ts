@@ -1,3 +1,4 @@
+import { repairAssignments, isJobTitle, workPeriod } from "./resumeAssignments.ts";
 // A résumé is kept as plain text with a few marks, so any version can be read,
 // compared and quoted without a special editor:
 //   # Name        ## Section        ### Title, Company | 2021–2024        - bullet        **bold**
@@ -47,7 +48,7 @@ export function parseResume(body: string): ResumeBlock[] {
 }
 
 export function boldRuns(text: string): { text: string; bold: boolean }[] {
-  return text
+  return text.replace(/__(.+?)__/g,"**$1**")
     .split(/\*\*(.+?)\*\*/g)
     .map((part, index) => ({ text: part, bold: index % 2 === 1 }))
     .filter((part) => part.text !== "");
@@ -478,12 +479,13 @@ export function markdownToResume(markdown: string): MarkdownResume {
     }
   }
   const second = headings.filter((item) => item.level === 2);
-  const familiar = headings.filter((item) => item.level === 3 && /^(summary|experience|education|(?:technical )?skills)$/i.test(item.text.trim()));
+  const familiar = headings.filter((item) => item.level === 3 && /^(summary|(?:professional |work )?experience|employment|work history|education|(?:technical )?skills)$/i.test(item.text.trim()));
   const headlineLayout = headings[0]?.level === 1 && second.length === 1 && headings.indexOf(second[0]!) === 1 && familiar.length >= 2;
 
   const out: string[] = [];
   let section = "";
   let employer = "";
+  const workSection = /^(?:(?:professional |work )?experience|employment|work history)$/i;
   let name = front.name;
   let header = false;
   let paragraph: { text: string; hard: boolean }[] = [];
@@ -546,7 +548,12 @@ export function markdownToResume(markdown: string): MarkdownResume {
       out.push("", `## ${text}`);
       return;
     }
-    if (headlineLayout && level === 4 && /^(experience|employment|work history)$/i.test(section)) employer = text;
+    if (headlineLayout && level === 4 && workSection.test(section)) {
+      // Even an unfamiliar job layout must end the preceding employer.
+      employer = text.replaceAll(", ", ",\u00a0");
+      out.push("### Employer: " + employer);
+      return;
+    }
     header = false;
     if (level <= 2) out.push("", `## ${text}`);
     else if (level === 3) out.push(`### ${text}`);
@@ -571,14 +578,30 @@ export function markdownToResume(markdown: string): MarkdownResume {
     }
     if (original.length <= SPAN * 3 && DEFINITION.test(original)) continue;
     const line = unquote(original);
-    if (headlineLayout && employer && /^(experience|employment|work history)$/i.test(section)) {
-      const role = /^\s*\*\*_([^\n]+?)_\*\*\s*$/.exec(line);
-      const dates = /^\s*__(\d{4}(?:[.\/-]\d{1,2})?\s*[-–—]\s*(?:present|\d{4}(?:[.\/-]\d{1,2})?)(?:\s*\([^\n()]+\))?)__\s*$/i.exec(lines[index + 1] ?? "");
-      if (role && dates && !/[|,]/.test(role[1]!) && !employer.includes(" | ")) {
-        flush();
-        out.push(`### ${convert(role[1]!)}, ${employer} | ${dates[1]!.replace(/\s*[-–—]\s*/, "–")}`);
-        index += 1;
-        continue;
+    if (headlineLayout && employer && workSection.test(section)) {
+      // Resolve on physical rows before folding prose into the preceding bullet.
+      const label = (row:string) => {
+        const text=row.trim();
+        const decorated=/^(?:\*\*_?(.+?)_?\*\*|#{5,6}\s+(.+)|__(.+)__)$/.exec(text);
+        return decorated?.slice(1).find(Boolean) ?? (isJobTitle(text) ? text : "");
+      };
+      const next = (i:number) => { while (i<lines.length && !lines[i]!.trim()) i++; return i };
+      const here=label(line);
+      if(here){
+        const following=next(index+1);
+        const direct=workPeriod(lines[following]??"");
+        const role=direct ? here : label(lines[following]??"");
+        const dateIndex=direct ? following : next(following+1);
+        const dates=direct ?? workPeriod(lines[dateIndex]??"");
+        if(dates && role && !/[|,]/.test(role) && !employer.includes(" | ")){
+          flush();
+          if (out.at(-1)==="### Employer: "+employer) out.pop();
+          const team=direct ? "" : "Team: "+convert(here).replaceAll("**","");
+          const aside=[team,dates.place,dates.start+"–"+dates.end].filter(Boolean).join(" | ");
+          out.push("### "+convert(role)+", "+employer+" | "+aside);
+          index=dateIndex;
+          continue;
+        }
       }
     }
     if (!line.trim()) {
@@ -638,5 +661,5 @@ export function markdownToResume(markdown: string): MarkdownResume {
   if (counts.images > 0) notes.push(`${counts.images === 1 ? "An image was" : `${counts.images} images were`} replaced by its alt text. No image was fetched.`);
   if (counts.tables > 0) notes.push(`${counts.tables === 1 ? "A table was" : `${counts.tables} tables were`} turned into bullets, and its heading row was dropped.`);
   if (counts.deepHeadings > 0) notes.push("Headings below the third level became bold lines.");
-  return { text, notes };
+  return { text:repairAssignments(text).text, notes };
 }

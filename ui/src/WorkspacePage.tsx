@@ -70,7 +70,7 @@ const GUIDANCE: Record<Exclude<AgentStatus["signIn"], "logged-in">, { tag: strin
   "other-sign-in": { tag: "Not logged in with ChatGPT", next: <>Codex is using another sign-in. Choosing ChatGPT instead can change the CLI sign-in outside Roundbook.</> },
 };
 
-function ConnectAgent() {
+export function ConnectAgent() {
   const agent = useApi<AgentStatus>("/api/agent");
   const attempts = useApi<{ attempt: AgentAttempt | null }>("/api/agent/attempt");
   const { busy, act } = useAction();

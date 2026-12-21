@@ -127,3 +127,71 @@ test("deleting independent copies preserves the shared original until its last r
   assert.equal((await app.raw("GET", "/api/files/" + fileId)).status, 404);
   assert.deepEqual(await app.api("GET", "/api/resumes"), []);
 });
+
+test("monthly assignments retain their location and team after Markdown and PDF export",async t=>{
+  const app=await startApp(t);
+  const upload=async(data:Buffer,ext:string)=>{
+    const response=await app.raw("POST","/api/resumes/import",{headers:{"x-file-name":"example."+ext},body:new Uint8Array(data)});
+    assert.equal(response.status,200);
+    return (await response.json()).text as string;
+  };
+  const input="# Alex Example\n## Experience\n### Acorn\n**Customer Trust**\n**Engineering Manager**\n__2022.7–Present (UK)__\n- **Built** a distributed system.";
+  const check=(body:string)=>{
+    assert.match(body,/### Engineering Manager, Acorn \| Team: Customer Trust \| UK \| 2022.7–Present/);
+    assert.match(body,/distributed system/);
+  };
+  const body=await upload(Buffer.from(input),"md");
+  check(body);
+  check(await upload(Buffer.from(body),"md"));
+  const {versionId}=await app.api("POST","/api/resumes",{name:"Example",body});
+  const exported=await app.raw("GET","/api/versions/"+versionId+"/pdf");
+  check(await upload(Buffer.from(await exported.arrayBuffer()),"pdf"));
+});
+
+import { multi, assignments } from "./fixtures/employers.ts";
+for (const ext of ["md","pdf"]) test("every employer retains its own details through "+ext+" import and export",async t=>{
+  const app=await startApp(t);
+  async function upload(file:Buffer,type:string){
+    const response=await app.raw("POST","/api/resumes/import",{headers:{"x-file-name":"sample."+type},body:new Uint8Array(file)});
+    assert.equal(response.status,200);
+    return (await response.json()).text as string;
+  }
+  const body=ext==="md"?await upload(Buffer.from(multi),"md"):await upload(await pdf(multi.replace(/[*_]/g,"")),"pdf");
+  function check(text:string,exported=false){
+    const lines=parseLines(text);
+    const jobs=lines.flatMap((l,i)=>l.kind==="entry"?[readJob(lines,i)]:[]);
+    assert.deepEqual(jobs.map(j=>[j.company,j.team,j.role,j.start,j.end,j.location,j.achievements.match(/[A-D]\d{3}/g)?.join()]),assignments,text);
+    assert.match(text,exported ? /## Technical Skills\s+- TypeScript, SQL/ : /## Skills\s+TypeScript, SQL/);
+  }
+  check(body);
+  check(await upload(Buffer.from(body),"md"));
+  const id=await generalResume(app,body);
+  const exported=await app.raw("GET","/api/versions/"+id+"/pdf");
+  check(await upload(Buffer.from(await exported.arrayBuffer()),"pdf"),true);
+});
+
+test("a new employer without a team cannot inherit the previous company, even at the section boundary", async t=>{
+  const app=await startApp(t);
+  const input=multi.replace("### Experience","### Work Experience")
+    .replace("**Data Systems**\n**_Data Scientist_**","Data Scientist")
+    .replace("_2014.1–2017.1 (Toronto, Canada)_","**Jan 2014–Jan 2017 (Toronto, Canada)**");
+  for(const ext of ["md","pdf"]){
+    const result=await app.raw("POST","/api/resumes/import",{headers:{"x-file-name":"work."+ext},body:ext==="md"?input:new Uint8Array(await pdf(input.replace(/[*_]/g,"")))});
+    const lines=parseLines((await result.json()).text);
+    const jobs=lines.flatMap((line,i)=>line.kind==="entry"?[readJob(lines,i)]:[]);
+    assert.equal(jobs.length,4,JSON.stringify(jobs));
+    assert.deepEqual(jobs.at(-1),{company:"Cedar Research",role:"Data Scientist",start:"Jan 2014",end:"Jan 2017",location:"Toronto, Canada",achievements:"• Improved forecasts D404."});
+  }
+});
+
+test("unheaded technical lists and labeled categories stay separate from education",async t=>{
+ const app=await startApp(t);
+ for(const list of ["Python, Go, SQL","- Python\n- Go\n- SQL","Programming languages: Python, Go, SQL"]){
+  const input="# Taylor\n## Education\nDegree pending\n"+list+"\nCertifications: Cloud associate";
+  for(const ext of ["md","pdf"]){
+    const result=await app.raw("POST","/api/resumes/import",{headers:{"x-file-name":"profile."+ext},body:ext==="md"?input:new Uint8Array(await pdf(input))});
+    const {text}=await result.json();
+    assert.match(text,/Degree pending\s+## Technical Skills\s+[^#]*Python[^#]*Go[^#]*SQL\s+## Certifications\s+Cloud associate/);
+  }
+ }
+});
