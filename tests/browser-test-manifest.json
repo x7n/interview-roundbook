@@ -26,6 +26,7 @@
     "question-types.test.ts",
     "research-classification.test.ts",
     "results.test.ts",
+    "resume-assignments.test.ts",
     "resume-basic.test.ts",
     "resume-import-order.test.ts",
     "resume-jobs.test.ts",

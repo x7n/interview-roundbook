@@ -1,12 +1,12 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ambiguous, cleaned, parseLines, unnamed } from "../../shared/lines.ts";
 import { orderImportedSections } from "../../shared/resumeImportOrder.ts";
 import type { Resume, ResumeVersionSummary, SentTo } from "../../shared/types.ts";
 import { api, sendPdf, useApi } from "./api.ts";
 import { Assistant, peekDraft, useDraft } from "./ResumeEditor.tsx";
 import { ResumeLines } from "./ResumeLines.tsx";
-import { ImportNotes, useGlyphCheck, type Imported } from "./resumeImport.tsx";
-import { Button, ConfirmButton, day, Failed, Field, ResumeSheet, Segmented, useAction, useNotify } from "./ui.tsx";
+import { Original, exportMarkdown, ImportNotes, useGlyphCheck, type Imported } from "./resumeImport.tsx";
+import { Button, ConfirmButton, day, Dialog, Failed, Field, ResumeSheet, Segmented, useAction, useNotify } from "./ui.tsx";
 
 /** What a draft carries besides its text: the version it started from and the file it was read from. */
 interface Origin { parentId: string | null; file: Imported | null }
@@ -35,6 +35,8 @@ function Loaded({ resume, version, latest, latestText, shownText, sentTo, previe
   const draft = useDraft(key, latestText);
   const [, redraw] = useState(0);
   const [mode, setMode] = useState<"lines" | "text">("lines");
+  const [copy,setCopy]=useState<{name:string;role:string}|null>(null);
+  useEffect(()=>{try{localStorage.setItem("resume-last-version",version.id)}catch{/* Browser storage is optional. */}},[version.id]);
   const [note, setNote] = useState("");
   const [assist, setAssist] = useState(false);
   const [waiting, setWaiting] = useState<File | null>(null);
@@ -45,12 +47,20 @@ function Loaded({ resume, version, latest, latestText, shownText, sentTo, previe
   const unsaved = draft.dirty || origin.file !== null;
   // What is checked is what would be saved, without the draft markers.
   const saved = cleaned(draft.value);
+  const parentFile=resume.versions.find(v=>v.id===(origin.parentId??latest.id))?.fileId;
+  useEffect(()=>{
+    if(!origin.file)return;
+    const guard=(e:BeforeUnloadEvent)=>e.preventDefault();
+    window.addEventListener("beforeunload",guard);
+    return ()=>window.removeEventListener("beforeunload",guard);
+  },[origin.file]);
   const glyphs = useGlyphCheck(saved, origin.file?.kind === "markdown" && unsaved);
   const isLatest = version.id === latest.id;
   // A sent version, and any tailored one, is never edited in place; a draft started from it is.
   const started = origins.has(key);
   const editable = isLatest && (unsaved || started || (resume.kind === "general" && latest.submissions === 0));
-  const next = latest.number + 1;
+  const next = resume.nextNumber ?? latest.number + 1;
+  const [deleting, setDeleting] = useState(false);
   // A pending original is saved with the version whatever the text says, so it makes the draft savable by itself.
   const changed = origin.file !== null || saved !== cleaned(latestText);
   const untitled = unnamed(parseLines(draft.value)).length > 0;
@@ -89,7 +99,7 @@ function Loaded({ resume, version, latest, latestText, shownText, sentTo, previe
     act("save", async () => {
       const [saving, from] = [shared(), origins.get(key)];
       const { versionId } = await api("POST", `/api/resumes/${resume.id}/versions`, {
-        body: cleaned(saving), parentId: from?.parentId ?? latest.id, fileId: from?.file?.fileId,
+        body: cleaned(saving), parentId: from?.parentId ?? latest.id, fileId: from?.file?.fileId??resume.versions.find(v=>v.id===(from?.parentId??latest.id))?.fileId,
         note: note || (from?.file ? `Imported from ${from.file.name}` : ""),
       });
       // Anything drafted since, here or on another version, is a draft of the version after this one.
@@ -113,10 +123,39 @@ function Loaded({ resume, version, latest, latestText, shownText, sentTo, previe
     </p>
   );
 
+  const discard = isLatest || origin.parentId === version.id;
+  const remove = () => act("delete", async () => {
+    const { retained } = await api("DELETE", "/api/versions/" + version.id);
+    if (discard) forget();
+    try {
+      if (localStorage.getItem("resume-last-version") === version.id) localStorage.removeItem("resume-last-version");
+    } catch { /* Browser storage is optional. */ }
+    const remaining = resume.versions.filter(item => item.id !== version.id).at(-1);
+    if (here()) window.location.replace(remaining ? "#/resume/" + remaining.id : "#/resume");
+    await reload();
+    notify(retained ? "Deleted from saved résumés. A historical copy was retained." : "Résumé version deleted.");
+  });
+  const deletion = <>
+    <Button small tone="danger" disabled={!!busy} onClick={() => setDeleting(true)}>Delete résumé</Button>
+    {deleting && <Dialog title="Delete résumé?" onClose={() => setDeleting(false)}>
+      <div className="stack">
+        <p>Delete <strong>{version.label}</strong> · {resume.role || (resume.kind === "general" ? "Any role" : "Tailored for " + resume.name)}?</p>
+        <p>This cannot be undone. Other versions and application history stay intact. Records used by applications, reviews or later versions are retained.</p>
+        {(unsaved || note.trim()) && <p className="warning" role="alert">{discard
+          ? "Your unsaved changes will also be discarded."
+          : "Your unsaved changes to " + latest.label + " will be kept."}</p>}
+        <div className="row">
+          <Button disabled={!!busy} onClick={() => setDeleting(false)}>Cancel</Button>
+          <Button tone="danger" disabled={!!busy} onClick={() => { setDeleting(false); void remove(); }}>Delete version</Button>
+        </div>
+      </div>
+    </Dialog>}
+  </>;
   if (!editable) {
     return (
       <div className="stack">
-        {renderHeader(upload, null)}
+        {renderHeader(upload, <><Button small onClick={()=>exportMarkdown(shownText,version.label)}>Download Markdown</Button>{deletion}</>)}
+        <Original fileId={version.fileId}/>
         <ReadOnlyNotice resume={resume} version={version} sentTo={sentTo} />
         {unsaved && !isLatest && <p className="note">You have unsaved edits to {latest.label}. <a href={`#/resume/${latest.id}`}>Go to them</a></p>}
         <div className="row">
@@ -141,7 +180,22 @@ function Loaded({ resume, version, latest, latestText, shownText, sentTo, previe
   </details>;
   return (
     <div className="stack">
-      {renderHeader(upload, more)}
+      {renderHeader(upload, <><Button small onClick={()=>exportMarkdown(saved,version.label)}>Download Markdown</Button>{more}{deletion}</>)}
+      <div className="row between"><Original key={origin.file?.fileId??version.id} source={origin.file?.original} fileId={parentFile}/>
+      <Button small disabled={!!busy||!saved||untitled||confusing||glyphs.blocked} onClick={()=>setCopy({name:resume.name+" copy",role:resume.role??""})}>Save as new version</Button></div>
+      {copy&&<Dialog title="Save as new version" onClose={()=>setCopy(null)}>
+        <div className="stack">
+          <p>Create an independent résumé from these edits. The saved version stays unchanged.</p>
+          <Field label="Version name">{id=><input id={id} value={copy.name} onChange={e=>setCopy({...copy,name:e.target.value})}/>}</Field>
+          <Field label="Target role (optional)">{id=><input id={id} placeholder="Any role" value={copy.role} onChange={e=>setCopy({...copy,role:e.target.value})}/>}</Field>
+          <Button tone="primary" disabled={!!busy||!copy.name.trim()} onClick={()=>void act("copy",async()=>{
+            const snapshot=shared(),from=origins.get(key);
+            const {versionId}=await api("POST","/api/resumes",{...copy,body:saved,fileId:from?.file?.fileId??parentFile,note:"From "+version.label});
+            if(shared()===snapshot&&origins.get(key)===from){origins.delete(key);draft.clear()}
+            setCopy(null);await reload();if(here())go("/resume/"+versionId);
+          })}>Save independent copy</Button>
+        </div>
+      </Dialog>}
       <div className={preview ? "editor editor-preview" : undefined}>
       <fieldset className="editor-text" disabled={!!busy}>
         {replacing}

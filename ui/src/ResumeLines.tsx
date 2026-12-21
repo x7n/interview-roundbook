@@ -1,3 +1,4 @@
+import { employerGroups, ResumeEmployer } from "./ResumeEmployer.tsx";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { blankLine, groupEnd, insertAfter, isEmpty, moveGroup, parseLines, removeLines, replaceLine, textOf, type Line } from "../../shared/lines.ts";
 import { readJob, writeJob } from "../../shared/resumeJobs.ts";
@@ -14,6 +15,10 @@ interface Place { line: number; field: Field; end?: boolean }
 
 export function ResumeLines({ value, onChange, readOnly = false }: { value: string; onChange: (next: string) => void; readOnly?: boolean }) {
   const [lines, setLines] = useState(() => parseLines(value));
+  // Keep draft fields stable while typing a partial address or phone number.
+  // Apply successive edits against the header as it was before the first keystroke.
+  const [basic,setBasic]=useState(()=>readBasic(parseLines(value)));
+  const initialHeader=useRef(parseLines(value));
   const [openJob, setOpenJob] = useState<number | null>(() => parseLines(value).findIndex((line) => line.kind === "entry"));
   const emitted = useRef(value);
   // Text that changed elsewhere (the text box, an upload, Discard) replaces the lines; text this editor wrote does not.
@@ -21,6 +26,8 @@ export function ResumeLines({ value, onChange, readOnly = false }: { value: stri
     emitted.current = value;
     const incoming = parseLines(value);
     setLines(incoming);
+    setBasic(readBasic(incoming));
+    initialHeader.current=incoming;
     setOpenJob(incoming.findIndex((line) => line.kind === "entry"));
   }
   const root = useRef<HTMLDivElement>(null);
@@ -103,9 +110,25 @@ export function ResumeLines({ value, onChange, readOnly = false }: { value: stri
     const end = groupEnd(lines, index);
     endsAt.set(end, [index, ...(endsAt.get(end) ?? [])]);
   });
+  const groups=employerGroups(lines);
+  const renderJob=(index:number)=>{
+    const line=lines[index]!;
+      const fields = readJob(lines, index);
+      const count = lines.slice(index + 1, groupEnd(lines,index) + 1).filter((item) => item.kind === "bullet").length;
+      return <div className="resume-job" key={index}>
+        <button type="button" className="resume-job-summary" aria-expanded={openJob === index} onClick={() => setOpenJob(openJob === index ? null : index)}>
+          <span>{line.text || "New job"}</span><span>{line.aside} · {count} {count === 1 ? "bullet" : "bullets"}</span>
+        </button>
+        {openJob === index && <fieldset className="resume-job-locked" disabled={readOnly}><ResumeJobFields job={fields} onChange={(next) => commit(writeJob(lines, index, next))} /></fieldset>}
+        {!readOnly && moveButtons(index, line.text || "this job")}
+        {!readOnly && <ConfirmButton ask={`Remove ${line.text || "this job"} and its bullets?`} onConfirm={() => removeGroup(index)}>Remove job</ConfirmButton>}
+
+      </div>;
+  };
   let section = "";
   let job = "";
   let jobEnd = -1;
+  let unplacedCount=0;
   const rows = lines.map((line, index) => {
     if (index <= jobEnd || line.kind === "name" || line.kind === "contact") return null;
     if (line.kind === "section") {
@@ -126,6 +149,7 @@ export function ResumeLines({ value, onChange, readOnly = false }: { value: stri
       }
     }
     if ((line.kind === "text" || line.kind === "bullet") && /education/i.test(section)) {
+      unplacedCount++;
       return <UnplacedLine key={index} label="Unplaced education text" readOnly={readOnly} destinations={destinations} onPlace={(target) => place(index, target)}>
         <fieldset className="resume-job-locked" disabled={readOnly}>{lineBox(line, index, section, job, edit, keys(index, line))}</fieldset>
         {!readOnly && line.kind === "text" && <Button small onClick={() => commit(lines.map((item, at) => at === index ? { ...item, kind: "entry", raw: undefined } : item))}>Place as education</Button>}
@@ -155,21 +179,22 @@ export function ResumeLines({ value, onChange, readOnly = false }: { value: stri
     }
     if (line.kind === "entry" && /experience|employment|work history/i.test(section)) {
       jobEnd = groupEnd(lines, index);
-      const fields = readJob(lines, index);
-      const count = lines.slice(index + 1, jobEnd + 1).filter((item) => item.kind === "bullet").length;
-      return <div className="resume-job" key={index}>
-        <button type="button" className="resume-job-summary" aria-expanded={openJob === index} onClick={() => setOpenJob(openJob === index ? null : index)}>
-          <span>{line.text || "New job"}</span><span>{line.aside} · {count} {count === 1 ? "bullet" : "bullets"}</span>
-        </button>
-        {openJob === index && <fieldset className="resume-job-locked" disabled={readOnly}><ResumeJobFields job={fields} onChange={(next) => commit(writeJob(lines, index, next))} /></fieldset>}
-        {!readOnly && moveButtons(index, line.text || "this job")}
-        {!readOnly && <ConfirmButton ask={`Remove ${line.text || "this job"} and its bullets?`} onConfirm={() => removeGroup(index)}>Remove job</ConfirmButton>}
-        {!readOnly && (endsAt.get(jobEnd) ?? []).filter((header) => lines[header]?.kind === "section").map((header) => <Button key={header} small tone="quiet" onClick={() => addJob(header)} aria-label={`Add job to ${lines[header]!.text || "this section"}`}>+ Add job</Button>)}
+      const ids=groups.get(index)!;
+      const start=lines.findLastIndex((l,i)=>i<index&&l.kind==="section");
+      const stop=groupEnd(lines,start);
+      const entries=[...groups.keys()].filter(i=>i>start&&i<=stop);
+      return <div key={index} className="stack">
+        {ids[0]===index&&<ResumeEmployer lines={lines} ids={ids} entries={entries} readOnly={readOnly} render={renderJob} apply={(next,open)=>{
+          if(open!==undefined){setOpenJob(open);focusNewJob.current=true}
+          commit(next);
+        }}/>}
+        {!readOnly&&jobEnd===stop&&<Button small tone="quiet" onClick={()=>addJob(start)} aria-label={`Add job to ${section}`}>+ Add job</Button>}
       </div>;
     }
     if (line.kind === "section") { section = line.text || "this section"; job = ""; }
     if (line.kind === "entry") job = line.text || "this job";
     const unplaced = line.kind === "text" || line.kind === "bullet" || line.kind === "entry";
+    if(unplaced)unplacedCount++;
     if (unplaced) return <UnplacedLine key={index} label="Unplaced text" readOnly={readOnly} destinations={destinations.filter((destination) => (line.kind !== "entry" || lines[destination.index]?.kind === "section") && (destination.index < index || destination.index > (line.kind === "entry" ? groupEnd(lines, index) : index)))} onPlace={(target) => place(index, target)}>
       <fieldset className="resume-job-locked" disabled={readOnly}>{lineBox(line, index, section, job, edit, keys(index, line))}</fieldset>
       {!readOnly && /experience|employment|work history/i.test(section) && (endsAt.get(index) ?? []).filter((header) => lines[header]?.kind === "section").map((header) => <Button key={header} small onClick={() => addJob(header)} aria-label={`Add job to ${lines[header]!.text || "this section"}`}>+ Add job</Button>)}
@@ -197,9 +222,34 @@ export function ResumeLines({ value, onChange, readOnly = false }: { value: stri
       </div>
     );
   });
+  const sections=["Basic information",...lines.filter(l=>l.kind==="section").map(l=>l.text||"Untitled")];
+  const [active,setActive]=useState(0);
+  const current=Math.min(active,sections.length-1);
+  const jump=(n:number)=>{
+    const el=root.current?.querySelectorAll<HTMLElement>(".resume-basic,.line-section")[n];
+    if(!el)return;
+    setActive(n);
+    el.scrollIntoView({block:"start"});
+  };
   return (
-    <div className="lines" ref={root}>
-      <fieldset className="resume-job-locked" disabled={readOnly}><ResumeBasicFields basic={readBasic(lines)} onChange={(next) => commit(writeBasic(lines, next))} /></fieldset>
+    <div className="lines" ref={root} onFocusCapture={event=>{
+      if(event.target.closest(".resume-jump"))return;
+      const anchors=Array.from(root.current?.querySelectorAll(".resume-basic,.line-section")??[]);
+      setActive(Math.max(0,anchors.findLastIndex(el=>el===event.target||!!(el.compareDocumentPosition(event.target)&Node.DOCUMENT_POSITION_FOLLOWING))));
+    }}>
+      <nav className="resume-jump row" aria-label="Résumé sections">
+        <Button small aria-label="Previous section" disabled={!current} onClick={()=>jump(current-1)}>←</Button>
+        <select aria-label="Jump to section" value={current} onChange={e=>jump(Number(e.target.value))}>{sections.map((s,n)=><option key={n} value={n}>{n+1} · {s}</option>)}</select>
+        <Button small aria-label="Next section" disabled={current===sections.length-1} onClick={()=>jump(current+1)}>→</Button>
+        {unplacedCount>0&&<Button small tone="quiet" onClick={()=>root.current?.querySelector(".resume-unplaced")?.scrollIntoView({block:"center"})}>{unplacedCount} unplaced</Button>}
+      </nav>
+      <fieldset className="resume-job-locked" disabled={readOnly}><ResumeBasicFields basic={basic} onChange={next=>{
+        setBasic(next);
+        const end=(rows:Line[])=>rows.findIndex(l=>l.kind!=="name"&&l.kind!=="contact"&&l.kind!=="blank");
+        const initial=initialHeader.current;
+        const header=initial.slice(0,end(initial)<0?initial.length:end(initial));
+        commit([...writeBasic(header,next),...lines.slice(end(lines)<0?lines.length:end(lines))]);
+      }} /></fieldset>
       {rows}
       {!readOnly && <div><Button small onClick={addSection}>+ Add section</Button></div>}
     </div>

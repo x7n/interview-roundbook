@@ -1,3 +1,4 @@
+import { splitTitle } from "../../shared/resumeJobs.ts";
 import { createContext, useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { boldRuns, parseResume } from "../../shared/resume.ts";
 import type { Availability, RoundOrigin } from "../../shared/types.ts";
@@ -46,16 +47,17 @@ export function Segmented<T extends string>({ label, value, onChange, options }:
   );
 }
 
-export function Dialog({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+export function Dialog({ title, onClose, children, wide,confirmClose }: { confirmClose?:string; title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
   useEffect(() => ref.current?.showModal(), []);
+  const close=()=>{if(!confirmClose||window.confirm(confirmClose))ref.current?.close()};
   return (
-    <dialog ref={ref} className={wide ? "wide" : ""} aria-labelledby={id} onClose={onClose} onMouseDown={(event) => event.target === ref.current && ref.current?.close()}>
+    <dialog ref={ref} className={wide ? "wide" : ""} aria-labelledby={id} onClose={onClose} onCancel={event=>{if(confirmClose){event.preventDefault();close()}}} onMouseDown={(event) => event.target === ref.current && close()}>
       <div className="dialog-body">
         <header className="row between">
           <h2 id={id}>{title}</h2>
-          <Button tone="quiet" small onClick={() => ref.current?.close()}>Close</Button>
+          <Button tone="quiet" small onClick={close}>Close</Button>
         </header>
         {children}
       </div>
@@ -174,11 +176,21 @@ export function Bold({ text }: { text: string }) {
 /** Shows a résumé the way its PDF is laid out. */
 export function ResumeSheet({ body }: { body: string }) {
   const blocks = parseResume(body);
+  let employer="";
   return (
     <article className="sheet" aria-label="Résumé preview">
       {blocks.length === 0 && <p className="sheet-empty">The preview appears as you write.</p>}
       {blocks.map((block, index) => {
         if (block.kind === "name") return <h1 key={index}>{block.text}</h1>;
+        if (block.kind === "section") employer="";
+        if (block.kind === "entry" && block.aside.startsWith("Team: ")) {
+          const [role,company]=splitTitle(block.text);
+          const show=employer!==company;
+          employer=company;
+          const [team,...aside]=block.aside.split(" | ");
+          return <div className="sheet-assignment" key={index}>{show&&<h3>{company}</h3>}<h3><span>{role} · {team!.slice(6)}</span><span>{aside.join(" · ")}</span></h3></div>
+        }
+        if(block.kind==="entry") employer="";
         if (block.kind === "section") return <h2 key={index}>{block.text}</h2>;
         if (block.kind === "entry") return <h3 key={index}><span>{block.text}</span><span>{block.aside}</span></h3>;
         if (block.kind === "bullet") return <p className="sheet-bullet" key={index}><Bold text={block.text} /></p>;

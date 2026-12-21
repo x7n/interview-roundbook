@@ -3,6 +3,7 @@ import { groupEnd, parseLines, textOf, type Line } from "./lines.ts";
 export interface JobFields {
   role: string;
   company: string;
+  team?: string;
   location: string;
   start: string;
   end: string;
@@ -15,7 +16,7 @@ export function normalizePastedAchievements(text: string): string {
   return text.replace(/\r\n?/g, "\n").split("\n").map((line) => line.replace(/^\s*[-*•]\s+/, "• ")).join("\n");
 }
 
-function splitTitle(title: string): [string, string] {
+export function splitTitle(title: string): [string, string] {
   const parts = title.split(/, /);
   if (parts.length < 2) return [title, ""];
   let split = parts.length - 1;
@@ -26,13 +27,14 @@ function splitTitle(title: string): [string, string] {
 export function readJob(lines: Line[], index: number): JobFields {
   const line = lines[index];
   if (!line || line.kind !== "entry") throw new Error("Expected a job entry");
-  const [role, company] = splitTitle(line.text);
+  const [role, company] = line.text.startsWith("Employer: ") ? ["",line.text.slice(10)] : splitTitle(line.text);
   const aside = line.aside.split(" | ");
+  const team = aside[0]?.startsWith("Team: ") ? aside.shift()!.slice(6) : "";
   const dates = aside.pop() ?? "";
   const match = /^(.*?)\s*[–—]\s*(.*)$/.exec(dates);
   return {
-    role, company, location: aside.join(" | "),
-    start: match ? match[1]! : dates, end: match ? match[2]! : "",
+    role, company, ...(team ? {team}:{}), location: dates.startsWith("Location: ") ? dates.slice(10) : aside.join(" | "),
+    start: dates.startsWith("Location: ") ? "" : match ? match[1]! : dates, end: match ? match[2]! : "",
     achievements: lines.slice(index + 1, groupEnd(lines, index) + 1).map(display).join("\n"),
   };
 }
@@ -41,10 +43,10 @@ export function writeJob(lines: Line[], index: number, fields: JobFields): Line[
   const original = readJob(lines, index);
   const head = lines[index]!;
   const titleChanged = fields.role !== original.role || fields.company !== original.company;
-  const datesChanged = fields.location !== original.location || fields.start !== original.start || fields.end !== original.end;
-  const title = [fields.role, fields.company.replaceAll(", ", ",\u00a0")].filter(Boolean).join(", ");
+  const datesChanged = fields.team !== original.team || fields.location !== original.location || fields.start !== original.start || fields.end !== original.end;
+  const title = !fields.role && fields.company ? "Employer: "+fields.company : [fields.role, fields.company.replaceAll(", ", ",\u00a0")].filter(Boolean).join(", ");
   const dates = fields.end ? `${fields.start}–${fields.end}` : fields.start;
-  const aside = [fields.location, dates].filter(Boolean).join(" | ");
+  const aside = [fields.team && "Team: "+fields.team, fields.location && !dates ? "Location: "+fields.location : fields.location, dates].filter(Boolean).join(" | ");
   const header = titleChanged || datesChanged ? { ...head, text: titleChanged ? title : head.text, aside: datesChanged ? aside : head.aside, raw: undefined } : head;
   const end = groupEnd(lines, index);
   const old = lines.slice(index + 1, end + 1);

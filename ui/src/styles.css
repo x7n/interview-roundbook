@@ -510,3 +510,29 @@ span.chip-btn { display: inline-flex; align-items: center; cursor: default; back
 .setup-progress button:disabled { color: var(--muted); opacity: 0.6; }
 .setup-navigation { margin-top: 20px; }
 .stack[hidden], .stack-lg[hidden] { display: none; }
+
+/* Résumé import and assignment review */
+.resume-source { white-space:pre-wrap; overflow-wrap:anywhere; padding:16px; border:1px solid var(--line); border-radius:8px; background:var(--card); max-height:45vh;overflow:auto; }
+.resume-employer { min-width:0; border:1px solid var(--line); background:var(--card); border-radius:10px; overflow:hidden; }
+.resume-employer > header { background:var(--chosen); padding:12px 16px; }
+.resume-employer .assignment { border-left:3px solid var(--chosen-line); padding:6px 12px; }
+.resume-employer .resume-job { border:0; padding:6px 0; }
+.resume-employer .resume-job-summary { flex-wrap:wrap; overflow-wrap:anywhere; }
+.resume-employer .resume-job > .btn, .resume-employer > .btn { justify-self:start; margin:4px 8px; }
+.resume-jump { position:sticky; top:0; z-index:2; padding:8px 0; background:var(--bg); }
+.resume-jump select { max-width:min(55vw,270px); min-width:0; }
+.resume-basic, .line-section { scroll-margin-top:110px; }
+.resume-version-menu summary small { display:block;color:var(--muted); }
+.lines, .lines > *, .resume-job-fields label, .resume-employer .assignment, .resume-job { min-width:0; }
+@media (max-width:600px){.resume-employer .resume-job-fields{grid-template-columns: minmax(0,1fr)}.resume-jump{gap:4px}}
+.sheet .sheet-assignment h3 {flex-wrap:wrap;gap:3px 10px;}
+.sheet .sheet-assignment h3:last-child {margin-top:4px;font-weight:500;}
+.sheet .sheet-assignment h3 span:last-child {white-space:normal;}
+.resume-job-locked.stack {width:100%;}
+.resume-create {max-width:950px;}
+.resume-basic .resume-job-fields {grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));}
+.resume-basic {border:1px solid var(--line);border-radius:10px;padding:14px;background:var(--card);}
+.resume-basic h2 {margin-bottom:10px;}
+.resume-jump {border-bottom:1px solid var(--line);}
+.resume-job-summary span {min-width:0;}
+@media(max-width:600px) { .sheet{padding:18px;} .resume-version-list{max-width:calc(100vw - 40px);} }

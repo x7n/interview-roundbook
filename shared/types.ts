@@ -362,6 +362,8 @@ export interface ResumeVersionSummary {
 export interface SentTo { positionId: string; company: string; title: string; submittedOn: string }
 
 export interface Resume {
+  nextNumber?: number;
+  role?: string;
   id: string;
   name: string;
   kind: "general" | "tailored";
