@@ -1,3 +1,5 @@
+import {useRef as useFormRef} from "react";
+import {ResumeEvaluation} from "./ResumeEvaluation.tsx";
 import { useEffect, useState, type ReactNode } from "react";
 import { BLANK_RESUME } from "../../shared/resume.ts";
 import { ambiguous, cleaned, parseLines, unnamed } from "../../shared/lines.ts";
@@ -6,7 +8,7 @@ import type { Resume } from "../../shared/types.ts";
 import { api, sendPdf, useApi } from "./api.ts";
 import { ResumeWorkbench } from "./ResumeWorkbench.tsx";
 import { ResumeLines } from "./ResumeLines.tsx";
-import { Original, ImportNotes, useGlyphCheck, type Imported } from "./resumeImport.tsx";
+import { pasteDocument, PasteResume, Original, ImportNotes, useGlyphCheck, type Imported } from "./resumeImport.tsx";
 import { Button, day, Dialog, Failed, Field, ResumeSheet, useAction } from "./ui.tsx";
 
 export function Resumes({ versionId, go }: { versionId: string | undefined; go: (path: string) => void }) {
@@ -32,7 +34,7 @@ export function Resumes({ versionId, go }: { versionId: string | undefined; go: 
           <h1>Résumé</h1>
           <p>Keep one source of facts for every role. Tailoring for a position never edits it.</p>
         </div>
-        {current && <Button onClick={() => setCreating(true)}>New résumé</Button>}
+        <div className="row"><ResumeRoundbook/>{current && <Button onClick={() => setCreating(true)}>New résumé</Button>}</div>
       </header>
       {!current || !version ? (
         <div className="panel resume-create"><NewResume onCreated={created} /></div>
@@ -89,6 +91,7 @@ function NewResume({ onCreated,onDirty }: { onDirty?:(dirty:boolean)=>void; onCr
   const [name, setName] = useState("General");
   const [role,setRole]=useState("");
   const [preview,setPreview]=useState(false);
+  const form=useFormRef<HTMLFormElement>(null);
   const [body, setBody] = useState(BLANK_RESUME);
   const [mode, setMode] = useState<"structured" | "text">("structured");
   const [imported, setImported] = useState<Imported | null>(null);
@@ -116,12 +119,12 @@ function NewResume({ onCreated,onDirty }: { onDirty?:(dirty:boolean)=>void; onCr
       if (result.kind === "markdown") glyphs.seed(ordered.text, result.missing);
     });
   return (
-    <form
+    <form ref={form}
       className="stack"
       onSubmit={(event) => {
         event.preventDefault();
         void act("save", async () => {
-          const { versionId } = await api("POST", "/api/resumes", { name, role, body: cleaned(body), fileId: imported?.fileId, note: imported ? `Imported from ${imported.name}` : "" });
+          const { versionId } = await api("POST", "/api/resumes", { name, role, body: orderImportedSections(cleaned(body)).text, fileId: imported?.fileId, note: imported ? `Imported from ${imported.name}` : "" });
           await onCreated(versionId);
         });
       }}
@@ -132,6 +135,7 @@ function NewResume({ onCreated,onDirty }: { onDirty?:(dirty:boolean)=>void; onCr
           {busy === "import" ? "Reading the file…" : "Import a PDF or Markdown file"}
           <input type="file" accept=".pdf,.md,.markdown,application/pdf,text/markdown" disabled={!!busy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void importFile(file); }} />
         </label>
+        <PasteResume accept={importFile}/>
         <Button onClick={() => { if((body!==BLANK_RESUME||imported)&&!window.confirm("Discard this draft?"))return;setBody(BLANK_RESUME); setImported(null); }}>Start from a blank outline</Button>
       </div>
       {imported&&<div className="row between"><h2>Review imported sections</h2><small>Save as version 1 to confirm</small></div>}
@@ -144,10 +148,40 @@ function NewResume({ onCreated,onDirty }: { onDirty?:(dirty:boolean)=>void; onCr
         <summary className="btn btn-small">More</summary>
         <div className="resume-more-menu"><Button small onClick={() => setMode(mode === "structured" ? "text" : "structured")}>{mode === "structured" ? "As text" : "Structured"}</Button></div>
       </details>
-      {mode === "structured" ? <ResumeLines value={body} onChange={setBody} /> : <Field label="Résumé text" hint="Use # name, ## section, ### title | dates, - bullet and **bold**.">{(id) => <textarea id={id} className="mono" rows={14} value={body} onChange={(event) => setBody(event.target.value)} />}</Field>}
+      <ResumeEvaluation change={setBody} save={()=>form.current?.requestSubmit()} blocked={!!busy || glyphs.blocked || unnamed(parseLines(body)).length>0 || ambiguous(parseLines(body)).length>0} version="New draft" body={body} target={role}>
+      {mode === "structured" ? <ResumeLines value={body} onChange={setBody} /> : <Field label="Résumé text" hint="Use # name, ## section, ### title | dates, - bullet and **bold**.">{(id) => <textarea id={id} className="mono" onPaste={pasteDocument(importFile)} rows={14} value={body} onChange={(event) => setBody(event.target.value)} />}</Field>}
+      </ResumeEvaluation>
       {(unnamed(parseLines(body)).length > 0 || ambiguous(parseLines(body)).length > 0) && <p className="warning" role="alert">Give every section and job a title, and reword text that starts with a heading or bullet mark before saving.</p>}
       <div><Button tone="primary" type="submit" disabled={!!busy || !body.trim() || glyphs.blocked || unnamed(parseLines(body)).length > 0 || ambiguous(parseLines(body)).length > 0}>Save as version 1</Button></div>
       </fieldset>
     </form>
   );
+}
+
+function ResumeRoundbook(){
+  const [open,setOpen]=useState(false);
+  return <>
+    <Button onClick={()=>setOpen(true)}>Resume Roundbook</Button>
+    {open && <RuleEditor close={()=>setOpen(false)}/>}
+  </>;
+}
+function RuleEditor({close}:{close:()=>void}){
+  const {data,error}=useApi<{rules:string[]}>("/api/resume-roundbook");
+  const [edits,setEdits]=useState<string[]>();
+  const [saving,setSaving]=useState(false);
+  const [failure,setFailure]=useState("");
+  const rules=edits??data?.rules;
+  return <Dialog wide title="Resume Roundbook" onClose={()=>{if(!saving)close()}} confirmClose={edits?"Discard unsaved rules?":undefined}>
+    <div className="stack">
+      <p>Shared across résumé versions in this profile. Save changes before evaluating. Update the version when changing review criteria.</p>
+      {error && <Failed message={error}/>}
+      {rules?.map((rule,i)=><Field key={i} label={rules.length===1?"Review runbook (Markdown)":"Rule "+(i+1)}>{id=><textarea id={id} rows={rules.length===1?22:5} maxLength={50000} disabled={saving} value={rule} onChange={event=>setEdits(rules.map((r,j)=>j===i?event.target.value:r))}/>}</Field>)}
+      {failure && <p role="alert">{failure}</p>}
+      <Button tone="primary" disabled={saving||!edits||edits.some(r=>!r.trim())} onClick={async()=>{
+        setSaving(true);
+        try {await api("PUT","/api/resume-roundbook",{rules,previous:data?.rules});close()}
+        catch(e){setFailure((e as Error).message);setSaving(false)}
+      }}>{saving?"Saving…":"Save rules"}</Button>
+    </div>
+  </Dialog>;
 }

@@ -12,6 +12,7 @@ export interface Line {
   aside: string;
   /** The line as read, kept until it is edited. */
   raw?: string;
+  virtual?: boolean;
 }
 
 const HEADINGS: LineKind[] = ["name", "section", "entry"];

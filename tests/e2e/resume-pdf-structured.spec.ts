@@ -15,8 +15,8 @@ test("upload a generated résumé PDF and save it as a new draft version", async
   await expect(page.getByText(/^Read \d+ pages? of maya\.pdf on this computer\./)).toBeVisible();
   await expect(page.getByLabel("Headline")).toHaveValue("Senior Backend Engineer");
   await expect(page.getByLabel("Email")).toHaveValue("maya@example.com");
-  await expect(page.getByLabel("Role", { exact: true })).toHaveValue("Senior Engineer");
-  await expect(page.getByLabel("Company", { exact: true })).toHaveValue("Northwind Checkout");
+  await expect(page.locator(".resume-employer").first().getByLabel("Role", { exact: true })).toHaveValue("Senior Engineer");
+  await expect(page.locator(".resume-employer").first().getByLabel("Company", { exact: true })).toHaveValue("Northwind Checkout");
   await page.getByLabel("Email").fill("maya@alder.example");
   await page.getByRole("button", { name: "Save as version 2" }).click();
   await expect(page.getByRole("heading", { name: "General v2" })).toBeVisible();

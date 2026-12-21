@@ -17,7 +17,10 @@ test("add a named section and access text editing and suggestions from More", as
   const section = page.getByPlaceholder("Certifications").last();
   await expect(section).toHaveValue("");
   await section.fill("Certifications");
+  await page.getByRole("button",{name:"Create section"}).click();
   await page.getByRole("button", { name: "Save as version 2" }).click();
   await expect(page.getByRole("heading", { name: "General v2" })).toBeVisible();
-  await expect(page.getByRole("textbox", { name: "Section heading" }).last()).toHaveValue("Certifications");
+  await expect(page.getByRole("heading",{name:"Certifications",exact:true})).toBeVisible();
+  const [resume]=await app.api("GET","/api/resumes");
+  expect((await app.api("GET","/api/versions/"+resume.versions.at(-1).id)).body.trimEnd()).toMatch(/## Certifications$/);
 });

@@ -1,6 +1,8 @@
+import {plainToMarkdown} from "../../shared/resumeSchema.ts";
+import {presentedResume} from "../../shared/resumePresentation.ts";
 import { useEffect, useState } from "react";
 import { api, useApi } from "./api.ts";
-import { Button } from "./ui.tsx";
+import { Button, Dialog } from "./ui.tsx";
 
 export function Original({fileId,source}:{fileId?:string|null;source?:string}){
   const [open,setOpen]=useState(false);
@@ -12,7 +14,7 @@ export function Original({fileId,source}:{fileId?:string|null;source?:string}){
 
 export function exportMarkdown(text:string,name:string){
   const link=document.createElement("a");
-  link.href=URL.createObjectURL(new Blob([text],{type:"text/markdown;charset=utf-8"}));
+  link.href=URL.createObjectURL(new Blob([presentedResume(text)],{type:"text/markdown;charset=utf-8"}));
   link.download=name+".md";
   link.click();
   setTimeout(()=>URL.revokeObjectURL(link.href),1000);
@@ -83,4 +85,34 @@ export function ImportNotes({ imported, glyphs, body }: { imported: Imported | n
       )}
     </>
   );
+}
+
+// Use the same import, original-file storage and unsaved draft guard as an upload.
+export function PasteResume({accept,disabled}:{accept:(file:File)=>void;disabled?:boolean}){
+  const [text,setText]=useState<string|null>(null);
+  return <>
+    <Button small disabled={disabled} onClick={()=>setText("")}>Paste résumé</Button>
+    {text!==null&&<Dialog title="Paste résumé" onClose={()=>setText(null)}>
+      <div className="stack">
+        <label>Plain text or Markdown<textarea autoFocus rows={12} value={text} onChange={e=>setText(e.target.value)}/></label>
+        {text.length>SAVE_LIMIT&&<p role="alert">Shorten the text to 100,000 characters or fewer.</p>}
+        <Button tone="primary" disabled={!text.trim()||text.length>SAVE_LIMIT} onClick={()=>{
+          accept(new File([text],"Pasted résumé.md",{type:"text/markdown"}));
+          setText(null);
+        }}>Review pasted résumé</Button>
+      </div>
+    </Dialog>}
+  </>;
+}
+
+// Preserve ordinary inline clipboard edits. Whole documents use file review.
+export function pasteDocument(accept:(file:File)=>void){
+  return (event:React.ClipboardEvent<HTMLTextAreaElement>)=>{
+    const target=event.currentTarget;
+    if(target.selectionStart!==0||target.selectionEnd!==target.value.length)return;
+    const text=event.clipboardData.getData("text/plain");
+    if(!/^##\s/m.test(text)&&plainToMarkdown(text)===text)return;
+    event.preventDefault();
+    accept(new File([text],"Pasted résumé.md",{type:"text/markdown"}));
+  };
 }

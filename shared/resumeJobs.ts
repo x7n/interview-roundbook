@@ -48,6 +48,8 @@ export function writeJob(lines: Line[], index: number, fields: JobFields): Line[
   const dates = fields.end ? `${fields.start}–${fields.end}` : fields.start;
   const aside = [fields.team && "Team: "+fields.team, fields.location && !dates ? "Location: "+fields.location : fields.location, dates].filter(Boolean).join(" | ");
   const header = titleChanged || datesChanged ? { ...head, text: titleChanged ? title : head.text, aside: datesChanged ? aside : head.aside, raw: undefined } : head;
+  // Header edits must leave every body row and later assignment index intact.
+  if(fields.achievements===original.achievements) return lines.map((line,i)=>i===index?header:line);
   const end = groupEnd(lines, index);
   const old = lines.slice(index + 1, end + 1);
   let from = 0;

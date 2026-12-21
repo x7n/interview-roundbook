@@ -23,3 +23,9 @@ test("editing a group changes only its skill line", () => {
   lines[at] = writeSkill(lines[at]!, { group: "Languages", skills: "TypeScript, Go, Rust" });
   assert.equal(textOf(lines), sample.replace("Languages: TypeScript, Go, SQL", "Languages: TypeScript, Go, Rust"));
 });
+
+import { presentedResume } from "../shared/resumePresentation.ts";
+test("the public view pairs stacked education and keeps legacy labels as flat bullets",()=>{
+ const body="# Sam\n## Education\nCedar University\nBS Computer Science\n2010–2014\n- Hidden note\n### MS, Alder College | 2015–2017\nGPA 4.0\n## Technical Skills\n### Languages\n- Python, Go\nDatabase (MSSQL, MySQL, Aurora, Oracle)\nCloud: AWS, Azure";
+ assert.equal(presentedResume(body),"# Sam\n## Education\n### BS Computer Science, Cedar University\n### MS, Alder College\n## Technical Skills\n- Languages\n- Python, Go\n- Database (MSSQL, MySQL, Aurora, Oracle)\n- Cloud: AWS, Azure");
+});

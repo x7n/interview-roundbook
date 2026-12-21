@@ -10,10 +10,10 @@ test("create a résumé from the structured blank outline", async ({ page, t }) 
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Your name");
   await page.getByLabel("Name", { exact: true }).fill("Maya Okafor");
   await page.getByLabel("Role", { exact: true }).fill("Engineer");
-  await page.getByLabel("Company", { exact: true }).fill("Alder Labs");
-  const headings = page.getByRole("textbox", { name: "Section heading" });
+  await page.getByRole("textbox", { name:"Company",exact: true }).fill("Alder Labs");
+  const headings = page.locator("h2.line-section");
   await expect(headings).toHaveCount(4);
-  for (const [index, title] of ["Summary", "Experience", "Education", "Skills"].entries()) await expect(headings.nth(index)).toHaveValue(title);
+  for (const [index, title] of ["Summary", "Experience", "Education", "Technical Skills"].entries()) await expect(headings.nth(index)).toHaveText(title);
   await page.getByRole("button", { name: "Save as version 1" }).click();
   await expect(page.getByRole("heading", { name: "General v1" })).toBeVisible();
   const resumes: Resume[] = await (await page.request.get(`${app.base}/api/resumes`)).json();

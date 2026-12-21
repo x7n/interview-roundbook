@@ -290,7 +290,7 @@ Organized workshops.`;
   const blocks = parseResume(result);
   assert.deepEqual(blocks.filter((block) => block.kind === "section").map((block) => block.text), ["Summary", "Experience", "Technical Skills", "Community"]);
   assert.deepEqual(blocks.filter((block) => block.kind === "entry"), [
-    { kind: "entry", text: "Engineering Lead, Harbor Labs", aside: "2022.1–Present" },
+    { kind: "entry", text: "Engineering Lead, Harbor Labs", aside: "Team: Platform initiative | 2022.1–Present" },
     { kind: "entry", text: "Engineer, Harbor Labs", aside: "2019.1–2021.12" },
   ]);
   assert.match(result, /^# Jordan Reed\nEngineering Lead\njordan@example.com\n\+1 555 0100/m);

@@ -1,3 +1,4 @@
+import {orderedText} from "../../shared/resumeSchema.ts";
 // Intent: the approved résumé editor presents summary and existing added sections in single text boxes without losing text.
 import { readFileSync } from "node:fs";
 import { markdownToResume } from "../../shared/resume.ts";
@@ -21,5 +22,5 @@ test("edit the summary while retaining an existing Projects section", async ({ p
   const resumes: Resume[] = await (await page.request.get(`${app.base}/api/resumes`)).json();
   const id = resumes[0]!.versions[1]!.id;
   const saved: string = (await (await page.request.get(`${app.base}/api/versions/${id}`)).json()).body;
-  expect(saved).toBe(original.replace("eight years", "nine years"));
+  expect(saved).toBe(orderedText(original).text.trimEnd().replace("eight years", "nine years"));
 });

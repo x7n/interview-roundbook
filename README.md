@@ -154,6 +154,20 @@ An answer written before the steps existed stays whole above them, as **Your ear
 another type gets that type's answer box and diagram; its design steps stay below, under **Saved design steps**.
 An unclassified older question keeps its existing stage-based editor until it is classified.
 
+## Résumé review
+
+Use **Paste résumé**, upload Markdown or a selectable PDF, or start with the outline.
+Review the original and any unplaced lines before saving. The structured editor orders basic information,
+summary, employer groups, education, technical skills and additional sections. Education notes and dates
+remain in the underlying text but are omitted from the generated sheet and exports.
+
+Customize **Resume Roundbook** across versions. **Evaluate resume** and **Evaluate this experience**
+send the chosen scope to Codex only on request. Annotated shows passages alongside findings.
+Guided steps through one finding at a time. Switch views during review, check evidence in context,
+edit suggestions, apply or skip, and undo before saving a new version. Review progress is temporary.
+A changed draft, missing quote or ambiguous match blocks replacement. Verify any claims yourself.
+Posting scores describe evidence in the selected scope only.
+
 ## Markdown résumés
 
 Roundbook converts a Markdown file on your computer into its own résumé text and shows it for you to check before
@@ -224,6 +238,10 @@ Review and edit the preview before appending to the runbook. Résumé checks sen
 stage names and runbook. Answer evaluation sends question and answer text with relevant runbooks and, for design,
 saved design text. Behavioral evaluation uses all linked companies, falling back to general STAR, ownership,
 impact and reflection criteria where values are missing. Evaluating never marks a question practiced.
+
+Résumé evaluation sends the selected draft passages, version label, current résumé rules and target
+context (role, company guidance and posting when selected). The basic information block is omitted.
+Check other text for identifying information before sending. Imports and paste use local parsing.
 
 ## Where openings come from
 

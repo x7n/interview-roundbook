@@ -67,19 +67,22 @@ test("a job and its bullets are added by keyboard, and lines left empty are not 
   await generalResume(app);
   await page.goto(`${app.base}/#/resume`);
   await page.getByRole("button", { name: "Add job to Experience" }).click();
-  await expect(page.getByLabel("Role", { exact: true })).toBeFocused();
+  const added=page.locator(".resume-employer").last();
+  await expect(added.getByLabel("Role",{exact:true})).toBeFocused();
   await page.keyboard.type("Lead");
-  await page.keyboard.press("Tab");
-  await expect(page.getByLabel("Company", { exact: true })).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Shift+Tab");
+  await expect(added.getByLabel("Company",{exact:true})).toBeFocused();
   await page.keyboard.type("Alder Labs");
-  await page.getByLabel("Start", { exact: true }).fill("2026");
-  const box = page.getByLabel("Achievements and responsibilities");
+  await added.getByLabel("Start",{exact:true}).fill("2026");
+  const box=added.getByLabel("Achievements and responsibilities");
   await box.focus();
   await page.keyboard.type("Ran the migration.");
   await page.keyboard.press("Enter");
   await page.keyboard.press("Enter");
   await expect(box).toHaveValue("• Ran the migration.");
   await page.getByRole("button", { name: "Add section" }).click();
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Save as version 2" }).click();
   await expect(page.getByRole("heading", { name: "General v2" })).toBeVisible();
   expect(await bodyOf(page, app.base, 2)).toBe(
@@ -209,15 +212,15 @@ test("two general résumés keep separate drafts, and an edit made in either mod
   await expect(text).toHaveValue(RESUME.trimEnd().replace(BULLET, "Edited in lines."));
   await text.fill((await text.inputValue()).replace("TypeScript, PostgreSQL", "TypeScript, Go"));
   await editMode(page, "Structured");
-  await expect(page.getByLabel("Skills", { exact: true })).toHaveValue("TypeScript, Go");
+  await expect(page.getByLabel("Skill 1", { exact: true })).toHaveValue("TypeScript, Go");
   await expect(bulletBox(page)).toHaveValue(/Edited in lines\./);
 
   await openVersions(page);
   await page.getByRole("link", { name: /^v1/ }).last().click();
   await expect(page.getByRole("heading", { name: "Platform v1" })).toBeVisible();
-  await expect(page.getByLabel("Skills", { exact: true })).toHaveValue("Go and Rust");
+  await expect(page.getByLabel("Skill 1", { exact: true })).toHaveValue("Go and Rust");
   await expect(page.getByText("Unsaved edits.")).toHaveCount(0);
-  await page.getByLabel("Skills", { exact: true }).fill("Go");
+  await page.getByLabel("Skill 1", { exact: true }).fill("Go");
   await save(page, 2).click();
   await expect(page.getByRole("heading", { name: "Platform v2" })).toBeVisible();
 
@@ -339,7 +342,7 @@ test("an untitled job blocks saving and literal heading marks remain guarded thr
   await expect(page.getByRole("alert")).toHaveCount(0);
   await save(page, 2).click();
   await expect(page.getByRole("heading", { name: "General v2" })).toBeVisible();
-  expect(await bodyOf(page, app.base, 2)).toBe("# Sam Lee\nsam@example.com\n\n## Notes\n###\nNot a #name\n\n## Experience\n### Lead, Alder Labs\n- Orphan\n\n## Skills\nGo");
+  expect(await bodyOf(page, app.base, 2)).toBe("# Sam Lee\nsam@example.com\n\n## Experience\n### Lead, Alder Labs\n- Orphan\n\n## Skills\nGo\n## Notes\n###\nNot a #name");
 });
 
 test("Upload, Save and Discard work from the keyboard, and no focused control is covered at phone width", async ({ page, t }) => {
@@ -438,7 +441,7 @@ test("a late upload reaches the editor that was reopened, and an untitled marker
   await page.getByRole("button", { name: "Discard edits" }).click();
 
   await page.getByRole("button", { name: "Add job to Experience" }).click();
-  await page.getByLabel("Achievements and responsibilities").fill("• Orphan");
+  await page.getByLabel("Achievements and responsibilities").last().fill("• Orphan");
   await editMode(page, "As text");
   const text = page.getByLabel("Résumé text");
   await text.fill((await text.inputValue()).replace("\n- Orphan", ""));
@@ -457,7 +460,7 @@ test("a title typed in As text after an untitled job's marker is saved without t
   await generalResume(app);
   await page.goto(`${app.base}/#/resume`);
   await page.getByRole("button", { name: "Add job to Experience" }).click();
-  await page.getByLabel("Achievements and responsibilities").fill("• Orphan");
+  await page.getByLabel("Achievements and responsibilities").last().fill("• Orphan");
   await editMode(page, "As text");
   const text = page.getByLabel("Résumé text");
   await text.fill((await text.inputValue()).replace("### \u200b", "### \u200bStaff Engineer, Acme | 2026"));

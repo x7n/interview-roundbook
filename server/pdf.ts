@@ -1,9 +1,12 @@
+import {resumeBlocks,presentedResume} from "../shared/resumePresentation.ts";
+import {skillCategory} from "../shared/resumeCategories.ts";
+import {fieldText} from "../shared/resumeFields.ts";
 import { prepareAssignments } from "../shared/resumeAssignments.ts";
 import { createRequire } from "node:module";
 import PDFDocument from "pdfkit";
 import { create as readFont, type Font } from "fontkit";
 import { readFileSync } from "node:fs";
-import { boldRuns, parseResume } from "../shared/resume.ts";
+import { boldRuns } from "../shared/resume.ts";
 import { AppError } from "./errors.ts";
 import { tidy } from "./discovery/text.ts";
 
@@ -32,7 +35,7 @@ export function undrawable(text: string): string[] {
  * bytes, so the copy frozen with a submission equals the copy exported earlier.
  */
 export async function renderResume(body: string, title: string, savedAt: string): Promise<Buffer> {
-  const missing = undrawable(body);
+  const missing = undrawable(presentedResume(body));
   if (missing.length > 0) {
     throw new AppError(
       422,
@@ -67,35 +70,41 @@ export async function renderResume(body: string, title: string, savedAt: string)
     if (doc.y + height > doc.page.height - MARGIN) doc.addPage();
   };
 
-  for (const block of parseResume(body)) {
+  for (const block of resumeBlocks(body)) {
     if (block.kind === "name") {
-      doc.font("bold").fontSize(21).fillColor(INK).text(block.text, MARGIN, doc.y, { width });
+      doc.font("bold").fontSize(21).fillColor(INK).text(fieldText(block.text), MARGIN, doc.y, { width });
       doc.moveDown(0.15);
     } else if (block.kind === "contact") {
       runs(block.text, MARGIN, 9.5, MUTED, width);
     } else if (block.kind === "section") {
       keepRoom(60);
       doc.y += 13;
-      doc.font("bold").fontSize(11).fillColor(INK).text(block.text, MARGIN, doc.y, { width });
+      doc.font("bold").fontSize(11).fillColor(INK).text(fieldText(block.text), MARGIN, doc.y, { width });
       const rule = doc.y + 2;
       doc.moveTo(MARGIN, rule).lineTo(MARGIN + width, rule).lineWidth(0.6).strokeColor("#c9ced3").stroke();
       doc.y = rule + 7;
+    } else if(block.kind==="assignment"){
+      keepRoom(block.first?68:48);
+      doc.y+=3;
+      if(block.first)doc.font("bold").fontSize(11).fillColor(INK).text("Employer: "+fieldText(block.company), MARGIN, doc.y, {width});
+      doc.font("bold").fontSize(10.5).fillColor(INK).text("Role: "+fieldText(block.text), MARGIN, doc.y, {width});
+      if(block.aside)doc.font("regular").fontSize(9.5).fillColor(MUTED).text(fieldText(block.aside), MARGIN, doc.y, {width});
     } else if (block.kind === "entry") {
       keepRoom(34);
       doc.y += 3;
       // Long assignments need a second line. Never squeeze the title into
       // the space left by a team, location and two dates.
       if (block.aside.startsWith("Team: ") || doc.font("bold").fontSize(10.5).widthOfString(block.text) + doc.font("regular").fontSize(9.5).widthOfString(block.aside) > width - 15) {
-        doc.font("bold").fontSize(10.5).fillColor(INK).text(block.text, MARGIN, doc.y, {width});
-        if (block.aside) doc.font("regular").fontSize(9.5).fillColor(MUTED).text(block.aside, MARGIN, doc.y, {width});
+        doc.font("bold").fontSize(10.5).fillColor(INK).text(fieldText(block.text), MARGIN, doc.y, {width});
+        if (block.aside) doc.font("regular").fontSize(9.5).fillColor(MUTED).text(fieldText(block.aside), MARGIN, doc.y, {width});
         continue;
       }
       const top = doc.y;
       const asideWidth = block.aside ? doc.font("regular").fontSize(9.5).widthOfString(block.aside) + 2 : 0;
       // The title is written first so software that reads the file in order meets it before its dates.
-      doc.font("bold").fontSize(10.5).fillColor(INK).text(block.text, MARGIN, top, { width: width - asideWidth - 10, lineGap: 1 });
+      doc.font("bold").fontSize(10.5).fillColor(INK).text(fieldText(block.text), MARGIN, top, { width: width - asideWidth - 10, lineGap: 1 });
       const bottom = doc.y + 2;
-      if (block.aside) doc.font("regular").fontSize(9.5).fillColor(MUTED).text(block.aside, MARGIN + width - asideWidth, top + 1, { lineBreak: false });
+      if (block.aside) doc.font("regular").fontSize(9.5).fillColor(MUTED).text(fieldText(block.aside), MARGIN + width - asideWidth, top + 1, { lineBreak: false });
       doc.y = bottom;
     } else if (block.kind === "bullet") {
       keepRoom(16);
@@ -186,24 +195,39 @@ export async function readResumePdf(bytes: Uint8Array): Promise<{ text: string; 
     throw new AppError(422, "That PDF has no selectable text, so it is probably a scan. Paste the résumé's text instead.");
   }
   const original=lines.join("\n");
-  const prepared=prepareAssignments(original);
+  // Recover explicit employer groups in our PDF before applying import heuristics.
+  let company="";
+  const expanded=lines.flatMap((line,i)=>{
+    if(line.startsWith("Employer: ")&&lines[i+1]?.startsWith("Role: ")){
+      company=line.slice(10);return [];
+    }
+    if(company&&line.startsWith("Role: "))return [line.slice(6)+", "+company];
+    if(SECTION.test(line))company="";
+    return [line];
+  });
+  const prepared=prepareAssignments(expanded.join("\n"),true);
   return { text: tidy(markResume(prepared.text.split("\n"))), pages: numPages, original, notes: prepared.notes };
 }
 
 function markResume(lines: string[]): string {
   const marked: string[] = [];
-  let inSection = false;
+  let inSection = false, skills=false;
   lines.forEach((raw, index) => {
     const line = raw.replace(/\s+/g, " ");
     const bullet = /^[•●▪◦‣·*–-]\s*(.+)$/.exec(line)?.[1];
     const capitals = line.length <= 40 && /^[\p{Lu}\s&/]{4,}$/u.test(line);
     if (index === 0) marked.push(`# ${line}`);
-    else if(line.startsWith("## ")){marked.push("",line);inSection=true;}
+    else if(line.startsWith("## ")){marked.push("",line);inSection=true;skills=skillCategory.test(line.slice(3));}
     else if(line.startsWith("### "))marked.push(line);
     else if (bullet) marked.push(`- ${bullet}`);
+    else if(skills && !SECTION.test(line) && !(capitals && line.includes(" "))) {
+      const previous=marked.at(-1)??"";
+      if(previous.startsWith("- ") && (previous.endsWith(",") || (previous.includes("(") && !previous.includes(")"))) && !line.includes(":")) marked[marked.length-1]+=" "+line;
+      else marked.push(line);
+    }
     else if (SECTION.test(line) || (capitals && index > 1)) {
       marked.push("", `## ${line.replace(/:$/, "")}`);
-      inSection = true;
+      inSection = true; skills=false;
     } else if (line.includes(" | ") && inSection) marked.push(`### ${line}`);
     else if (continues(lines[index - 1], line, marked.at(-1))) marked[marked.length - 1] += ` ${line}`;
     else marked.push(line);

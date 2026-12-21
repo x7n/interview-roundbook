@@ -55,7 +55,6 @@ export function ResumeJobFields({ job, onChange }: { job: JobFields; onChange: (
   };
   return <div className="resume-job-fields">
     <label>Role<input value={job.role} onChange={(event) => update({ role: event.target.value })} /></label>
-    <label>Company<input value={job.company} onChange={(event) => update({ company: event.target.value })} /></label>
     <label>Team<input value={job.team??""} onChange={event=>update({team:event.target.value})}/></label>
     <label>Location (optional)<input value={job.location} onChange={(event) => update({ location: event.target.value })} /></label>
     <label>Start<input value={job.start} onChange={(event) => update({ start: event.target.value })} /></label>

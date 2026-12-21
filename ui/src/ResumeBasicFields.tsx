@@ -18,7 +18,7 @@ export function ResumeBasicFields({ basic, onChange }: { basic: BasicFields; onC
   const update = (change: Partial<BasicFields>) => onChange({ ...basic, ...change });
   return (
     <section className="resume-basic">
-      <h2>Basic information</h2>
+      <h2>Basic Information</h2>
       <div className="resume-job-fields">
         <label>
           Name

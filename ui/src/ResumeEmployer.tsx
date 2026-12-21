@@ -3,16 +3,23 @@ import { blankLine, groupEnd, insertAfter, type Line } from "../../shared/lines.
 import { readJob, writeJob } from "../../shared/resumeJobs.ts";
 import { Button, Dialog } from "./ui.tsx";
 
-export function employerGroups(lines: Line[]) {
+export function employerGroups(lines: Line[], renaming: number[] | null) {
   const groups = new Map<string, number[]>();
+  const pinned = new Set(renaming);
   const byEntry = new Map<number, number[]>();
   let work = false;
   lines.forEach((line, i) => {
     if (line.kind === "section") {
       groups.clear();
-      work = /experience|employment|work history/i.test(line.text);
+      work = line.text==="Experience";
     }
     if (!work || line.kind !== "entry") return;
+    // While typing, a blank name or a partial match to another company
+    // must never split the group or rename unrelated assignments.
+    if (renaming && pinned.has(i)) {
+      byEntry.set(i,renaming);
+      return;
+    }
     const company = readJob(lines, i).company.trim().toLowerCase();
     const ids = groups.get(company) ?? [];
     ids.push(i);
@@ -27,11 +34,12 @@ interface Props {
   ids: number[];
   entries: number[];
   readOnly: boolean;
+  onRename: (ids:number[]|null)=>void;
   render: (i: number) => ReactNode;
   apply: (lines: Line[], open?: number) => void;
 }
 
-export function ResumeEmployer({ lines, ids, entries, readOnly, render, apply }: Props) {
+export function ResumeEmployer({ lines, ids, entries, readOnly, render, apply, onRename }: Props) {
   const [edit, setEdit] = useState<{ company: string; selected: number[] } | null>(null);
   const [split, setSplit] = useState<number | null>(null);
   const first = ids[0]!;
@@ -51,11 +59,15 @@ export function ResumeEmployer({ lines, ids, entries, readOnly, render, apply }:
   return (
     <article className="resume-employer">
       <header className="row between">
-        <div>
+        <div className="employer-heading">
           <small>
             Employer · {ids.length} {ids.length === 1 ? "assignment" : "assignments"}
           </small>
-          <h3>{company || "Employer needed"}</h3>
+          <h3 aria-label={company || "New employer"}>
+            {readOnly ? company || "Employer needed" : <input aria-label="Company" placeholder="Company name"
+              value={company} onFocus={()=>onRename(ids)} onBlur={()=>onRename(null)}
+              onChange={event=>assign(ids,event.target.value)} />}
+          </h3>
         </div>
         {!readOnly && (
           <Button small onClick={() => setEdit({ company, selected: ids })}>
@@ -63,8 +75,8 @@ export function ResumeEmployer({ lines, ids, entries, readOnly, render, apply }:
           </Button>
         )}
       </header>
-      {ids.map((i) => (
-        <div className="assignment" key={i}>
+      {ids.map((i,n) => (
+        <div className="assignment" role="group" aria-label={`Assignment ${n+1} of ${ids.length}`} key={i}>
           {render(i)}
           {!readOnly && lines.slice(i + 1, groupEnd(lines, i) + 1).some((l) => l.text) && (
             <Button small tone="quiet" onClick={() => setSplit(i)}>

@@ -9,7 +9,7 @@ test("move a job and a section, then save their text in the new order", async ({
   await generalResume(app, original);
   await page.goto(`${app.base}/#/resume`);
   await page.getByRole("button", { name: "Move Senior Engineer, Northwind Checkout down" }).click();
-  await page.getByRole("button", { name: "Move Education up" }).click();
+  await expect(page.getByRole("button", { name: "Move Education up" })).toHaveCount(0);
   await page.getByRole("button", { name: "Save as version 2" }).click();
   await expect(page.getByRole("heading", { name: "General v2" })).toBeVisible();
   const resumes: Resume[] = await (await page.request.get(`${app.base}/api/resumes`)).json();

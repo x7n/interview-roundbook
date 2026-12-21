@@ -22,12 +22,13 @@ for (const width of [390, 1280])
       await expect(first.getByRole("heading", { name: "Amazon", exact: true })).toBeVisible();
       await expect(first.locator(".assignment")).toHaveCount(4);
       await expect(page.getByLabel("Email", { exact: true })).toHaveValue("sam@example.org");
-      await expect(page.getByLabel("Team", { exact: true })).toHaveValue("Payments Team");
+      const rows=first.locator(".assignment");
+      await expect(rows.first().getByLabel("Team", { exact: true })).toHaveValue("Payments Team");
       await expect(page.locator(".resume-source")).toHaveCount(0);
       await page.getByLabel("Jump to section").selectOption("1");
-      await first.locator(".resume-job-summary").nth(1).click();
-      await expect(page.getByLabel("Team", { exact: true })).toHaveValue("Identity Team");
-      await expect(page.getByLabel("Start", { exact: true })).toHaveValue("2021");
+      await expect(first.getByLabel("Company",{exact:true})).toHaveCount(1);
+      await expect(rows.nth(1).getByLabel("Team", { exact: true })).toHaveValue("Identity Team");
+      await expect(rows.nth(1).getByLabel("Start", { exact: true })).toHaveValue("2021");
       await page.getByLabel("Target role (optional)").fill("Engineering");
       await page.getByRole("button", { name: "Save as version 1" }).click();
       await expect(page.getByRole("heading", { name: "General v1" })).toBeVisible();
@@ -38,7 +39,7 @@ for (const width of [390, 1280])
       await page.getByLabel("Employer", { exact: true }).fill("Northwind");
       await page.getByRole("button", { name: "Apply to selected" }).click();
       await expect(first.getByRole("heading", { name: "Northwind" })).toBeVisible();
-      await expect(groups.last()).toContainText("Amazon Web Services");
+      await expect(groups.last().getByLabel("Company",{exact:true})).toHaveValue("Amazon Web Services");
       await page.getByRole("button", { name: "Save as new version" }).click();
       await page.getByLabel("Version name").fill("Platform");
       await page.getByRole("button", { name: "Save independent copy" }).click();
@@ -47,7 +48,7 @@ for (const width of [390, 1280])
       await page.reload();
       await expect(page.getByRole("heading", { name: "Platform v1" })).toBeVisible();
       await expect(first.locator(".assignment")).toHaveCount(4);
-      await expect(first).toContainText("Northwind");
+      await expect(first.getByLabel("Company",{exact:true})).toHaveValue("Northwind");
       await page.getByRole("button", { name: "Preview", exact: true }).click();
       await expect(page.locator(".sheet")).toContainText("Moved authentication.");
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -65,11 +66,12 @@ test("split leading bullets, keep distinct role copies and preserve the source",
   await first.getByRole("button", { name: "Split assignment" }).first().click();
   await page.getByRole("button", { name: "Cut retries by 35%." }).click();
   await expect(first.locator(".assignment")).toHaveCount(5);
-  await page.getByLabel("Role", { exact: true }).fill("Engineer");
-  await page.getByLabel("Team", { exact: true }).fill("Recovery");
-  await expect(page.getByLabel("Achievements and responsibilities")).toHaveValue("• Cut retries by 35%.");
-  await page.getByLabel("Start", { exact: true }).fill("2024");
-  await page.getByLabel(/Present · I work/).check();
+  const split=first.locator(".assignment").nth(1);
+  await split.getByLabel("Role", { exact: true }).fill("Engineer");
+  await split.getByLabel("Team", { exact: true }).fill("Recovery");
+  await expect(split.getByLabel("Achievements and responsibilities")).toHaveValue("• Cut retries by 35%.");
+  await split.getByLabel("Start", { exact: true }).fill("2024");
+  await split.getByLabel(/Present · I work/).check();
   for (const [name, role] of [
     ["Blue", "Platform"],
     ["Green", "Platform"],

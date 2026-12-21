@@ -1,6 +1,7 @@
-import { splitTitle } from "../../shared/resumeJobs.ts";
+import {resumeBlocks} from "../../shared/resumePresentation.ts";
+
 import { createContext, useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
-import { boldRuns, parseResume } from "../../shared/resume.ts";
+import { boldRuns } from "../../shared/resume.ts";
 import type { Availability, RoundOrigin } from "../../shared/types.ts";
 import type { SaveState } from "./api.ts";
 
@@ -175,24 +176,19 @@ export function Bold({ text }: { text: string }) {
 
 /** Shows a résumé the way its PDF is laid out. */
 export function ResumeSheet({ body }: { body: string }) {
-  const blocks = parseResume(body);
-  let employer="";
+  const blocks = resumeBlocks(body);
   return (
     <article className="sheet" aria-label="Résumé preview">
       {blocks.length === 0 && <p className="sheet-empty">The preview appears as you write.</p>}
       {blocks.map((block, index) => {
-        if (block.kind === "name") return <h1 key={index}>{block.text}</h1>;
-        if (block.kind === "section") employer="";
-        if (block.kind === "entry" && block.aside.startsWith("Team: ")) {
-          const [role,company]=splitTitle(block.text);
-          const show=employer!==company;
-          employer=company;
-          const [team,...aside]=block.aside.split(" | ");
-          return <div className="sheet-assignment" key={index}>{show&&<h3>{company}</h3>}<h3><span>{role} · {team!.slice(6)}</span><span>{aside.join(" · ")}</span></h3></div>
+        if (block.kind === "name") return <h1 key={index}><Bold text={block.text} /></h1>;
+        if(block.kind==="assignment"){
+          const parts=block.aside.split(" | ");
+          const team=parts[0]?.startsWith("Team: ")?parts.shift()!.slice(6):"";
+          return <div className="sheet-assignment" key={index}>{block.first&&<h3><Bold text={block.company} /></h3>}<h3><span><Bold text={block.text} />{team&&<> · <Bold text={team} /></>}</span><span><Bold text={parts.join(" · ")} /></span></h3></div>
         }
-        if(block.kind==="entry") employer="";
-        if (block.kind === "section") return <h2 key={index}>{block.text}</h2>;
-        if (block.kind === "entry") return <h3 key={index}><span>{block.text}</span><span>{block.aside}</span></h3>;
+        if (block.kind === "section") return <h2 key={index}><Bold text={block.text} /></h2>;
+        if (block.kind === "entry") return <h3 key={index}><span><Bold text={block.text} /></span><span><Bold text={block.aside} /></span></h3>;
         if (block.kind === "bullet") return <p className="sheet-bullet" key={index}><Bold text={block.text} /></p>;
         return <p className={`sheet-${block.kind}`} key={index}><Bold text={block.text} /></p>;
       })}

@@ -4,10 +4,10 @@ import { expect, test } from "./browser.ts";
 
 const addJob = async (page: import("@playwright/test").Page) => {
   await page.getByRole("button", { name: "Add job to Experience" }).click();
-  return page.getByLabel("Achievements and responsibilities");
+  return page.getByLabel("Achievements and responsibilities").last();
 };
 
-test("replacing a selected empty marker and typing bold text preserves the selection and asterisks", async ({ page, t }) => {
+test("replacing a selected empty marker and typing bold text keeps markup out of the field", async ({ page, t }) => {
   const app = await startApp(t);
   await generalResume(app);
   await page.goto(`${app.base}/#/resume`);
@@ -16,7 +16,7 @@ test("replacing a selected empty marker and typing bold text preserves the selec
   await expect(box).toHaveValue("• Orphan");
   await box.fill("");
   await box.pressSequentially("**Led** it");
-  await expect(box).toHaveValue("• **Led** it");
+  await expect(box).toHaveValue("• Led it");
 });
 
 test("typed markers retain the caret when inserting a middle bullet", async ({ page, t }) => {
@@ -54,7 +54,7 @@ test("pasting an unmarked line at an automatic marker keeps it plain", async ({ 
   await generalResume(app);
   await page.goto(`${app.base}/#/resume`);
   const box = await addJob(page);
-  await page.getByLabel("Role", { exact: true }).fill("Engineer");
+  await page.getByLabel("Role", { exact: true }).last().fill("Engineer");
   await box.focus();
   await box.evaluate((element) => {
     const data = new DataTransfer();
